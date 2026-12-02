@@ -1,0 +1,688 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   My profile (templates/main/profile.html). Everything is scoped to .pf.
+   One header card (who you are, three tabs), then that tab's cards.
+
+   It sits on the dashboard's deep-water backdrop (_ocean_backdrop.html,
+   dashboard-backdrop.css), and the cards are the same glass as the
+   dashboard's app cards, so the ribbons and glows run behind them. No
+   backdrop-filter: the canvas behind repaints every frame. Text is light.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.pf {
+    --pf-blue: #0076c8;
+    --pf-cyan: #00b5e2;
+    --pf-sky: #5fd4f5;
+    --pf-blue-soft: rgba(95, 212, 245, 0.14);
+    --pf-ink: #f2fbff;
+    --pf-text: rgba(222, 242, 252, 0.92);
+    --pf-muted: rgba(190, 232, 250, 0.74);
+    --pf-faint: rgba(170, 215, 240, 0.52);
+    --pf-line: rgba(160, 225, 255, 0.16);
+    --pf-field: rgba(160, 225, 255, 0.26);       /* a field's border */
+    --pf-field-bg: rgba(255, 255, 255, 0.07);
+    --pf-wash: rgba(255, 255, 255, 0.05);
+    --pf-ok: #86e5c4;
+    --pf-ok-soft: rgba(52, 199, 154, 0.16);
+    --pf-bad: #ff8a8d;
+    --pf-bad-soft: rgba(255, 107, 111, 0.14);
+    --pf-warn: #fcd57a;
+    --pf-warn-soft: rgba(240, 180, 41, 0.16);
+    --pf-focus: rgba(0, 181, 226, 0.55);
+    --pf-radius: 16px;
+    /* The dashboard's app-card glass (dashboard-backdrop.css) */
+    --pf-glass: linear-gradient(160deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.07) 100%);
+    --pf-glass-line: rgba(160, 225, 255, 0.22);
+    --pf-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 30px rgba(0, 8, 24, 0.30);
+
+    position: relative;
+    z-index: 1;                 /* above the backdrop */
+    color-scheme: dark;         /* native dropdowns and scrollbars to match */
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 28px 24px 56px;
+    color: var(--pf-text);
+    font-size: 15px;
+}
+
+.pf *, .pf *::before, .pf *::after { box-sizing: border-box; }
+/* components.css makes every form a flex column with a gap; here forms are plain boxes.
+   :where() keeps this at element weight, so the layouts below still win. */
+:where(.pf) form { display: block; flex-direction: row; gap: 0; }
+
+.pf-sr {
+    position: absolute !important;
+    width: 1px; height: 1px;
+    padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; border: 0;
+}
+
+/* ── Header card ── */
+.pf-head {
+    position: relative;
+    background: var(--pf-glass);
+    border: 1px solid var(--pf-glass-line);
+    border-radius: var(--pf-radius);
+    box-shadow: var(--pf-shadow);
+    overflow: hidden;
+}
+
+/* The avatar beside the name */
+.pf-id {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    padding: 28px 28px 0;
+}
+
+.pf-avatar {
+    position: relative;
+    flex-shrink: 0;
+    width: 104px;
+    height: 104px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.88);
+    background: linear-gradient(135deg, #0a4f8f, #0076c8);
+    box-shadow: 0 8px 24px rgba(0, 8, 24, 0.40), 0 0 0 6px rgba(160, 225, 255, 0.12);
+    overflow: visible;
+}
+/* The circle itself: opens the photo large, or adds one when there's none */
+.pf-avatar-face {
+    position: relative;
+    width: 100%; height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+.pf-avatar-face[data-photo-view] { cursor: zoom-in; }
+.pf-avatar img {
+    width: 100%; height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+.pf-avatar-zoom {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 12, 30, 0.45);
+    color: #fff;
+    font-size: 1.15rem;
+    opacity: 0;
+    transition: opacity 160ms ease;
+}
+.pf-avatar-face:hover .pf-avatar-zoom,
+.pf-avatar-face:focus-visible .pf-avatar-zoom { opacity: 1; }
+.pf-avatar-face:focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 5px; }
+.pf-initials {
+    color: #fff;
+    font-size: 2.1rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+.pf-avatar-edit {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #fff;
+    color: var(--pf-blue);
+    border: 0;
+    box-shadow: 0 2px 8px rgba(0, 8, 24, 0.35);
+    display: grid;
+    place-items: center;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+}
+.pf-avatar-edit:hover { background: var(--pf-blue); color: #fff; transform: scale(1.06); }
+.pf.is-uploading .pf-avatar { opacity: 0.6; pointer-events: none; }
+
+.pf-who { min-width: 0; }
+.pf-name {
+    margin: 0;
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+    overflow-wrap: anywhere;
+}
+.pf-role {
+    margin: 4px 0 0;
+    color: var(--pf-muted);
+    font-size: 0.95rem;
+}
+.pf-dot { margin: 0 8px; color: var(--pf-faint); }
+
+.pf-facts {
+    list-style: none;
+    margin: 0;
+    padding: 18px 28px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    font-size: 0.875rem;
+    color: var(--pf-text);
+}
+.pf-facts li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pf-facts li span { overflow-wrap: anywhere; }
+.pf-facts i { color: var(--pf-sky); opacity: 0.85; width: 14px; text-align: center; }
+
+/* Tabs: a quiet underline, in cyan */
+.pf-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 16px;
+    border-top: 1px solid var(--pf-line);
+}
+.pf-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 0 14px;
+    color: var(--pf-muted);
+    font-weight: 500;
+    font-size: 0.925rem;
+    text-decoration: none;
+    border-radius: 8px 8px 0 0;
+    transition: color 160ms ease, background 160ms ease;
+}
+.pf-tab i { font-size: 0.9rem; }
+.pf-tab::after {
+    content: '';
+    position: absolute;
+    left: 12px; right: 12px; bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--pf-sky);
+    box-shadow: 0 0 10px rgba(95, 212, 245, 0.6);
+    transform: scaleX(0);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pf-tab:hover { color: var(--pf-ink); background: var(--pf-wash); text-decoration: none; }
+.pf-tab[aria-selected="true"] { color: #fff; }
+.pf-tab[aria-selected="true"]::after { transform: scaleX(1); }
+.pf-tab:focus-visible { outline: 2px solid var(--pf-focus); outline-offset: -4px; }
+
+/* ── Messages ── */
+.pf-alerts { margin-top: 16px; display: grid; gap: 8px; }
+.pf-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 8px 10px 14px;
+    border-radius: 12px;
+    font-size: 0.9rem;
+    border: 1px solid transparent;
+}
+.pf-alert > span { flex: 1; }
+.pf-alert.is-ok { background: var(--pf-ok-soft); color: var(--pf-ok); border-color: rgba(52, 199, 154, 0.38); }
+.pf-alert.is-error { background: var(--pf-bad-soft); color: var(--pf-bad); border-color: rgba(255, 107, 111, 0.38); }
+.pf-alert-close {
+    border: 0; background: transparent; color: inherit;
+    width: 36px; height: 36px; border-radius: 8px;
+    cursor: pointer; opacity: 0.7;
+}
+.pf-alert-close:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+
+/* ── Panels and cards ── */
+.pf-panel { margin-top: 20px; display: grid; gap: 20px; animation: pf-in 220ms ease-out; }
+.pf-panel[hidden] { display: none; }
+@keyframes pf-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.pf-card {
+    background: var(--pf-glass);
+    border: 1px solid var(--pf-glass-line);
+    border-radius: var(--pf-radius);
+    box-shadow: var(--pf-shadow);
+    overflow: hidden;
+}
+.pf-card-head { padding: 22px 28px 4px; }
+.pf-card-head h2 {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--pf-ink);
+}
+.pf-card-head p { margin: 4px 0 0; color: var(--pf-muted); font-size: 0.9rem; }
+
+.pf-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-top: 24px;
+    padding: 14px 28px;
+    background: var(--pf-wash);
+    border-top: 1px solid var(--pf-line);
+}
+.pf-unsaved {
+    margin-right: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: var(--pf-warn);
+}
+.pf-unsaved::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pf-unsaved[hidden] { display: none; }
+
+/* Photo: one slim line, no box. The header already shows the photo large. */
+.pf-photo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px 28px 0;
+}
+.pf-photo-preview {
+    flex-shrink: 0;
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #0a4f8f, #0076c8);
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+.pf-photo-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+a.pf-photo-preview {
+    cursor: zoom-in;
+    box-shadow: 0 0 0 2px rgba(160, 225, 255, 0.22);
+    transition: box-shadow 160ms ease, transform 160ms ease;
+}
+a.pf-photo-preview:hover { box-shadow: 0 0 0 2px var(--pf-sky); transform: scale(1.05); }
+a.pf-photo-preview:focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 2px; }
+.pf-photo-text { flex: 1; min-width: 0; }
+.pf-photo-title { font-weight: 600; font-size: 0.9rem; color: var(--pf-ink); }
+.pf-photo-actions { display: flex; align-items: center; gap: 4px; }
+.pf-photo-actions .pf-btn { min-height: 36px; padding: 0 12px; font-size: 0.85rem; }
+/* The file input is hidden; its Upload label shows the keyboard focus for it */
+.pf-photo-actions .pf-sr:focus-visible + .pf-btn { outline: 3px solid var(--pf-focus); outline-offset: 2px; }
+
+/* Fields */
+.pf-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 20px;
+    padding: 20px 28px 0;
+}
+.pf-span { grid-column: 1 / -1; }
+.pf-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pf-field label, .pf-label {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--pf-text);
+}
+.pf .pf-input {
+    width: 100%;
+    height: 46px;
+    padding: 10px 12px;
+    border: 1px solid var(--pf-field);
+    border-radius: 10px;
+    background-color: var(--pf-field-bg);
+    color: var(--pf-ink);
+    font: inherit;
+    font-size: 0.95rem;
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+.pf .pf-input::placeholder { color: rgba(190, 232, 250, 0.46); }
+.pf .pf-input:hover { border-color: rgba(160, 225, 255, 0.44); }
+.pf .pf-input:focus {
+    outline: none;
+    border-color: var(--pf-cyan);
+    background-color: rgba(255, 255, 255, 0.11);
+    box-shadow: 0 0 0 3px rgba(0, 181, 226, 0.20);
+}
+.pf textarea.pf-input { height: auto; min-height: 92px; resize: vertical; line-height: 1.5; }
+.pf select.pf-input {
+    appearance: none;
+    padding-right: 38px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a5dcf2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+}
+.pf select.pf-input option { background: #0a2a4a; color: #f2fbff; }
+.pf .pf-field:has(.pf-error) .pf-input { border-color: var(--pf-bad); }
+
+/* Read-only values (name from Zoho, email) */
+.pf-static {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 46px;
+    padding: 10px 12px;
+    border: 1px dashed var(--pf-field);
+    border-radius: 10px;
+    background: var(--pf-wash);
+    color: var(--pf-ink);
+}
+.pf-static span { overflow-wrap: anywhere; min-width: 0; }
+.pf-static i { color: var(--pf-faint); font-size: 0.8rem; flex-shrink: 0; }
+
+.pf-hint { font-size: 0.8rem; color: var(--pf-muted); line-height: 1.45; }
+.pf-error { font-size: 0.82rem; color: var(--pf-bad); line-height: 1.4; }
+.pf-error[hidden] { display: none; }
+.pf-error-block { margin: 16px 28px 0; padding: 10px 12px; border-radius: 10px; background: var(--pf-bad-soft); }
+
+/* ── Preferences: label on the left, the setting on the right ── */
+.pf-section {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 24px;
+    margin: 20px 28px 0;
+    padding-top: 20px;
+    border-top: 1px solid var(--pf-line);
+}
+.pf-card-head + .pf-section { border-top: 0; padding-top: 0; }
+.pf-section-label h3 { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--pf-ink); }
+.pf-section-label p { margin: 4px 0 0; font-size: 0.85rem; color: var(--pf-muted); }
+.pf-section-body { min-width: 0; display: grid; gap: 8px; }
+.pf-clock { display: flex; align-items: center; gap: 8px; }
+
+/* Switches: a real checkbox, so it works with a keyboard and a screen reader */
+.pf-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 56px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--pf-line);
+    font-size: inherit;
+    font-weight: 400;
+    cursor: pointer;
+}
+.pf-switch-row:last-child { border-bottom: 0; }
+.pf-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pf-switch-title { font-weight: 500; color: var(--pf-ink); }
+.pf .pf-switch {
+    appearance: none;
+    flex-shrink: 0;
+    position: relative;
+    width: 44px;
+    height: 26px;
+    margin: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    cursor: pointer;
+    transition: background 180ms ease;
+}
+.pf .pf-switch::after {
+    content: '';
+    position: absolute;
+    top: 3px; left: 3px;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 8, 24, 0.35);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pf .pf-switch:checked { background: linear-gradient(135deg, var(--pf-blue), var(--pf-cyan)); }
+.pf .pf-switch:checked::after { transform: translateX(18px); }
+.pf .pf-switch:focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 2px; }
+
+/* ── Security rows ── */
+.pf-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 0 28px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--pf-line);
+}
+.pf-row:last-child { border-bottom: 0; margin-bottom: 6px; }
+.pf-card-head + .pf-row { margin-top: 10px; }
+.pf-row-icon {
+    flex-shrink: 0;
+    width: 40px; height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--pf-blue-soft);
+    color: var(--pf-sky);
+}
+.pf-row-icon.is-warn { background: var(--pf-warn-soft); color: var(--pf-warn); }
+.pf-row-text { flex: 1; min-width: 0; }
+.pf-row-title { font-weight: 600; color: var(--pf-ink); }
+
+.pf-password { margin: 18px 28px 24px; }
+.pf-row + .pf-password { padding-top: 18px; border-top: 0; }
+.pf-password .pf-grid { padding: 14px 0 12px; }
+.pf-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+
+/* ── Buttons ── */
+.pf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 18px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, color 160ms ease;
+}
+.pf-btn:hover { text-decoration: none; }
+.pf-btn:focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 2px; }
+.pf-btn-primary {
+    background: linear-gradient(135deg, var(--pf-blue), var(--pf-cyan));
+    color: #fff;
+    box-shadow: 0 8px 20px rgba(0, 118, 200, 0.28);
+}
+.pf-btn-primary:hover { color: #fff; box-shadow: 0 12px 28px rgba(0, 118, 200, 0.40), 0 0 24px rgba(0, 181, 226, 0.25); transform: translateY(-1px); }
+.pf-btn-primary:active { transform: none; }
+.pf-btn-secondary { background: var(--pf-field-bg); color: var(--pf-ink); border-color: var(--pf-field); }
+.pf-btn-secondary:hover { background: rgba(255, 255, 255, 0.13); border-color: var(--pf-sky); color: #fff; }
+.pf-btn-quiet { background: transparent; color: var(--pf-muted); }
+.pf-btn-quiet:hover { color: var(--pf-bad); background: var(--pf-bad-soft); }
+.pf-btn-danger { background: rgba(255, 107, 111, 0.08); color: var(--pf-bad); border-color: rgba(255, 107, 111, 0.45); }
+.pf-btn-danger:hover { background: var(--pf-bad-soft); border-color: var(--pf-bad); }
+
+/* ── Dialogs: cropping a new photo, and the current one large ──
+   Modal, so they sit in the top layer above the backdrop canvas and the sidebar. */
+.pf-dialog {
+    width: min(440px, calc(100vw - 32px));
+    max-width: none;
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--pf-glass-line);
+    border-radius: 20px;
+    background: linear-gradient(160deg, #10375f 0%, #08213d 100%);
+    color: var(--pf-text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 24px 64px rgba(0, 8, 24, 0.60);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.pf-dialog[open] { animation: pf-pop 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.pf-dialog::backdrop { background: rgba(0, 10, 28, 0.74); }
+@keyframes pf-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+.pf-dialog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 14px 0 22px;
+}
+.pf-dialog-head h2 { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--pf-ink); }
+.pf-dialog-x {
+    flex-shrink: 0;
+    width: 40px; height: 40px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--pf-muted);
+    font-size: 1.05rem;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background 160ms ease, color 160ms ease;
+}
+.pf-dialog-x:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+.pf-dialog-x:focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 1px; }
+.pf-dialog-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+    padding: 14px 22px;
+    background: var(--pf-wash);
+    border-top: 1px solid var(--pf-line);
+}
+
+/* The crop frame: the square that uploads, with the circle people see marked on it */
+.pf-crop-stage {
+    position: relative;
+    margin: 14px 22px 0;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 14px;
+    background: #061a30;
+    touch-action: none;         /* drags and pinches move the photo, not the page */
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+}
+.pf-crop-stage.is-dragging { cursor: grabbing; }
+.pf-crop-stage:focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 3px; }
+.pf-crop-stage img {
+    position: absolute;
+    left: 0; top: 0;
+    max-width: none;
+    transform-origin: 0 0;
+    pointer-events: none;
+    will-change: transform;
+}
+.pf-crop-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 0 9999px rgba(3, 16, 34, 0.62);   /* dims the corners that won't show */
+    pointer-events: none;
+}
+.pf-crop-zoom {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 22px 0;
+    color: var(--pf-muted);
+}
+.pf-crop-zoom i { font-size: 0.75rem; }
+.pf-crop-zoom i.is-big { font-size: 1.1rem; }
+.pf-crop-zoom input { flex: 1; min-width: 0; margin: 0; accent-color: var(--pf-cyan); cursor: pointer; }
+.pf-crop-hint { margin: 10px 22px 0; }
+.pf-crop.is-busy .pf-crop-stage { opacity: 0.7; pointer-events: none; }
+.pf-btn:disabled { opacity: 0.7; cursor: progress; transform: none; }
+
+/* The current photo, as large as the screen allows */
+.pf-viewer { width: fit-content; }
+.pf-viewer-body { position: relative; }
+.pf-viewer img {
+    --pf-view: min(560px, calc(100vw - 34px), calc(100dvh - 120px));
+    display: block;
+    width: var(--pf-view);
+    height: var(--pf-view);
+    object-fit: contain;        /* a photo from before cropping keeps its own shape, all of it */
+    background: #061a30;
+}
+.pf-viewer .pf-dialog-x {
+    position: absolute;
+    top: 10px; right: 10px;
+    background: rgba(0, 12, 30, 0.55);
+    color: #fff;
+}
+.pf-viewer .pf-dialog-x:hover { background: rgba(0, 12, 30, 0.80); }
+.pf-viewer-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px 12px 20px;
+    border-top: 1px solid var(--pf-line);
+}
+.pf-viewer-name { font-weight: 600; color: var(--pf-ink); min-width: 0; overflow-wrap: anywhere; }
+
+/* ── Tablet ── */
+@media (max-width: 900px) {
+    .pf-section { grid-template-columns: 1fr; gap: 12px; }
+}
+
+/* ── Phone: one column, centred header, thumb-sized everything ── */
+@media (max-width: 640px) {
+    .pf { padding: 16px 16px 40px; }
+    .pf-id { flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 24px 16px 0; }
+    .pf-avatar { width: 92px; height: 92px; }
+    .pf-crop-stage { margin: 12px 16px 0; }
+    .pf-crop-zoom { padding: 14px 16px 0; }
+    .pf-crop-hint { margin: 10px 16px 0; }
+    .pf-dialog-head { padding: 14px 10px 0 16px; }
+    .pf-dialog-foot { padding: 12px 16px; }
+    .pf-dialog-foot .pf-btn { flex: 1; }
+    .pf-name { font-size: 1.35rem; }
+    .pf-facts { flex-direction: column; align-items: center; gap: 8px; padding: 14px 16px 18px; text-align: center; }
+    .pf-tabs { padding: 0; gap: 0; }
+    .pf-tab { flex: 1; justify-content: center; padding: 0 6px; min-height: 52px; font-size: 0.875rem; border-radius: 0; }
+    .pf-tab::after { left: 16%; right: 16%; }
+
+    .pf-card-head { padding: 18px 16px 2px; }
+    .pf-grid { grid-template-columns: 1fr; padding: 16px 16px 0; gap: 16px; }
+    /* Photo: thumbnail, title and buttons stay on one line; the format hint goes,
+       and an error gets the full width under them */
+    .pf-photo {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 8px 12px;
+        margin: 14px 16px 0;
+    }
+    .pf-photo-text { display: contents; }
+    .pf-photo-preview { grid-column: 1; grid-row: 1; }
+    .pf-photo-title { grid-column: 2; grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pf-photo-actions { grid-column: 3; grid-row: 1; }
+    .pf-photo .pf-hint { display: none; }
+    .pf-photo .pf-error { grid-column: 1 / -1; }
+    .pf-photo-actions .pf-btn { min-height: 40px; padding: 0 10px; }
+    .pf-section { margin: 18px 16px 0; padding-top: 18px; }
+    .pf-row { margin: 0 16px; flex-wrap: wrap; }
+    .pf-row .pf-btn { width: 100%; }
+    .pf-password { margin: 16px 16px 20px; }
+    .pf-actions .pf-btn { width: 100%; }
+    .pf-card-foot { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
+    .pf-card-foot .pf-btn { flex: 1 1 auto; }
+    .pf-error-block { margin: 14px 16px 0; }
+
+    /* 16px fields so iPhones don't zoom in on them */
+    .pf .pf-input { font-size: 16px; height: 48px; }
+    .pf-btn { min-height: 46px; }
+}
+
+/* The narrowest phones: the buttons need the title's room */
+@media (max-width: 360px) {
+    .pf-photo-title { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pf-panel { animation: none; }
+    .pf-dialog[open] { animation: none; }
+    .pf-tab::after, .pf .pf-switch, .pf .pf-switch::after, .pf-btn, .pf-avatar-edit,
+    .pf-avatar-zoom, a.pf-photo-preview { transition: none; }
+}

@@ -1,0 +1,94 @@
+{% extends 'base.html' %}
+{% load static e2c %}
+{% block title %}{{ up.original_name }} · Export E2E{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/export_e2c/e2c.css' %}">{% endblock %}
+
+{% block content %}
+<div class="e2c-wrap">
+  {% with active='dashboard' %}{% include 'export_e2c/_nav.html' %}{% endwith %}
+
+  <div class="e2c-head">
+    <div>
+      <h1 class="e2c-title">{{ up.original_name }}</h1>
+      <div class="e2c-meta">
+        <span><i class="fas {{ ds.icon }}"></i>{{ ds.title }}</span>
+        <span><i class="far fa-clock"></i>{{ up.created_at|date:"d M Y, H:i" }}</span>
+        <span><i class="far fa-user"></i>{{ up.created_by|default:"—" }}</span>
+        <span class="e2c-badge e2c-badge-{{ up.status|lower }}">{{ up.get_status_display }}</span>
+      </div>
+    </div>
+    <div class="e2c-actions">
+      {% for r in sessions|slice:":1" %}<a class="e2c-btn" href="{% url 'e2c:run_dashboard' r.pk %}"><i class="fas fa-arrow-left"></i> Dashboard</a>{% empty %}<a class="e2c-btn" href="{% url 'e2c:home' %}"><i class="fas fa-arrow-left"></i> Generate</a>{% endfor %}
+      <a class="e2c-btn e2c-btn-primary" href="{% url 'e2c:upload_file' up.pk %}"><i class="fas fa-download"></i> Original file</a>
+    </div>
+  </div>
+
+  <div class="e2c-kpis">
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Data rows read</div><div class="e2c-kpi-value">{{ up.total_rows|cell }}</div></div>
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Stored</div><div class="e2c-kpi-value">{{ up.inserted|cell }}</div></div>
+    {% if up.duplicates %}<div class="e2c-kpi"><div class="e2c-kpi-label">Already in the list</div><div class="e2c-kpi-value">{{ up.duplicates|cell }}</div></div>{% endif %}
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Skipped</div><div class="e2c-kpi-value">{{ up.skipped|cell }}</div></div>
+    <div class="e2c-kpi {% if up.issue_count %}e2c-kpi--warn{% endif %}"><div class="e2c-kpi-label">Row issues</div><div class="e2c-kpi-value">{{ up.issue_count|cell }}</div></div>
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Columns in file</div><div class="e2c-kpi-value">{{ up.detected_columns }}</div></div>
+  </div>
+
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-message"></i> What happened</h2>
+    <div class="e2c-alert {% if up.status == 'COMPLETED' %}e2c-alert-info{% else %}e2c-alert-error{% endif %}" style="margin:0">{{ up.message|default:"—" }}</div>
+  </div>
+
+  <div class="e2c-cols-2">
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-link"></i> Matched by header name</h2>
+      <div class="e2c-table-wrap e2c-table-wrap--flat">
+        <table class="e2c-table">
+          <thead><tr><th>Field</th><th>Read from the file's column</th></tr></thead>
+          <tbody>
+            {% for field, src in column_map %}<tr><td>{{ field }}</td><td class="e2c-mono">{{ src }}</td></tr>
+            {% empty %}<tr><td colspan="2"><div class="e2c-empty">No column was recognised.</div></td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-box-archive"></i> Other columns (kept in each row)</h2>
+      {% if up.unmapped_headers %}<div class="e2c-chips">{% for h in up.unmapped_headers %}<span class="e2c-chip">{{ h }}</span>{% endfor %}</div>
+      {% else %}<p class="e2c-muted" style="margin:0">None.</p>{% endif %}
+      <h2 class="e2c-card-title" style="margin-top:1.2rem"><i class="fas fa-circle-question"></i> Not in this file</h2>
+      {% if up.missing_columns %}<div class="e2c-chips">{% for h in up.missing_columns %}<span class="e2c-chip">{{ h }}</span>{% endfor %}</div>
+      <p class="e2c-muted" style="margin:.6rem 0 0;font-size:.82rem">Left blank — not an error.</p>
+      {% else %}<p class="e2c-muted" style="margin:0">None.</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="e2c-card" id="issues">
+    <h2 class="e2c-card-title"><i class="fas fa-triangle-exclamation"></i> Row issues
+      <span class="e2c-card-note">{% if up.issue_count %}<b>{{ up.issue_count|cell }}</b> found{% if up.issue_count > issues|length %} · first {{ issues|length }} shown{% endif %}
+        · <a href="{% url 'e2c:upload_issues_export' up.pk %}">Download all</a>{% else %}None{% endif %}</span></h2>
+    {% if issues %}
+    <div class="e2c-table-wrap" style="max-height:360px">
+      <table class="e2c-table">
+        <thead><tr><th class="num">Excel row</th><th>Column</th><th>Value</th><th>Problem</th></tr></thead>
+        <tbody>{% for i in issues %}<tr><td class="num">{{ i.row }}</td><td>{{ i.column }}</td><td class="e2c-mono">{{ i.value|default_if_none:"" }}</td><td>{{ i.problem }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% else %}<p class="e2c-muted" style="margin:0">Every row was read cleanly.</p>{% endif %}
+  </div>
+
+  {% if sessions %}
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-chart-line"></i> Dashboards built from this file</h2>
+    <div class="e2c-chips">{% for r in sessions %}<a class="e2c-chip" href="{% url 'e2c:run_dashboard' r.pk %}">{{ r.created_at|date:"d M Y H:i" }} · {{ r.created_by|default:"—" }}</a>{% endfor %}</div>
+  </div>
+  {% endif %}
+
+  {% if samples %}
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-code"></i> First rows as stored</h2>
+    <div class="e2c-cols-2">
+      {% for s in samples %}<pre class="e2c-json">{{ s }}</pre>{% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,40 @@
+{# Proctors tab for a requester — the list to look at, nothing to change. It never carries a proctor's personal #}
+{# link, the team's internal notes, or a phone or email: those are for admins (access.can_see_contacts). #}
+<div class="px-toolbar">
+    <label class="px-search"><i class="fas fa-search"></i><input type="search" id="pxSearch" placeholder="Search proctors" aria-label="Search proctors"></label>
+    <div class="px-seg" id="pxStage" role="radiogroup" aria-label="Show">
+        <button type="button" data-stage="" class="is-on">All <b>{{ progress.total }}</b></button>
+        <button type="button" data-stage="responded">Calendar shared <b>{{ progress.responded }}</b></button>
+    </div>
+    <span class="px-grow"></span>
+    <a class="px-btn" href="{% url 'proctorship:request_new' %}"><i class="fas fa-plus"></i> New request</a>
+</div>
+
+<p class="px-hint">The proctors on the programme, to look at — the Proctorship team keeps the list. To have one come, send a request; once a proctor confirms, you get their contact details to arrange the travel. See when they're free on <a href="?tab=calendar">the calendar</a> or <a href="?tab=availability">Who's available</a>.</p>
+
+<section class="px-card px-table-wrap">
+    <table class="px-table px-proctors px-stack">
+        <thead><tr><th>Proctor</th><th>Their calendar</th><th class="px-col-actions"><span class="px-sr">Availability</span></th></tr></thead>
+        <tbody>
+        {% for p in proctors %}
+        <tr data-active="1" data-stage="{{ p.stage }}"
+            data-search="{{ p.name|lower }} {{ p.hospital|lower }} {{ p.city|lower }} {{ p.country_name|lower }} {{ p.specialty|lower }}">
+            <td class="px-cell-main">
+                <span class="px-name">{{ p.name }}</span>
+                {% if p.comment %}<button type="button" class="px-comment" data-note="{{ p.comment }}" data-note-from="{{ p.name }}" title="Read their note" aria-label="Read {{ p.name }}'s note"><i class="fas fa-comment-dots"></i></button>{% endif %}
+                <small>{{ p.country_name|default:"Country not set" }}{% if p.hospital %}, {{ p.hospital }}{% endif %}{% if p.city %} · {{ p.city }}{% endif %}</small>
+                {% if p.specialty or p.languages %}<small>{{ p.specialty }}{% if p.specialty and p.native_language %} · {% endif %}{{ p.native_language }}{% if p.other_languages %}, {{ p.other_languages }}{% endif %}</small>{% endif %}
+            </td>
+            <td data-label="Their calendar">
+                {% if p.stage == "responded" %}<span class="px-pill g-responded">Shared</span><small>Last updated {{ p.availability_updated_at|date:"j M Y" }}</small>
+                {% else %}<span class="px-pill g-not_sent">Not shared yet</span>{% endif %}
+            </td>
+            <td class="px-actions"><a class="px-link-sm" href="?tab=availability&proctor={{ p.id }}&from={{ today|date:'Y-m-d' }}&to={{ today_30|date:'Y-m-d' }}" title="This proctor's next 30 days">Next 30 days <i class="fas fa-chevron-right"></i></a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="3" class="px-empty">No proctors yet.</td></tr>
+        {% endfor %}
+        <tr class="px-noresults" hidden><td colspan="3" class="px-empty">No proctors match.</td></tr>
+        </tbody>
+    </table>
+</section>

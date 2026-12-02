@@ -1,0 +1,386 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Port Master — EPCG{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/port_master.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- CONFIG for JS -->
+<script>
+const PM_CONFIG = {
+  urls: {
+    list:    "{% url 'epcg:port_list_api' %}",
+    create:  "{% url 'epcg:port_create_api' %}",
+    update:  "{% url 'epcg:port_update_api' 0 %}",
+    delete:  "{% url 'epcg:port_delete_api' 0 %}",
+    upload:  "{% url 'epcg:port_upload_api' %}",
+    confirm: "{% url 'epcg:port_confirm_api' %}",
+  },
+};
+</script>
+{{ categories|json_script:"pmCategories" }}
+{{ states|json_script:"pmStates" }}
+
+<div class="lm-page">
+
+  <!-- ═══ PAGE HEADER ═══ -->
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'epcg:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG License
+      </a>
+      <div class="lm-header-top">
+
+        <div class="lm-header-title">
+          <h1><i class="fas fa-anchor"></i> Port Master</h1>
+          <p>Ports of import offered on the Part B port dropdown — one port per port code</p>
+        </div>
+
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statTotal">—</div>
+            <div class="lm-hstat-lbl">Total Ports</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statCategories">—</div>
+            <div class="lm-hstat-lbl">Categories</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statStates">—</div>
+            <div class="lm-hstat-lbl">States</div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="lm-tabs">
+        <button class="lm-tab-btn active" data-tab="tab-list" onclick="switchLmTab('tab-list')">
+          <i class="fas fa-list"></i> All Ports
+        </button>
+        <button class="lm-tab-btn" data-tab="tab-upload" onclick="switchLmTab('tab-upload')">
+          <i class="fas fa-upload"></i> Bulk Upload
+        </button>
+        <button class="lm-tab-btn" data-tab="tab-preview" onclick="switchLmTab('tab-preview')">
+          <i class="fas fa-eye"></i> Import Preview
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    <!-- ─── TAB 1 — ALL PORTS ─── -->
+    <div class="lm-tab-content active" id="tab-list">
+
+      <div class="filter-bar fi fi-1">
+        <div class="search-wrap" id="lmSearchWrap">
+          <i class="fas fa-search"></i>
+          <input type="text" id="listSearch" aria-label="Search ports" placeholder="Search port code, name, category or state…">
+        </div>
+      </div>
+      <div id="lmAdvChips" class="af-chips"></div>
+
+      <div class="actions-bar fi fi-2">
+        <div class="actions-left">
+          <button class="btn btn-navy btn-sm" onclick="openAdd()">
+            <i class="fas fa-plus"></i> Add Port
+          </button>
+          <button class="btn btn-green btn-sm" onclick="switchLmTab('tab-upload')">
+            <i class="fas fa-upload"></i> Bulk Upload
+          </button>
+          <a class="btn btn-ghost btn-sm" href="{% url 'epcg:port_export' %}"
+             title="Download all records in the upload-template format">
+            <i class="fas fa-file-excel"></i> Export Excel
+          </a>
+          <button class="btn btn-ghost btn-sm" onclick="loadList()">
+            <i class="fas fa-sync-alt"></i> Refresh
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <select id="lmPerPageSelect" aria-label="Rows per page" onchange="onLmPerPageChange(this.value)" class="pm-perpage">
+            <option value="15">15 / page</option>
+            <option value="25">25 / page</option>
+            <option value="50">50 / page</option>
+            <option value="100">100 / page</option>
+          </select>
+          <div class="record-count" id="recordCountBadge">Loading…</div>
+        </div>
+      </div>
+
+      <div class="loading-overlay" id="listLoading" style="display:none">
+        <span class="loading-spinner"></span> Loading ports…
+      </div>
+
+      <div class="tbl-wrap fi fi-3">
+        <div class="tbl-head">
+          <div>ID</div>
+          <div>Port Code</div>
+          <div>Port Name</div>
+          <div>Category</div>
+          <div>State</div>
+          <div>Actions</div>
+        </div>
+        <div id="tblBody">
+          <div class="loading-overlay"><span class="loading-spinner"></span> Loading…</div>
+        </div>
+        <div class="pagi">
+          <div class="pagi-info" id="pagiInfo">—</div>
+          <div class="pagi-btns" id="pagiBtns"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ─── TAB 2 — BULK UPLOAD ─── -->
+    <div class="lm-tab-content" id="tab-upload">
+
+      <div class="section-hdr fi fi-1"><h2>Bulk Upload</h2></div>
+
+      <div class="upload-layout">
+        <div>
+          <div id="fileSelectedRow" class="file-selected" style="display:none">
+            <i class="fas fa-file-csv"></i>
+            <div>
+              <div class="file-selected-name" id="fileSelectedName">file.csv</div>
+              <div class="file-selected-size" id="fileSelectedSize">—</div>
+            </div>
+            <button class="file-selected-clear" onclick="clearFile()" title="Remove file">×</button>
+          </div>
+          <div id="uploadFileRef" style="display:none"></div>
+
+          <div class="upload-zone fi fi-1" id="dropZone">
+            <div class="upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+            <div class="upload-title">Drop your file here</div>
+            <div class="upload-sub">or click to browse from your computer</div>
+            <div class="upload-formats">
+              <span class="fmt-chip">.csv</span>
+              <span class="fmt-chip">.xlsx</span>
+              <span class="fmt-chip">.xls</span>
+            </div>
+            <input type="file" id="fileInput" aria-label="Port master file" accept=".csv,.xlsx,.xls"
+                   style="display:none" onchange="onFileInput(this)">
+          </div>
+
+          <div class="schema-table fi fi-2">
+            <div class="schema-hdr">Required Column Format</div>
+            <div class="schema-row schema-row-head">
+              <div>Column</div><div>Type</div><div>Description</div>
+            </div>
+            <div class="schema-row">
+              <div class="schema-col">port_code</div>
+              <div><span class="badge badge-red" style="font-size:10px">Required</span></div>
+              <div class="schema-desc">Unique port code (e.g. INNSA1). An existing code is updated, never duplicated.</div>
+            </div>
+            <div class="schema-row">
+              <div class="schema-col">port_name</div>
+              <div><span class="badge badge-red" style="font-size:10px">Required</span></div>
+              <div class="schema-desc">Port name (e.g. Nhava Sheva)</div>
+            </div>
+            <div class="schema-row">
+              <div class="schema-col">category</div>
+              <div><span class="badge badge-blue" style="font-size:10px">Optional</span></div>
+              <div class="schema-desc">Sea, Air, ICD, Land …</div>
+            </div>
+            <div class="schema-row">
+              <div class="schema-col">state</div>
+              <div><span class="badge badge-blue" style="font-size:10px">Optional</span></div>
+              <div class="schema-desc">State the port is in (e.g. Maharashtra)</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="upload-side">
+          <div class="form-submit-block fi fi-2">
+            <button class="btn btn-navy btn-lg" onclick="submitUpload(this)">
+              <i class="fas fa-upload"></i> Upload File
+            </button>
+            <button class="btn btn-green" onclick="downloadSample()">
+              <i class="fas fa-download"></i> Download Sample CSV
+            </button>
+            <button class="btn btn-ghost" onclick="switchLmTab('tab-list')">
+              <i class="fas fa-arrow-left"></i> Cancel
+            </button>
+          </div>
+
+          <div class="form-block fi fi-3">
+            <div class="form-block-hdr"><i class="fas fa-code"></i> Sample CSV Preview</div>
+            <div class="csv-preview"><span class="csv-hdr">port_code,port_name,category,state</span>
+INNSA1,Nhava Sheva,Sea,Maharashtra
+INMAA4,Chennai Air,Air,Tamil Nadu
+INAMD6,Ahmedabad ICD,ICD,Gujarat</div>
+          </div>
+
+          <div class="form-help fi fi-4">
+            <h4>📋 Upload Notes</h4>
+            <ul>
+              <li>Max file size: 10 MB</li>
+              <li>Port code is unique — a repeated code is flagged</li>
+              <li>An existing code with new details is updated</li>
+              <li>Review before confirming import</li>
+              <li>First row must be the column header</li>
+              <li>Error rows are skipped on import</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ─── TAB 3 — IMPORT PREVIEW ─── -->
+    <div class="lm-tab-content" id="tab-preview">
+
+      <div class="section-hdr fi fi-1">
+        <h2>Review Before Import</h2>
+        <button class="btn btn-ghost btn-sm" onclick="switchLmTab('tab-upload')">
+          <i class="fas fa-arrow-left"></i> Back to Upload
+        </button>
+      </div>
+
+      <div class="preview-summary fi fi-1">
+        <div class="prev-stat total">
+          <div class="prev-icon"><i class="fas fa-list"></i></div>
+          <div><div class="prev-val" id="prevTotal">—</div><div class="prev-lbl">Total rows</div></div>
+        </div>
+        <div class="prev-stat ok">
+          <div class="prev-icon"><i class="fas fa-check-circle"></i></div>
+          <div><div class="prev-val" id="prevOk">—</div><div class="prev-lbl">Ready to import</div></div>
+        </div>
+        <div class="prev-stat warn">
+          <div class="prev-icon"><i class="fas fa-exclamation-triangle"></i></div>
+          <div><div class="prev-val" id="prevWarn">—</div><div class="prev-lbl">Issues / duplicates</div></div>
+        </div>
+      </div>
+
+      <div id="previewBody" class="fi fi-2">
+        <div class="empty-state">
+          <i class="fas fa-file-upload"></i>
+          <p>Upload a file first to see the preview.</p>
+        </div>
+      </div>
+
+      <div class="confirm-bar fi fi-3">
+        <div class="confirm-info" id="confirmInfo">Upload a file to see import summary.</div>
+        <div class="confirm-btns">
+          <button class="btn btn-navy btn-lg" onclick="confirmImport(this)">
+            <i class="fas fa-check"></i> Confirm Import
+          </button>
+          <button class="btn btn-ghost" onclick="cancelImport()">
+            <i class="fas fa-times"></i> Cancel
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+
+<!-- ═══ ADD / EDIT MODAL ═══ -->
+<div class="lmodal-overlay" id="editModalOverlay">
+  <form class="lmodal" id="portEditForm" style="max-width:520px" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)"><i class="fas fa-pencil-alt"></i></div>
+      <div>
+        <h3 style="color:var(--blue)" id="editModalTitle">Edit Port</h3>
+        <p style="color:var(--navy)" id="editModalSubtitle">Update port details</p>
+      </div>
+      <button type="button" onclick="closeEditModal()" class="pm-modal-x">×</button>
+    </div>
+
+    <div class="lmodal-body" style="max-height:65vh;overflow-y:auto">
+      <div class="form-grid">
+        <div class="form-field">
+          <label class="form-label" for="efield_port_code">Port Code <span class="req">*</span></label>
+          <input type="text" id="efield_port_code" name="port_code" class="form-input pm-upper"
+                 required autocomplete="off" maxlength="60">
+          <span class="form-error" data-err="port_code"></span>
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="efield_category">Category</label>
+          <input type="text" id="efield_category" name="category" class="form-input"
+                 autocomplete="off" list="pmCategoryOptions" maxlength="60"
+                 placeholder="Pick or type a category">
+          <datalist id="pmCategoryOptions">
+            {% for c in categories %}<option value="{{ c }}">{% endfor %}
+          </datalist>
+          <span class="form-error" data-err="category"></span>
+        </div>
+        <div class="form-field span-2">
+          <label class="form-label" for="efield_port_name">Port Name <span class="req">*</span></label>
+          <input type="text" id="efield_port_name" name="port_name" class="form-input"
+                 required autocomplete="off" maxlength="160">
+          <span class="form-error" data-err="port_name"></span>
+        </div>
+        <div class="form-field span-2">
+          <label class="form-label" for="efield_state">State</label>
+          <input type="text" id="efield_state" name="state" class="form-input"
+                 autocomplete="off" list="pmStateOptions" maxlength="100"
+                 placeholder="Pick or type a state">
+          <datalist id="pmStateOptions">
+            {% for s in states %}<option value="{{ s }}">{% endfor %}
+          </datalist>
+          <span class="form-error" data-err="state"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeEditModal()">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" onclick="submitEditModal(this)">
+        <i class="fas fa-save"></i> Save
+      </button>
+    </div>
+  </form>
+</div>
+
+
+<!-- ═══ DELETE MODAL ═══ -->
+<div class="lmodal-overlay" id="deleteModalOverlay">
+  <div class="lmodal">
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-trash"></i></div>
+      <div>
+        <h3>Confirm Deletion</h3>
+        <p>The port leaves the Part B dropdown</p>
+      </div>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner warn" style="margin-bottom:0">
+        <i class="fas fa-exclamation-triangle" style="color:var(--amber)"></i>
+        <span>Requests that already chose this port keep it. Adding the same port code again restores it.</span>
+      </div>
+      <div class="lmodal-record">
+        <div class="pm-record-hdr">Record to be deleted</div>
+        <div id="deleteModalRows"></div>
+      </div>
+    </div>
+    <div class="lmodal-footer">
+      <button class="btn btn-ghost" onclick="closeDeleteModal()">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+      <button class="btn btn-red" onclick="confirmDelete(this)">
+        <i class="fas fa-trash"></i> Delete
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="lm-toast" id="lmToast">
+  <i class="fas fa-check-circle"></i>
+  <span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/epcg_license/port_master.js' %}"></script>
+{% endblock %}

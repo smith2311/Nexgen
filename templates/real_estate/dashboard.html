@@ -1,0 +1,213 @@
+{% extends "real_estate/_shell.html" %}
+{% load static %}
+
+{% comment %}
+  Two halves, two sources.
+
+  PROPERTY PORTFOLIO is the Global Service Procurement dashboard (filter
+  cards, cards, configurable charts) fed by the RealEstateHandler.ashx register
+  and the uploaded Real Estate Master rows through /real-estate/api/portfolio/.
+  The All / Live / Uploaded switch (re_source.js) picks which. Its markup is GSP's own
+  _dashboard_body.html and its script GSP's gsp_dashboard.js, configured by
+  GSP_DASH below; what it may filter and group by is portfolio_columns.py.
+
+  PAYMENTS is the local Payment Tracker, as before: re_dashboard.js and
+  /real-estate/api/dashboard/. Its filters narrow the payment panels only.
+{% endcomment %}
+
+{% block title %}Real Estate Dashboard{% endblock %}
+{% block re_title %}MERIL REAL ESTATE PORTFOLIO{% endblock %}
+{% block re_subtitle %}
+  Properties and agreements from the Real Estate service, payment exposure
+  from the Payment Tracker — <strong>As of <span id="reAsOf">…</span></strong>
+{% endblock %}
+
+{% block extra_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/grocery_stock/grocery.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_responsive.css' %}">
+{% endblock %}
+
+{% block re_actions %}
+  <button class="btn" id="reRefresh" title="Re-read the Real Estate service and the Payment Tracker">
+    <i class="fas fa-sync-alt"></i> Refresh
+  </button>
+  {% if re_can.export %}
+  <button class="btn btn-primary" id="reExport">
+    <i class="fas fa-file-excel"></i> Export Payments
+  </button>
+  {% endif %}
+{% endblock %}
+
+{% block re_content %}
+
+{# ═══════════════════════ PROPERTY PORTFOLIO ═══════════════════════ #}
+
+<div class="re-section-hdr">
+  <h2><i class="fas fa-city"></i> Property Portfolio</h2>
+  <small class="re-cell-muted">Real Estate service and Real Estate Master uploads · <span id="gspAsOf">…</span></small>
+</div>
+
+{# Which rows the portfolio below covers — re_source.js. #}
+<div class="re-view-tabs" role="tablist" aria-label="Data source">
+  <button type="button" class="re-view-tab" role="tab" data-source="all">
+    <i class="fas fa-layer-group"></i> All Data
+  </button>
+  <button type="button" class="re-view-tab" role="tab" data-source="live">
+    <i class="fas fa-tower-broadcast"></i> Live Data
+  </button>
+  <button type="button" class="re-view-tab" role="tab" data-source="uploaded">
+    <i class="fas fa-file-arrow-up"></i> Uploaded Data
+  </button>
+</div>
+
+{{ portfolio.filters|json_script:"gsp-filters" }}
+{{ portfolio.dimensions|json_script:"gsp-dimensions" }}
+{{ portfolio.chart_types|json_script:"gsp-chart-types" }}
+{{ portfolio.metrics|json_script:"gsp-panel-metrics" }}
+{{ portfolio.orders|json_script:"gsp-panel-orders" }}
+{{ portfolio.limits|json_script:"gsp-panel-limits" }}
+{{ portfolio.default_panels|json_script:"gsp-default-panels" }}
+{{ portfolio.cards|json_script:"gsp-extra-cards" }}
+<script>
+  const GSP_DASH = {
+    variant:    "real-estate",
+    rich:       true,
+    // Not a purchase register: no order-value / saving cards or columns.
+    savings:    false,
+    cardsUrl:   "{% url 'real_estate:portfolio_cards' %}",
+    panelUrl:   "{% url 'real_estate:portfolio_panel' %}",
+    filtersUrl: "{% url 'real_estate:portfolio_filters' %}",
+    // All / Live / Uploaded, added to every cards and panel request.
+    baseQuery:  function () { return window.RESource ? window.RESource.query() : ''; },
+
+    filters:       JSON.parse(document.getElementById('gsp-filters').textContent),
+    dimensions:    JSON.parse(document.getElementById('gsp-dimensions').textContent),
+    chartTypes:    JSON.parse(document.getElementById('gsp-chart-types').textContent),
+    metrics:       JSON.parse(document.getElementById('gsp-panel-metrics').textContent),
+    orders:        JSON.parse(document.getElementById('gsp-panel-orders').textContent),
+    limits:        JSON.parse(document.getElementById('gsp-panel-limits').textContent),
+    defaultPanels: JSON.parse(document.getElementById('gsp-default-panels').textContent),
+    extraCards:    JSON.parse(document.getElementById('gsp-extra-cards').textContent),
+  };
+</script>
+
+<div class="gs-master gsp-page gsp-rich gsp-lease-blue">
+  {# lease: the four-across card grid; its lifecycle strip stays hidden, #}
+  {# since these cards carry no timeline. #}
+  {% include "global_service_procurement/_dashboard_body.html" with lease=True gate_examples="an agreement status, a property type, a region" %}
+  <div class="lm-toast" id="gsToast">
+    <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+  </div>
+</div>
+
+{# ═══════════════════════ PAYMENTS ═══════════════════════ #}
+
+<div class="re-section-hdr">
+  <h2><i class="fas fa-file-invoice-dollar"></i> Payments</h2>
+  <small class="re-cell-muted">From the Payment Tracker</small>
+</div>
+
+<div class="re-banner" id="reError" hidden>
+  <i class="fas fa-circle-exclamation"></i><span id="reErrorText"></span>
+</div>
+
+<div class="re-filter-bar">
+  <div class="re-field">
+    <span class="re-field-label">Country</span>
+    <div class="re-multi" id="fCountry"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Currency</span>
+    <div class="re-multi" id="fCurrency"></div>
+  </div>
+  <div class="re-filter-spacer"></div>
+  <button class="re-btn" id="reClearFilters">
+    <i class="fas fa-rotate-left"></i> Clear
+  </button>
+</div>
+
+<div class="re-kpi-grid" id="reKpis">
+  <div class="re-kpi re-kpi-loading"><span class="re-spinner"></span> Loading…</div>
+</div>
+
+<div class="re-chart-grid" style="margin-top:18px">
+
+  <div class="re-panel">
+    <div class="re-panel-hdr"><i class="fas fa-coins"></i> Payment Exposure by Currency</div>
+    <div class="re-panel-body re-panel-body-flush">
+      <div class="re-tbl-scroll">
+        <table class="re-tbl">
+          <thead>
+            <tr>
+              <th>Currency</th>
+              <th class="re-cell-num">Invoices</th>
+              <th class="re-cell-num">Paid</th>
+              <th class="re-cell-num">Pending</th>
+              <th class="re-cell-num">Overdue</th>
+              <th class="re-cell-num">Part. Paid</th>
+            </tr>
+          </thead>
+          <tbody id="reExposureBody">
+            <tr><td class="re-loading" colspan="6"><span class="re-spinner"></span> Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="re-panel">
+    <div class="re-panel-hdr"><i class="fas fa-chart-pie"></i> Payment Status</div>
+    <div class="re-panel-body">
+      <div class="re-split">
+        <div class="re-tbl-scroll">
+          <table class="re-tbl">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th class="re-cell-num">Invoices</th>
+                <th>Amount</th>
+                <th class="re-cell-num">% of Inv.</th>
+              </tr>
+            </thead>
+            <tbody id="reStatusBody">
+              <tr><td class="re-loading" colspan="4"><span class="re-spinner"></span> Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="re-chart-box re-chart-box-sm"><canvas id="chartStatus"></canvas></div>
+          <div class="re-chart-empty" id="emptyStatus" hidden>
+            <i class="fas fa-chart-pie"></i><p>No invoices match these filters.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const RE_URLS = {
+    dashboard: "{% url 'real_estate:dashboard_api' %}",
+    export:    "{% url 'real_estate:dashboard_export' %}",
+    payments:  "{% url 'real_estate:payments' %}",
+    portfolioCards: "{% url 'real_estate:portfolio_cards' %}"
+  };
+</script>
+{% endblock %}
+
+{% block re_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"
+        integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF"
+        crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
+        integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw"
+        crossorigin="anonymous"></script>
+<script src="{% static 'js/grocery_stock/grocery_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_common.js' %}"></script>
+<script src="{% static 'js/real_estate/re_source.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_dashboard.js' %}"></script>
+<script src="{% static 'js/real_estate/re_dashboard.js' %}"></script>
+{% endblock %}

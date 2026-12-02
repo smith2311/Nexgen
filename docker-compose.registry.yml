@@ -1,0 +1,128 @@
+
+# Registry mode: deploy from the pre-built image in the GitLab registry — no
+# local build, no source bind mount (the code comes from the image).
+#
+#   podman login registry-gitlab.e-meril.in
+#   APP_TAG=v5 podman-compose -f docker-compose.registry.yml pull
+#   APP_TAG=v5 podman-compose -f docker-compose.registry.yml up -d
+#
+# Its counterpart is docker-compose.yml, which builds from this checkout and
+# bind-mounts the source for live editing. The two are MUTUALLY EXCLUSIVE at
+# runtime — same compose project (nexgene-merilin), same container_name
+# (django_app), and both use network_mode: host on port 8020. Only one can be
+# up at a time; `down` from either file stops whichever is running.
+#
+# Keep the two in sync: `command:`, `volumes:`, and env config are duplicated
+# between them on purpose, so a change here usually needs the same change there.
+#
+# `redis` and `worker` (Celery) are optional at runtime: each stays idle when
+# its variable (REDIS_PASSWORD / REDIS_URL) is missing from .env, and the app
+# then runs background work on threads as it always did — core/background.py.
+#
+# A standalone file rather than an override, because an override cannot *remove*
+# the `.:/app` mount from the base file — podman-compose only replaces a mount
+# when the override declares the same container-side target.
+
+services:
+  redis:
+    # Shared cache (DB 1) and Celery queue (DB 0). Fully qualified image name:
+    # there is no short-name alias for redis in registries.conf.d.
+    image: docker.io/library/redis:7.2-alpine
+    container_name: nexgen_redis
+    restart: always
+    network_mode: "host"
+    stop_signal: SIGTERM
+    environment:
+      # Only this one value, not the whole .env. Keep it unquoted there.
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    # Loopback only, password-protected (the cache stores pickles, so write
+    # access to Redis must not be open to every container on this host), on
+    # 6380 so it cannot collide with another Redis on the default port.
+    # The password goes in through a private config file, so it never shows
+    # in `ps`, and redis-server is PID 1 so a stop shuts it down cleanly
+    # (a pipe would leave sh as PID 1, deaf to SIGTERM). noeviction:
+    # a full Redis refuses writes (the app falls back) rather than silently
+    # dropping queued jobs. Without REDIS_PASSWORD it idles instead of failing
+    # the whole `up` — a `${VAR:?}` guard here would stop django_app too.
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$REDIS_PASSWORD" ]; then
+          echo "REDIS_PASSWORD is not set in .env - Redis stays off; the app runs without it."
+          trap 'exit 0' TERM INT
+          while :; do sleep 3600 & wait $$!; done
+        fi
+        umask 077
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/auth.conf
+        exec redis-server /tmp/auth.conf \
+          --bind 127.0.0.1 --port 6380 --protected-mode yes \
+          --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+
+  web:
+    image: registry-gitlab.e-meril.in/nexgen-it/nexgen.e-meril.in/app:${APP_TAG:-v5.2.0}
+    pull_policy: always
+    container_name: django_app
+    restart: always
+    network_mode: "host"
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    command: >
+      sh -c "python manage.py heal_squashed_migrations &&
+             python manage.py migrate &&
+             { [ -z \"$AI_AGENT_MYSQL_HOST\" ] || python manage.py migrate --database=ai_sales_agent_dashboard; } &&
+             python manage.py seed_agents &&
+             python manage.py collectstatic --noinput --clear &&
+             exec daphne -b 0.0.0.0 -p 8020 -v 2 core.asgi:application"
+    volumes:
+      # Code comes from the image; only mutable state is mounted.
+      - ./media:/app/media
+      - ./logs:/app/logs
+      - static_volume:/app/staticfiles
+    env_file:
+      - .env
+    environment: &app_environment
+      DB_HOST: ${DB_HOST:-localhost}
+      DB_PORT: 5432
+      DJANGO_SETTINGS_MODULE: core.settings
+      PYTHONUNBUFFERED: 1
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,gpt.e-meril.in}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-False}
+
+  worker:
+    # Celery worker: same image and environment as web, never runs migrate.
+    # The image is pulled for web (pull_policy: always), so this reuses it.
+    image: registry-gitlab.e-meril.in/nexgen-it/nexgen.e-meril.in/app:${APP_TAG:-v5.2.0}
+    container_name: nexgen_worker
+    restart: always
+    network_mode: "host"
+    depends_on:
+      - redis
+    stop_signal: SIGTERM
+    # Long enough for a running import to finish on a planned restart.
+    stop_grace_period: 120s
+    # Idles (and the app keeps using threads) until REDIS_URL is in .env.
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$REDIS_URL" ]; then
+          echo "REDIS_URL is not set in .env - worker idle; background work runs on threads in django_app."
+          trap 'exit 0' TERM INT
+          while :; do sleep 3600 & wait $$!; done
+        fi
+        exec celery -A core worker -l info -n nexgen@%h \
+          --concurrency "$${CELERY_CONCURRENCY:-2}" --max-tasks-per-child 20
+    volumes:
+      # Same mutable state as web: uploads/staging files live under media/.
+      - ./media:/app/media
+      - ./logs:/app/logs
+    env_file:
+      - .env
+    environment: *app_environment
+
+volumes:
+  static_volume:
+  redis_data:

@@ -1,0 +1,566 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Subsidiary Logistics Cost — dashboard
+
+   Same palette, radii and rhythm as the Grocery Stock dashboard so the two
+   read as one design system. Prefixed sl- to avoid collisions; the page frame
+   reuses the shared master_page component (.lm-header / .lm-inner).
+═══════════════════════════════════════════════════════════════════════ */
+
+.sl-page {
+    --sl-navy:      #0b1f3a;
+    --sl-blue:      #0076c8;
+    --sl-blue-lt:   #e6f2fb;
+    --sl-teal:      #00c2a8;
+    --sl-teal-lt:   #e0f8f5;
+    --sl-green:     #10b981;
+    --sl-green-lt:  #d1fae5;
+    --sl-amber:     #f59e0b;
+    --sl-amber-lt:  #fef3c7;
+    --sl-red:       #ef4444;
+    --sl-red-lt:    #fee2e2;
+    --sl-purple:    #8b5cf6;
+    --sl-purple-lt: #ede9fe;
+    --sl-text:      #0b1f3a;
+    --sl-text-2:    #4a5568;
+    --sl-muted:     #9ca3af;
+    --sl-surface:   #ffffff;
+    --sl-border:    rgba(11, 31, 58, 0.10);
+    --sl-border-md: rgba(11, 31, 58, 0.16);
+    --sl-radius:    12px;
+    --sl-radius-sm: 8px;
+
+    color: var(--sl-text);
+}
+
+/* [hidden] lives in the UA stylesheet, so any author rule that sets display
+   on the same element beats it. Restate it at author origin. */
+.sl-page [hidden] { display: none !important; }
+
+
+/* ═══ HEADER ACTIONS ════════════════════════════════════════════════════ */
+
+.sl-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.sl-actions .btn,
+.btn.sl-on-dark {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+
+.sl-actions .btn:hover,
+.btn.sl-on-dark:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: rgba(255, 255, 255, 0.45);
+    color: #fff;
+}
+
+.sl-actions .btn:active { transform: translateY(1px); }
+.sl-actions .btn-primary { background: var(--sl-teal); border-color: transparent; color: var(--sl-navy); }
+.sl-actions .btn-primary:hover { background: #00d9bc; border-color: transparent; }
+
+
+/* ═══ BANNER ════════════════════════════════════════════════════════════ */
+
+.sl-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border-radius: var(--sl-radius-sm);
+    font-size: 13px;
+    background: var(--sl-red-lt);
+    color: #991b1b;
+    border: 1px solid rgba(239, 68, 68, .28);
+}
+
+.sl-banner.is-info {
+    background: var(--sl-blue-lt);
+    color: #075985;
+    border-color: rgba(0, 118, 200, .24);
+}
+
+.sl-banner i { margin-top: 2px; }
+
+
+/* ═══ FILTER BAR ════════════════════════════════════════════════════════ */
+
+.sl-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    background: var(--sl-surface);
+    border: 1px solid var(--sl-border);
+    border-radius: var(--sl-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, .04);
+}
+
+.sl-field { display: flex; flex-direction: column; gap: 5px; min-width: 140px; }
+
+.sl-field-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--sl-muted);
+}
+
+.sl-select {
+    padding: 7px 11px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--sl-text);
+    background: var(--sl-surface);
+    border: 1px solid var(--sl-border-md);
+    border-radius: var(--sl-radius-sm);
+    outline: none;
+    min-width: 140px;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.sl-select:focus {
+    border-color: var(--sl-blue);
+    box-shadow: 0 0 0 3px rgba(0, 118, 200, .12);
+}
+
+.sl-spacer { flex: 1 1 auto; }
+
+.sl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 15px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    border-radius: var(--sl-radius-sm);
+    border: 1px solid var(--sl-border-md);
+    background: var(--sl-surface);
+    color: var(--sl-text-2);
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: all .15s ease;
+}
+
+.sl-btn:hover { border-color: var(--sl-blue); color: var(--sl-blue); background: var(--sl-blue-lt); }
+.sl-btn-sm { padding: 5px 11px; font-size: 11.5px; }
+
+
+/* ═══ KPI TILES ═════════════════════════════════════════════════════════ */
+
+/* The grid lays out COLUMNS, not tiles — each cell is a .sl-kpi-col holding a
+   money figure and, beneath it, the percentage that figure produces. */
+.sl-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+/* A pair, stacked. The gap matches the grid's own so the vertical rhythm
+   between a figure and its percentage is the same as between neighbouring
+   columns, and the two cards read as a set rather than as a nested group.
+   Inventory's column holds a single card and simply ends early — the cards
+   are not stretched to fill the row, which would leave one tile taller than
+   every other for no reason. */
+.sl-kpi-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.sl-kpi {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 16px;
+    background: var(--sl-surface);
+    border: 1px solid var(--sl-border);
+    border-radius: var(--sl-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, .04);
+}
+
+.sl-kpi-loading {
+    grid-column: 1 / -1;
+    justify-content: center;
+    color: var(--sl-muted);
+    font-size: 13px;
+}
+
+.sl-kpi-icon {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    font-size: 15px;
+    position: relative;
+}
+
+/* The letter a percentage formula refers to this figure by, e.g. C / A. */
+.sl-kpi-letter {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--sl-navy);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 0 0 2px var(--sl-surface);
+}
+
+.sl-kpi-body { display: flex; flex-direction: column; min-width: 0; }
+
+.sl-kpi-value {
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--sl-navy);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
+.sl-kpi-label {
+    margin-top: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--sl-muted);
+}
+
+.sl-kpi-note { margin-top: 2px; font-size: 10.5px; color: var(--sl-text-2); }
+
+.sl-fill-blue   { background: var(--sl-blue-lt);   color: var(--sl-blue); }
+.sl-fill-teal   { background: var(--sl-teal-lt);   color: #059c88; }
+.sl-fill-green  { background: var(--sl-green-lt);  color: var(--sl-green); }
+.sl-fill-amber  { background: var(--sl-amber-lt);  color: var(--sl-amber); }
+.sl-fill-red    { background: var(--sl-red-lt);    color: var(--sl-red); }
+.sl-fill-purple { background: var(--sl-purple-lt); color: var(--sl-purple); }
+.sl-fill-slate  { background: #f1f5f9;             color: #64748b; }
+
+
+/* ═══ PANELS + CHARTS ═══════════════════════════════════════════════════ */
+
+.sl-panel {
+    background: var(--sl-surface);
+    border: 1px solid var(--sl-border);
+    border-radius: var(--sl-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, .04);
+    margin-bottom: 18px;
+    overflow: hidden;
+}
+
+.sl-panel-hdr {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 12px 16px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--sl-text-2);
+    background: #f6f9fc;
+    border-bottom: 1px solid var(--sl-border);
+}
+
+.sl-panel-hdr i { color: var(--sl-blue); }
+.sl-panel-hdr .sl-panel-tools { margin-left: auto; font-weight: 500; text-transform: none; letter-spacing: 0; }
+
+.sl-panel-body { padding: 18px; }
+.sl-panel-body-flush { padding: 0; }
+
+.sl-chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 18px;
+}
+
+.sl-chart-grid .sl-panel { margin-bottom: 0; }
+.sl-chart-wide { grid-column: 1 / -1; }
+
+/* Chart.js with maintainAspectRatio:false needs a sized parent, otherwise the
+   canvas grows on every resize event. */
+.sl-chart-box { position: relative; height: 270px; }
+
+.sl-chart-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 270px;
+    color: var(--sl-muted);
+}
+
+.sl-chart-empty i { font-size: 30px; margin-bottom: 10px; opacity: .35; }
+.sl-chart-empty p { margin: 0; font-size: 13px; }
+
+
+/* ═══ TABLE ═════════════════════════════════════════════════════════════ */
+
+.sl-tbl-scroll { overflow-x: auto; }
+
+.sl-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+
+.sl-tbl thead th {
+    padding: 11px 14px;
+    text-align: left;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--sl-text-2);
+    background: #f6f9fc;
+    border-bottom: 1px solid var(--sl-border);
+    white-space: nowrap;
+}
+
+.sl-tbl thead th.num { text-align: right; }
+
+.sl-tbl tbody td {
+    padding: 11px 14px;
+    border-bottom: 1px solid rgba(11, 31, 58, .06);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.sl-tbl tbody tr:last-child td { border-bottom: none; }
+.sl-tbl tbody tr:hover { background: #f8fbfe; }
+
+.sl-tbl tfoot td {
+    padding: 12px 14px;
+    font-weight: 700;
+    color: var(--sl-navy);
+    background: #eef2fb;
+    border-top: 2px solid var(--sl-border);
+    white-space: nowrap;
+}
+
+.sl-tbl td.num, .sl-tbl tfoot td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sl-tbl td.sr { color: var(--sl-muted); font-size: 12px; }
+.sl-tbl td.strong { font-weight: 600; color: var(--sl-navy); }
+.sl-muted { color: var(--sl-muted); }
+
+.sl-loading,
+.sl-empty {
+    padding: 46px 20px !important;
+    text-align: center;
+    color: var(--sl-muted);
+    font-size: 13px;
+}
+
+.sl-empty i { display: block; font-size: 30px; margin-bottom: 10px; opacity: .4; }
+
+.sl-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 7px;
+    vertical-align: -2px;
+    border: 2px solid var(--sl-border-md);
+    border-top-color: var(--sl-blue);
+    border-radius: 50%;
+    animation: sl-spin .7s linear infinite;
+}
+
+@keyframes sl-spin { to { transform: rotate(360deg); } }
+
+
+/* ═══ PERCENT PILLS ═════════════════════════════════════════════════════
+   Same three bands the legacy report uses: under 5% green, under 10% amber,
+   otherwise red. */
+
+.sl-pct {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.sl-pct.low  { background: var(--sl-green-lt); color: #166534; }
+.sl-pct.mid  { background: var(--sl-amber-lt); color: #854d0e; }
+.sl-pct.high { background: var(--sl-red-lt);   color: #991b1b; }
+.sl-pct.none { background: #f1f5f9;            color: var(--sl-muted); }
+
+/* Marks a row where MAX(WHType) collapsed both Own and 3PL into one value. */
+.sl-mixed {
+    margin-left: 5px;
+    font-size: 10px;
+    color: var(--sl-amber);
+    cursor: help;
+}
+
+
+/* ═══ ALERT TILES ═══════════════════════════════════════════════════════ */
+
+.sl-alert-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+}
+
+.sl-alert {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: var(--sl-radius-sm);
+    border: 1px solid var(--sl-border);
+    background: var(--sl-surface);
+}
+
+/* A zero is good news and should not shout — only a raised count takes its
+   warning tone, or a clean data set renders as a wall of red. */
+.sl-alert.is-clear { opacity: .72; }
+.sl-alert.is-raised { border-color: currentColor; }
+
+.sl-alert-icon {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    font-size: 14px;
+}
+
+.sl-alert-value { font-size: 20px; font-weight: 700; line-height: 1; color: var(--sl-navy); }
+.sl-alert-label { margin-top: 4px; font-size: 11px; color: var(--sl-text-2); line-height: 1.35; }
+
+
+/* ═══ TOAST ═════════════════════════════════════════════════════════════ */
+
+.sl-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 1400;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    border-radius: var(--sl-radius-sm);
+    background: var(--sl-navy);
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 12px 30px rgba(11, 31, 58, .28);
+    opacity: 0;
+    transform: translateY(12px);
+    pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease;
+}
+
+.sl-toast.show { opacity: 1; transform: translateY(0); }
+
+
+/* ═══ RESPONSIVE ════════════════════════════════════════════════════════ */
+
+@media (max-width: 700px) {
+    .sl-kpi-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .sl-kpi { padding: 13px; gap: 10px; }
+    .sl-kpi-value { font-size: 16px; }
+    .sl-kpi-col { gap: 10px; }
+    .sl-chart-box, .sl-chart-empty { height: 230px; }
+    .sl-filters { flex-direction: column; align-items: stretch; }
+    .sl-select, .sl-field { min-width: 0; width: 100%; }
+    .sl-tbl { min-width: 900px; }
+    .sl-toast { left: 16px; right: 16px; bottom: 16px; }
+}
+
+
+/* ═══ RECORDS SCREEN ════════════════════════════════════════════════════ */
+
+.sl-actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.sl-btn-danger { background: var(--sl-red); border-color: var(--sl-red); color: #fff; }
+.sl-btn-danger:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
+
+.sl-btn-green { background: var(--sl-green); border-color: var(--sl-green); color: #fff; }
+.sl-btn-green:hover { background: #059669; border-color: #059669; color: #fff; }
+
+/* A removed row stays legible but visibly inactive — it is still listed so it
+   can be restored, and must not read as live data. The struck-through part is
+   the data only: the status badge and the action cell are marked plain, since
+   an Actions column now sits after Status and :last-child alone would strike
+   the badge through. */
+.sl-row-removed { opacity: .55; }
+.sl-row-removed td { text-decoration: line-through; }
+.sl-row-removed td:first-child,
+.sl-row-removed td:last-child,
+.sl-row-removed td.sl-cell-plain { text-decoration: none; }
+
+/* Row action — the edit affordance, sized to sit inside a table cell. */
+.sl-btn-edit { padding: 4px 10px; }
+.sl-btn-edit i { font-size: 10.5px; }
+
+.sl-tbl input[type="checkbox"] { accent-color: var(--sl-blue); cursor: pointer; }
+
+.sl-pagi {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 4px 0;
+}
+
+.sl-pagi-btns { display: flex; gap: 4px; }
+
+.sl-pagi-btn {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--sl-text-2);
+    background: var(--sl-surface);
+    border: 1px solid var(--sl-border-md);
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.sl-pagi-btn:hover:not(:disabled) { border-color: var(--sl-blue); color: var(--sl-blue); }
+.sl-pagi-btn.is-active { background: var(--sl-navy); color: #fff; border-color: var(--sl-navy); }
+.sl-pagi-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+@media (max-width: 700px) {
+    .sl-actions-bar { flex-direction: column; align-items: stretch; }
+}

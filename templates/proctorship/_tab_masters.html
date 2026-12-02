@@ -1,0 +1,420 @@
+{# Masters tab — every list and setting the admin keeps for proctorship, one master at a time (views_masters.py). #}
+{# Row buttons submit the one hidden form below with their own formaction, so no form nests in a table. #}
+<form id="mxRowForm" method="post" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>
+
+<div class="mx-layout">
+    {# On a phone the masters are one menu, not a list down the side. #}
+    <form method="get" class="mx-jump">
+        <input type="hidden" name="tab" value="masters">
+        <label class="px-field"><span>Master</span>
+            <select name="m" data-autosubmit>
+                {% for group, entries in masters_nav %}<optgroup label="{{ group }}">{% for e in entries %}<option value="{{ e.key }}"{% if e.key == m %} selected{% endif %}>{{ e.label }}{% if e.count != "" %} ({{ e.count }}){% endif %}</option>{% endfor %}</optgroup>{% endfor %}
+            </select>
+        </label>
+    </form>
+    <nav class="mx-nav" aria-label="Masters">
+        {% for group, entries in masters_nav %}
+        <p class="mx-nav-group">{{ group }}</p>
+        {% for e in entries %}<a href="?tab=masters&m={{ e.key }}" class="{% if e.key == m %}is-on{% endif %}"{% if e.key == m %} aria-current="page"{% endif %}><span>{{ e.label }}</span>{% if e.count != "" %}<b>{{ e.count }}</b>{% endif %}</a>{% endfor %}
+        {% endfor %}
+        <p class="mx-nav-note">Proctors, holidays and congresses have their own tabs.</p>
+    </nav>
+
+    <section class="mx-main">
+        <header class="mx-head">
+            <div>
+                <h2>{{ title }}</h2>
+                <p>{{ help }}</p>
+            </div>
+            {% if kind %}<button type="button" class="px-btn" data-dialog="dlgItem"><i class="fas fa-plus"></i> Add a {{ item_label }}</button>
+            {% elif m == "countries" %}<button type="button" class="px-btn" data-dialog="dlgCountry"><i class="fas fa-plus"></i> Add a country</button>
+            {% elif m == "team" %}<div class="mx-head-actions"><button type="button" class="px-btn px-btn-ghost" data-dialog="dlgUpload"><i class="fas fa-file-upload"></i> Upload</button><button type="button" class="px-btn" data-dialog="dlgContact"><i class="fas fa-plus"></i> Add someone</button></div>
+            {% elif m == "hospitals" %}<div class="mx-head-actions"><button type="button" class="px-btn px-btn-ghost" data-dialog="dlgUpload"><i class="fas fa-file-upload"></i> Upload</button><button type="button" class="px-btn" data-dialog="dlgHospital"><i class="fas fa-plus"></i> Add a hospital</button></div>
+            {% endif %}
+        </header>
+
+        {% if m != "settings" %}
+        <div class="mx-tools">
+            {% if valves %}
+            <nav class="px-seg" aria-label="Valve type">
+                {% for v in valves %}<a href="?tab=masters&m=pathology&valve={{ v|urlencode }}" class="{% if v == valve %}is-on{% endif %}">{{ v }}</a>{% endfor %}
+            </nav>
+            {% endif %}
+            <label class="px-search"><i class="fas fa-search"></i><input type="search" data-filter="#mxTable" placeholder="Find" aria-label="Find on this list"></label>
+            <span class="px-grow"></span>
+            <span class="px-muted mx-count">{{ rows|length }} entr{{ rows|length|pluralize:"y,ies" }}</span>
+        </div>
+        {% endif %}
+
+        {% if kind %}
+        {# ── A list ── #}
+        <section class="px-card px-table-wrap">
+            <table class="px-table mx-table px-stack" id="mxTable">
+                <thead><tr>
+                    <th class="mx-col-move"><span class="px-sr">Order</span></th>
+                    <th>Name</th>
+                    {% if has_skill %}<th>Proctor needs</th>{% endif %}
+                    {% if has_behaviour %}<th>When chosen</th>{% endif %}
+                    {% if has_code %}<th>Proctors</th>{% endif %}
+                    <th>Status</th>
+                    <th class="px-col-actions"><span class="px-sr">Actions</span></th>
+                </tr></thead>
+                <tbody>
+                {% for item in rows %}
+                <tr data-search="{{ item.name|lower }} {{ item.aliases|lower }} {{ item.skill.name|default:''|lower }}"{% if not item.active %} class="is-inactive"{% endif %}>
+                    <td class="mx-col-move">
+                        <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_move' item.pk 'up' %}" class="px-icon-btn" aria-label="Move {{ item.name }} up"{% if forloop.first %} disabled{% endif %}><i class="fas fa-arrow-up"></i></button>
+                        <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_move' item.pk 'down' %}" class="px-icon-btn" aria-label="Move {{ item.name }} down"{% if forloop.last %} disabled{% endif %}><i class="fas fa-arrow-down"></i></button>
+                    </td>
+                    <td class="px-cell-main">
+                        <span class="px-name">{{ item.name }}</span>
+                        {% if item.aliases %}<small>Also written: {{ item.aliases }}</small>{% endif %}
+                        {% if has_code %}<small class="mx-code">Code {{ item.code }}</small>{% endif %}
+                        {% if item.needs_approval %}<small class="mx-src mx-pending"><i class="fas fa-hourglass-half"></i> Waiting for approval</small>{% endif %}{% if item.source == "request" %}<small class="mx-src"><i class="fas fa-pen-nib"></i> Typed on a request{% if item.created_by %} by {{ item.created_by.get_full_name|default:item.created_by.username }}{% endif %}, {{ item.created_at|date:"j M Y" }}</small>{% endif %}
+                    </td>
+                    {% if has_skill %}<td data-label="Proctor needs">{% if item.skill %}<span class="rq-tag t-info">{{ item.skill.name }}</span>{% else %}<span class="px-muted">—</span>{% endif %}</td>{% endif %}
+                    {% if has_behaviour %}<td data-label="When chosen">{% if item.behaviour_label %}{{ item.behaviour_label }}{% else %}<span class="px-muted">—</span>{% endif %}</td>{% endif %}
+                    {% if has_code %}<td data-label="Proctors">{{ item.used|default:"—" }}</td>{% endif %}
+                    <td class="px-cell-side"><span class="px-pill {% if item.active %}g-responded{% else %}g-inactive{% endif %}">{% if item.active %}Shown{% else %}Hidden{% endif %}</span></td>
+                    <td class="px-actions">
+                        <button type="button" class="px-btn px-btn-ghost px-btn-sm" data-dialog="dlgItem" data-record="{{ item.record }}"><i class="fas fa-pen"></i> Edit</button>
+                        <details class="px-menu">
+                            <summary class="px-icon-btn" aria-label="More for {{ item.name }}"><i class="fas fa-ellipsis-h"></i></summary>
+                            <div class="px-menu-list">
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_toggle' 'item' item.pk %}">{% if item.active %}<i class="fas fa-eye-slash"></i> Hide{% else %}<i class="fas fa-eye"></i> Show again{% endif %}</button>
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_delete' 'item' item.pk %}" class="px-menu-danger"
+                                        data-confirm="Delete {{ item.name }}?"
+                                        data-confirm-text="It goes from the list for good. Requests that used it keep it. To keep it but stop offering it, hide it instead."
+                                        data-confirm-go="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
+                            </div>
+                        </details>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="px-empty"><p>Nothing on this list yet.</p><button type="button" class="px-btn" data-dialog="dlgItem"><i class="fas fa-plus"></i> Add a {{ item_label }}</button></td></tr>
+                {% endfor %}
+                <tr class="px-noresults" hidden><td colspan="7" class="px-empty">Nothing matches.</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <dialog id="dlgItem" class="px-dialog px-dialog-sm">
+            <form method="post" action="{% url 'proctorship:master_save' 'item' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="id" value="">
+                <input type="hidden" name="kind" value="{{ kind }}">
+                <header><h3 data-title-new="Add a {{ item_label }}" data-title-edit="Edit {{ item_label }}">Add a {{ item_label }}</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+                <div class="px-form-grid">
+                    <label class="px-field px-span2"><span>Name</span><input name="name" required maxlength="100"></label>
+                    {% if valves %}<label class="px-field px-span2"><span>Valve type</span>
+                        <select name="parent">{% for v in valves %}<option value="{{ v }}"{% if v == valve %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>{% endif %}
+                    {% if has_skill %}<label class="px-field px-span2"><span>Proctor needs <em>the expertise the proctor list looks for</em></span>
+                        <select name="skill"><option value="">No particular expertise</option>{% for s in skills %}<option value="{{ s.pk }}">{{ s.name }}{% if not s.active %} (hidden){% endif %}</option>{% endfor %}</select></label>{% endif %}
+                    {% if has_behaviour %}<label class="px-field px-span2"><span>When chosen, the form</span>
+                        <select name="behaviour"><option value="">asks nothing more</option>{% for key, text in behaviour_choices %}<option value="{{ key }}">{{ text|lower }}</option>{% endfor %}</select></label>{% endif %}
+                    {% if has_code %}<label class="px-field px-span2"><span>Code <em>how proctors keep it — made from the name, and fixed once saved</em></span><input name="code" maxlength="60" placeholder="Left empty, it's made from the name"></label>{% endif %}
+                    <label class="px-field px-span2"><span>Other names <em>optional, comma-separated — how a sheet or a request may write it</em></span><input name="aliases" maxlength="300"></label>
+                    <label class="px-check px-span2"><input type="checkbox" name="active" checked> Shown — offered on new {% if kind == "skill" or kind == "role" or kind == "series" %}proctors and {% endif %}requests</label>
+                </div>
+                <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn">Save</button></footer>
+            </form>
+        </dialog>
+
+        {% elif m == "pending" %}
+        {# ── Waiting for approval: typed on a request with "Other" (pending.py) ── #}
+        <section class="px-card px-table-wrap">
+            <table class="px-table mx-table px-stack" id="mxTable">
+                <thead><tr><th>Typed on a request</th><th>What</th><th>Looks like</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+                <tbody>
+                {% for p in rows %}
+                <tr data-search="{{ p.name|lower }} {{ p.detail|lower }} {{ p.what|lower }}">
+                    <td class="px-cell-main"><span class="px-name">{{ p.name }}</span><small>{{ p.detail|default:"—" }}{% if p.used %} · on {% for pk in p.used %}<a href="{% url 'proctorship:request_detail' pk %}">PR-{{ pk|stringformat:"04d" }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %} · {{ p.created|date:"j M Y" }}</small></td>
+                    <td data-label="What">{{ p.what }}</td>
+                    <td data-label="Looks like">{% if p.duplicate %}<span class="rq-tag t-warn" title="A likely duplicate of an entry on the list"><i class="fas fa-clone"></i> {{ p.duplicate.name }}</span>{% if p.duplicate.detail %}<small class="px-muted"> {{ p.duplicate.detail }}</small>{% endif %}{% else %}<span class="px-muted">Nothing alike on the list</span>{% endif %}</td>
+                    <td class="px-col-actions">
+                        <form method="post" action="{% url 'proctorship:master_pending' p.kind p.pk %}" class="mx-pending-actions">{% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button type="submit" name="action" value="approve" class="px-btn px-btn-sm"><i class="fas fa-check"></i> Approve</button>
+                            {% if p.duplicate %}<input type="hidden" name="into" value="{{ p.duplicate.pk }}">
+                            <button type="submit" name="action" value="merge" class="px-btn px-btn-sm px-btn-ghost" data-confirm="Merge {{ p.name }} into {{ p.duplicate.name }}?" data-confirm-text="The requests that typed it name {{ p.duplicate.name }} instead, and {{ p.name }} goes." data-confirm-go="Merge"><i class="fas fa-compress-alt"></i> Merge into {{ p.duplicate.name }}</button>{% endif %}
+                            <button type="submit" name="action" value="remove" class="px-btn px-btn-sm px-btn-ghost px-danger" data-confirm="Remove {{ p.name }}?" data-confirm-text="It isn't added to the list. The requests that typed it keep it as typed." data-confirm-go="Remove"><i class="fas fa-times"></i> Remove</button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="px-empty">Nothing is waiting — everything typed on a request has been dealt with.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </section>
+
+        {% elif m == "countries" %}
+        {# ── Proctor countries ── #}
+        <section class="px-card px-table-wrap">
+            <table class="px-table mx-table px-stack" id="mxTable">
+                <thead><tr><th>Country</th><th>Time zone</th><th>Proctors</th><th>Status</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+                <tbody>
+                {% for c in rows %}
+                <tr data-search="{{ c.name|lower }} {{ c.code|lower }} {{ c.aliases|lower }}"{% if not c.active %} class="is-inactive"{% endif %}>
+                    <td class="px-cell-main"><span class="px-name">{{ c.name }}</span> <span class="mx-code-tag">{{ c.code }}</span>{% if c.aliases %}<small>Also written: {{ c.aliases }}</small>{% endif %}</td>
+                    <td data-label="Time zone">{{ c.timezone }}</td>
+                    <td data-label="Proctors">{{ c.used|default:"—" }}</td>
+                    <td class="px-cell-side"><span class="px-pill {% if c.active %}g-responded{% else %}g-inactive{% endif %}">{% if c.active %}Shown{% else %}Hidden{% endif %}</span></td>
+                    <td class="px-actions">
+                        <button type="button" class="px-btn px-btn-ghost px-btn-sm" data-dialog="dlgCountry" data-record="{{ c.record }}"><i class="fas fa-pen"></i> Edit</button>
+                        <details class="px-menu">
+                            <summary class="px-icon-btn" aria-label="More for {{ c.name }}"><i class="fas fa-ellipsis-h"></i></summary>
+                            <div class="px-menu-list">
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_toggle' 'country' c.pk %}">{% if c.active %}<i class="fas fa-eye-slash"></i> Hide{% else %}<i class="fas fa-eye"></i> Show again{% endif %}</button>
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_delete' 'country' c.pk %}" class="px-menu-danger"
+                                        data-confirm="Delete {{ c.name }}?" data-confirm-text="Only a country no proctor, holiday or congress uses can be deleted." data-confirm-go="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
+                            </div>
+                        </details>
+                    </td>
+                </tr>
+                {% endfor %}
+                <tr class="px-noresults" hidden><td colspan="5" class="px-empty">Nothing matches.</td></tr>
+                </tbody>
+            </table>
+        </section>
+        <datalist id="mxZones">{% for z in zones %}<option value="{{ z }}">{% endfor %}</datalist>
+        <dialog id="dlgCountry" class="px-dialog px-dialog-sm">
+            <form method="post" action="{% url 'proctorship:master_save' 'country' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="id" value="">
+                <header><h3 data-title-new="Add a proctor country" data-title-edit="Edit country">Add a proctor country</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+                <div class="px-form-grid">
+                    <label class="px-field"><span>Code <em>ISO, fixed once saved</em></span><input name="code" required maxlength="2" placeholder="DE"></label>
+                    <label class="px-field"><span>Name</span><input name="name" required maxlength="80"></label>
+                    <label class="px-field px-span2"><span>Time zone <em>where its proctors read their reply-by time</em></span><input name="timezone" list="mxZones" required maxlength="60" placeholder="Europe/Berlin"></label>
+                    <label class="px-field px-span2"><span>Other spellings <em>optional, comma-separated</em></span><input name="aliases" maxlength="300" placeholder="Deutschland"></label>
+                    <label class="px-check px-span2"><input type="checkbox" name="active" checked> Shown — offered for proctors, holidays and congresses</label>
+                </div>
+                <p class="px-dialog-hint">Public holidays come from the code, so use the ISO code the country really has.</p>
+                <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn">Save</button></footer>
+            </form>
+        </dialog>
+
+        {% elif m == "team" %}
+        {# ── The Meril team ── #}
+        <section class="px-card px-table-wrap">
+            <table class="px-table mx-table px-stack" id="mxTable">
+                <thead><tr><th>Name</th><th>Does</th><th>Looks after</th><th>Status</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+                <tbody>
+                {% for c in rows %}
+                <tr data-search="{{ c.name|lower }} {{ c.email|lower }} {{ c.covers|lower }}"{% if not c.active %} class="is-inactive"{% endif %}>
+                    <td class="px-cell-main"><span class="px-name">{{ c.name }}</span><small>{{ c.email|default:"No email" }}{% if c.phone %} · {{ c.phone }}{% endif %}</small>
+                        {% if c.needs_approval %}<small class="mx-src mx-pending"><i class="fas fa-hourglass-half"></i> Waiting for approval</small>{% endif %}{% if c.source == "request" %}<small class="mx-src"><i class="fas fa-pen-nib"></i> Typed on a request, {{ c.created_at|date:"j M Y" }}</small>{% endif %}</td>
+                    <td>{% if c.is_poc %}<span class="rq-tag t-info">Point of contact</span> {% endif %}{% if c.is_cs %}<span class="rq-tag t-info">Clinical specialist</span> {% endif %}{% if c.is_country_manager %}<span class="rq-tag t-info">Country manager</span>{% endif %}</td>
+                    <td data-label="Looks after">{{ c.covers|default:"—" }}</td>
+                    <td class="px-cell-side"><span class="px-pill {% if c.active %}g-responded{% else %}g-inactive{% endif %}">{% if c.active %}Shown{% else %}Hidden{% endif %}</span></td>
+                    <td class="px-actions">
+                        <button type="button" class="px-btn px-btn-ghost px-btn-sm" data-dialog="dlgContact" data-record="{{ c.record }}"><i class="fas fa-pen"></i> Edit</button>
+                        <details class="px-menu">
+                            <summary class="px-icon-btn" aria-label="More for {{ c.name }}"><i class="fas fa-ellipsis-h"></i></summary>
+                            <div class="px-menu-list">
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_toggle' 'contact' c.pk %}">{% if c.active %}<i class="fas fa-eye-slash"></i> Hide{% else %}<i class="fas fa-eye"></i> Show again{% endif %}</button>
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_delete' 'contact' c.pk %}" class="px-menu-danger"
+                                        data-confirm="Delete {{ c.name }}?" data-confirm-text="Requests that named them keep the name." data-confirm-go="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
+                            </div>
+                        </details>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="px-empty"><p>Nobody yet. People named on requests are added here by themselves.</p><button type="button" class="px-btn" data-dialog="dlgContact"><i class="fas fa-plus"></i> Add someone</button></td></tr>
+                {% endfor %}
+                <tr class="px-noresults" hidden><td colspan="5" class="px-empty">Nothing matches.</td></tr>
+                </tbody>
+            </table>
+        </section>
+        <dialog id="dlgContact" class="px-dialog px-dialog-sm">
+            <form method="post" action="{% url 'proctorship:master_save' 'contact' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="id" value="">
+                <header><h3 data-title-new="Add someone to the Meril team" data-title-edit="Edit">Add someone to the Meril team</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+                <div class="px-form-grid">
+                    <label class="px-field px-span2"><span>Name</span><input name="name" required maxlength="200"></label>
+                    <label class="px-field"><span>Email <em>optional</em></span><input type="email" name="email" maxlength="254"></label>
+                    <label class="px-field"><span>Phone <em>optional</em></span><input name="phone" maxlength="50"></label>
+                    <fieldset class="px-span2 px-checks"><legend>Does</legend>
+                        <label class="px-check"><input type="checkbox" name="is_poc"> Point of contact</label>
+                        <label class="px-check"><input type="checkbox" name="is_cs"> Clinical specialist</label>
+                        <label class="px-check" title="Told when a proctor is confirmed for a visit in a country they look after — to book the hotel and flights"><input type="checkbox" name="is_country_manager"> Country manager</label>
+                    </fieldset>
+                    <label class="px-field px-span2"><span>Looks after <em>optional — countries or regions</em></span><input name="covers" maxlength="200"></label>
+                    <label class="px-check px-span2"><input type="checkbox" name="active" checked> Shown — suggested on the request form</label>
+                </div>
+                <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn">Save</button></footer>
+            </form>
+        </dialog>
+
+        {% include "proctorship/_mx_upload.html" %}
+
+        {% elif m == "hospitals" %}
+        {# ── Hospitals ── #}
+        <section class="px-card px-table-wrap">
+            <table class="px-table mx-table px-stack" id="mxTable">
+                <thead><tr><th>Hospital</th><th>City</th><th>Country</th><th>Status</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+                <tbody>
+                {% for h in rows %}
+                <tr data-search="{{ h.name|lower }} {{ h.city|lower }} {{ h.country|lower }}"{% if not h.active %} class="is-inactive"{% endif %}>
+                    <td class="px-cell-main"><span class="px-name">{{ h.name }}</span>{% if h.needs_approval %}<small class="mx-src mx-pending"><i class="fas fa-hourglass-half"></i> Waiting for approval</small>{% endif %}{% if h.source == "request" %}<small class="mx-src"><i class="fas fa-pen-nib"></i> Typed on a request, {{ h.created_at|date:"j M Y" }}</small>{% endif %}</td>
+                    <td data-label="City">{{ h.city|default:"—" }}</td>
+                    <td data-label="Country">{{ h.country|default:"—" }}</td>
+                    <td class="px-cell-side"><span class="px-pill {% if h.active %}g-responded{% else %}g-inactive{% endif %}">{% if h.active %}Shown{% else %}Hidden{% endif %}</span></td>
+                    <td class="px-actions">
+                        <button type="button" class="px-btn px-btn-ghost px-btn-sm" data-dialog="dlgHospital" data-record="{{ h.record }}"><i class="fas fa-pen"></i> Edit</button>
+                        <details class="px-menu">
+                            <summary class="px-icon-btn" aria-label="More for {{ h.name }}"><i class="fas fa-ellipsis-h"></i></summary>
+                            <div class="px-menu-list">
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_toggle' 'hospital' h.pk %}">{% if h.active %}<i class="fas fa-eye-slash"></i> Hide{% else %}<i class="fas fa-eye"></i> Show again{% endif %}</button>
+                                <button type="submit" form="mxRowForm" formaction="{% url 'proctorship:master_delete' 'hospital' h.pk %}" class="px-menu-danger"
+                                        data-confirm="Delete {{ h.name }}?" data-confirm-text="Requests from it keep its name." data-confirm-go="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
+                            </div>
+                        </details>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="px-empty"><p>No hospitals yet. A hospital named on a request is added here by itself.</p><button type="button" class="px-btn" data-dialog="dlgHospital"><i class="fas fa-plus"></i> Add a hospital</button></td></tr>
+                {% endfor %}
+                <tr class="px-noresults" hidden><td colspan="5" class="px-empty">Nothing matches.</td></tr>
+                </tbody>
+            </table>
+        </section>
+        <dialog id="dlgHospital" class="px-dialog px-dialog-sm">
+            <form method="post" action="{% url 'proctorship:master_save' 'hospital' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="id" value="">
+                <header><h3 data-title-new="Add a hospital" data-title-edit="Edit hospital">Add a hospital</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+                <div class="px-form-grid">
+                    <label class="px-field px-span2"><span>Hospital</span><input name="name" required maxlength="200"></label>
+                    <label class="px-field"><span>City</span><input name="city" maxlength="100"></label>
+                    {# From the Countries list only: a request from the hospital takes its country. #}
+                    <label class="px-field"><span>Country</span><select name="country">
+                        <option value="">Choose the country…</option>
+                        {% for c in country_names %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                    </select></label>
+                    <label class="px-check px-span2"><input type="checkbox" name="active" checked> Shown — suggested on the request form</label>
+                </div>
+                <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn">Save</button></footer>
+            </form>
+        </dialog>
+
+        {% include "proctorship/_mx_upload.html" %}
+
+        {% elif m == "people" %}
+        {# ── People and roles: each person's Proctorship group (views_masters.people_save) — admins only ── #}
+        <form method="post" action="{% url 'proctorship:master_people' %}" class="px-card mx-access-add">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <label class="px-field mx-access-who"><span>Give someone a role</span>
+                <input name="user" list="mxUsers" required autocomplete="off" placeholder="Their username or email"></label>
+            <label class="px-field"><span>Role</span>
+                <select name="role" class="px-select">{% for key, label in role_choices %}<option value="{{ key }}"{% if key == "requester" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+            <button type="submit" class="px-btn"><i class="fas fa-user-plus"></i> Add</button>
+            <datalist id="mxUsers">{% for u in others %}<option value="{{ u.username }}">{{ u.get_full_name|default:u.username }}{% if u.email %} · {{ u.email }}{% endif %}</option>{% endfor %}</datalist>
+            <p class="mx-access-note">Only people who have signed in to NexGen once can be found.</p>
+        </form>
+        <section class="px-card px-table-wrap">
+            <table class="px-table mx-table px-stack" id="mxTable">
+                <thead><tr><th>Person</th><th>Role</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+                <tbody>
+                {% for u in rows %}
+                <tr data-search="{{ u.display|lower }} {{ u.username|lower }} {{ u.email|lower }} {{ u.role_label|lower }}">
+                    <td class="px-cell-main"><span class="px-name">{{ u.display }}</span><small>{{ u.email|default:u.username }}</small></td>
+                    <td data-label="Role">
+                        {% if u.is_superuser %}<span class="px-pill g-responded">Admin</span><small>Superuser — always an admin</small>
+                        {% elif u.pk == request.user.pk %}<span class="px-pill g-responded">{{ u.role_label }}</span><small>You — another admin changes your role</small>
+                        {% else %}
+                        <form method="post" action="{% url 'proctorship:master_people' %}" class="mx-access-role">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <input type="hidden" name="user" value="{{ u.username }}">
+                            <select name="role" class="px-select" aria-label="{{ u.display }}'s role">{% for key, label in role_choices %}<option value="{{ key }}"{% if key == u.role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+                            <button type="submit" class="px-btn px-btn-ghost px-btn-sm">Save</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                    <td class="px-actions">
+                        {% if not u.is_superuser and u.pk != request.user.pk %}
+                        <form method="post" action="{% url 'proctorship:master_people' %}" class="px-inline">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <input type="hidden" name="user" value="{{ u.username }}">
+                            <input type="hidden" name="role" value="">
+                            <button type="submit" class="px-icon-btn px-danger" title="Remove from Proctorship" aria-label="Remove {{ u.display }} from Proctorship"
+                                    data-confirm="Remove {{ u.display }} from Proctorship?" data-confirm-text="They lose their {{ u.role_label|lower }} role and can no longer open Proctorship." data-confirm-go="Remove"><i class="fas fa-user-minus"></i></button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="3" class="px-empty">Nobody has a Proctorship role yet.</td></tr>
+                {% endfor %}
+                <tr class="px-noresults" hidden><td colspan="3" class="px-empty">Nothing matches.</td></tr>
+                </tbody>
+            </table>
+        </section>
+        <dl class="mx-roles-key">
+            <dt>Admin</dt><dd>Everything in Proctorship, including deciding any request, the proctors' emails and phone numbers, and giving people their roles. NexGen superusers have this too, without being listed here.</dd>
+            <dt>Team</dt><dd>Everything, except approving or rejecting a request they sent themselves — an admin decides that — and seeing the proctors' emails and phone numbers.</dd>
+            <dt>Requester</dt><dd>The calendar only - one number a day, available or tentative, with no names and nothing to click through; sending requests, adding information to them and following their own, and those naming them as the clinical specialist. Proctors' names show only at the proctor step of their own request, and never a proctor's email or phone.</dd>
+        </dl>
+
+        {% else %}
+        {# ── Request settings ── #}
+        {% with s=settings_form.instance %}
+        <form method="post" action="{% url 'proctorship:master_settings' %}" class="px-card mx-settings">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <div class="mx-setting">
+                <label class="px-field"><span>Time to answer, in hours</span>
+                    <input type="number" name="reply_hours" min="1" max="168" value="{{ s.reply_hours }}" required></label>
+                <p>Rounded up to working days: 24 is the same time the next working day, in the proctor's time zone — a Friday, Saturday or Sunday request runs to Monday; public holidays don't extend it. A proctor who hasn't answered by then is passed over, and the next one is asked. Offers already sent keep their deadline.</p>
+            </div>
+            <div class="mx-setting">
+                <label class="px-check"><input type="checkbox" name="test_mode"{% if s.test_mode %} checked{% endif %}> <b>Test mode</b></label>
+                {% if test_blocked %}<p class="mx-blocked"><i class="fas fa-exclamation-triangle"></i> Right now nothing is sent — test mode is on but has no test inboxes. Add one below, or switch test mode off.</p>{% endif %}
+                <p>On: every proctorship email — to proctors, requesters, the sales rep, the clinical specialist, country managers, approvers and the travel desk — goes to the test inboxes instead, saying who it was for. Off: everyone gets their emails themselves.</p>
+                <label class="px-field"><span>Test inboxes <em>comma-separated</em></span>
+                    <input name="test_recipients" value="{{ s.test_recipients }}" maxlength="500" placeholder="{{ env_test_recipients|default:'name@merillife.com, other@merillife.com' }}"></label>
+                <p>{% if env_test_recipients %}Left empty, test emails go to the inboxes in .env: <b>{{ env_test_recipients }}</b>. Addresses typed here are used instead.{% else %}No test inboxes are set in .env (PROCTORSHIP_TEST_RECIPIENTS), so test mode needs them here.{% endif %}</p>
+            </div>
+            <div class="mx-setting">
+                <label class="px-field"><span>Approvers <em>comma-separated</em></span>
+                    <input name="notify" value="{{ s.notify }}" maxlength="500" placeholder="name@merillife.com"></label>
+                <p>They approve every request before any proctor is asked, hear every answer, a tentative proctor and when nobody is left to ask, are in the one confirmation email, and get the case feedback and proctor feedback PDFs. A requester who ticks Urgent is asked to email them. Left empty: PROCTORSHIP_APPROVERS in .env.</p>
+            </div>
+            <div class="mx-setting">
+                <label class="px-field"><span>Travel desk <em>flights and hotel, comma-separated</em></span>
+                    <input name="travel_desk" value="{{ s.travel_desk }}" maxlength="500" placeholder="meriltraveldesk@merillife.com"></label>
+                <p>When a proctor is confirmed, they get their own email to book the flights and hotel: logistics only, never the case. The proctor's Meril contacts, the requester and both countries' managers are in copy. They hear again if the dates, time or hospital change, or the visit is cancelled. Left empty: no travel email.</p>
+            </div>
+            <div class="mx-setting">
+                <p class="mx-setting-title"><b>After the visit: the feedback forms</b></p>
+                <div class="mx-setting-row">
+                    <label class="px-field"><span>Days after the last case day</span>
+                        <input type="number" name="follow_up_days_after" min="0" max="14" value="{{ s.follow_up_days_after }}" required></label>
+                    <label class="px-field"><span>At, at the hospital</span>
+                        <input type="time" name="follow_up_send_time" value="{{ s.follow_up_send_time|time:'H:i' }}" required></label>
+                </div>
+                <p>One email each to the clinical specialist (their case feedback) and the proctor (their feedback), once for the visit: <b>1</b> day after the last case day at <b>09:00</b> at the hospital, as Vishesh asked — a visit on 20 and 23 Nov is followed up on 24 Nov. What they send goes to the approvers. Visits not followed up yet pick up a change at once.</p>
+            </div>
+            <div class="mx-setting">
+                <label class="px-field"><span>Proctors' emails come from <em>Name &lt;address&gt;</em></span>
+                    <input name="proctor_from" value="{{ s.proctor_from }}" maxlength="254" placeholder="{{ env_proctor_sender|default:default_sender }}"></label>
+                <p>Calendar links, offers, confirmations, cancellations and the feedback request reach proctors from this sender, and their replies go back to it. {% if env_proctor_sender %}Left empty: <b>{{ env_proctor_sender }}</b>, from .env.{% else %}Left empty: <b>{{ default_sender }}</b>.{% endif %} Emails to the Meril team and the clinical specialist come from {{ default_sender }}.</p>
+            </div>
+            <footer class="mx-settings-foot">
+                <span class="px-muted">{% if s.updated_by %}Last changed by {{ s.updated_by.get_full_name|default:s.updated_by.username }}, {{ s.updated_at|date:"j M Y, H:i" }}{% endif %}</span>
+                <button type="submit" class="px-btn">Save settings</button>
+            </footer>
+        </form>
+        {% endwith %}
+        {% endif %}
+    </section>
+</div>

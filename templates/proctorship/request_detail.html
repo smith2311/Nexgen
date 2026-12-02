@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+One proctorship request: where it stands, the proctors in the order they are asked, and every answer
+on the form. The admin approves a proctor who accepted here. Actions post to request_action.
+{% endcomment %}
+
+{% block title %}{{ req.reference }} · Proctorship{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'proctorship/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/requests.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="px-page rq-page">
+    <header class="px-hero rq-hero">
+        <div class="px-hero-row">
+            <h1>{{ req.reference }} · {{ req.hospital }}</h1>
+            <span class="px-pill r-{{ req.status }} rq-hero-pill">{{ req.get_status_display }}</span>
+            {% if req.red_flag and req.is_open %}<span class="rq-flag" title="{% if req.urgent %}Ticked urgent by the requester{% else %}The first case is under a week from the request{% endif %}"><i class="fas fa-flag"></i> {{ req.flag_label }}</span>{% endif %}
+            {% if test_recipient %}<span class="px-test" title="Every proctorship email goes to {{ test_recipient }} instead">Test mode</span>{% endif %}
+            {% if test_blocked %}<span class="px-test is-blocked" title="Test mode is on but has no test inboxes — add them in Masters → Request settings.">Test mode — nothing is sent</span>{% endif %}
+            <a href="{% url 'proctorship:request_edit' req.pk %}" class="px-back rd-edit-link" title="Change any field — at any stage, even after confirmation"><i class="fas fa-pen"></i> Edit</a>
+            <a href="{% url 'proctorship:request_pdf' req.pk %}" class="px-back rd-pdf-link" title="The request form as submitted, as a PDF"><i class="fas fa-file-pdf"></i> PDF</a>
+            <a href="{% url 'proctorship:guide' %}#approve" class="px-back" title="How this works, step by step"><i class="fas fa-book-open"></i> Guide</a>
+            <a href="{% url 'proctorship:dashboard' %}?tab=requests" class="px-back"><i class="fas fa-arrow-left"></i> Requests</a>
+        </div>
+        <p class="rq-hero-sub">{{ req.city }}, {{ req.country }} · {{ req.dates_label }}{% if req.days > 1 %} ({{ req.days }} days){% endif %} · {{ req.n_cases }} case{{ req.n_cases|pluralize }} · {{ req.series_label }}</p>
+    </header>
+
+    {% if messages %}
+    <div class="px-messages">
+        {% for message in messages %}
+        <div class="px-msg px-msg-{{ message.tags|default:'info' }}">{{ message }}<button type="button" class="px-msg-x" aria-label="Dismiss">&times;</button></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if request.GET.new == "1" %}
+    {# Just submitted: the request form as a PDF, to keep or forward. #}
+    <section class="px-card rd-pdf-ready">
+        <i class="fas fa-file-pdf rd-pdf-icon" aria-hidden="true"></i>
+        <div class="rd-pdf-text">
+            <b>The request PDF is ready</b>
+            <span>It isn't emailed — download it here whenever it's needed.</span>
+        </div>
+        <a class="px-btn" href="{% url 'proctorship:request_pdf' req.pk %}" download><i class="fas fa-download"></i> Download PDF</a>
+    </section>
+    {% endif %}
+
+    {# ── Where it stands, and what the approver (Vishesh) can do now ── #}
+    <section class="px-card rd-now rd-now-{{ req.status }}">
+        <div class="rd-now-text">
+            <p class="rd-now-label">Where it stands</p>
+            <p class="rd-now-where">{{ where }}</p>
+            {% if req.status == "awaiting_approval" %}
+            <p class="rd-now-sub">Sent {{ req.created_at|date:"D j M, H:i" }}{% if req.created_by %} by {{ req.created_by.get_full_name|default:req.created_by.username }}{% endif %}. Nobody is asked until {% if can_decide %}you approve — the {{ queue|length }} proctor{{ queue|length|pluralize }} as chosen, or after you change them{% else %}an admin approves — the {{ queue|length }} proctor{{ queue|length|pluralize }} as chosen, or as they change them{% endif %}. You choose how many are asked at the same time (1 to {{ most_in_play }}); the first to answer Available is confirmed.</p>
+            {% if req.urgent and can_decide %}<p class="rd-now-sub rd-urgent-note"><i class="fas fa-flag"></i> Marked urgent — the requester was asked to email you. Approve it to start asking, or record a proctor you found yourself.</p>{% endif %}
+            {% if accepted and accepted.status == "queued" %}<p class="rd-accepted"><i class="fas fa-user-check" aria-hidden="true"></i> <b>{{ accepted.proctor.name }} has already accepted</b> — the requester contacted them directly{% if req.direct_reason %}: <q>{{ req.direct_reason }}</q>{% endif %}. Approving confirms them straight away; no availability request is sent. To ask the proctors as usual instead, change the proctors first.</p>{% endif %}
+            {% elif req.status == "offering" or req.status == "tentative" %}
+            <p class="rd-now-sub">{{ req.in_play }} proctor{{ req.in_play|pluralize }} asked at the same time{% if tentatives %} — a tentative one stays in play, so nobody is asked in their place{% endif %}. The first to answer Available is confirmed and the others are thanked and released. Each proctor's buttons are in the list below.{% if can_ask_more %} <b>Ask one more</b> asks the next proctor too, without withdrawing anyone.{% endif %}</p>
+            {% for o in asking %}{% if o.email_error %}<p class="rd-now-error"><i class="fas fa-exclamation-triangle"></i> The email to {{ o.proctor.name }} didn't go out: {{ o.email_error }}</p>{% endif %}{% endfor %}
+            {% elif req.status == "confirmed" and current %}
+            <p class="rd-now-sub">Confirmed {{ current.responded_at|date:"D j M, H:i" }}{% if current.answered_by %} — recorded by {{ current.answered_by.get_full_name|default:current.answered_by.username }}{% endif %}. {{ current.proctor.name }} has the details of the visit and gets the case documents on their page; the requester, the sales rep, the clinical specialist, the country managers and the proctor's Meril contacts got the one confirmation email.</p>
+            {% elif req.status == "no_proctor" %}
+            <p class="rd-now-sub">Everyone on the list was asked and none could come. Add another proctor — they're asked straight away — or record one you found yourself.</p>
+            {% elif req.status == "replacing" %}
+            <p class="rd-now-sub">{% if current %}Cancelled {{ current.decided_at|date:"D j M, H:i" }}{% if current.decided_by %} by {{ current.decided_by.get_full_name|default:current.decided_by.username }}{% endif %}{% if current.decline_reason %}: “{{ current.decline_reason }}”{% endif %}. Their days are free again in their calendar. {% endif %}Everyone who had the confirmation was told to hold any travel bookings. Choose whom to ask next — from those already on the list or anyone else — and the asking starts again as usual; or record a proctor you found yourself.</p>
+            {% elif req.status == "rejected" %}
+            <p class="rd-now-sub">Rejected{% if req.closed_by %} by {{ req.closed_by.get_full_name|default:req.closed_by.username }}{% endif %} {{ req.closed_at|date:"D j M, H:i" }}: “{{ req.rejection_note }}”. The requester was told; no proctor was contacted.</p>
+            {% elif req.status == "expired" %}
+            <p class="rd-now-sub">The first case day ({{ req.first_date|date:"D j M" }}) went by with no proctor confirmed, so the request closed by itself {{ req.closed_at|date:"D j M, H:i" }}. Anyone still being asked was withdrawn, the CT access was forgotten, and no more emails are sent.</p>
+            {% elif req.status == "cancelled" %}
+            <p class="rd-now-sub">Cancelled{% if req.closed_by %} by {{ req.closed_by.get_full_name|default:req.closed_by.username }}{% endif %} {{ req.closed_at|date:"D j M, H:i" }}{% if req.cancel_note %}: “{{ req.cancel_note }}”{% endif %}.</p>
+            {% endif %}
+        </div>
+        <div class="rd-now-actions">
+            {% if req.status == "awaiting_approval" and not can_decide %}
+            <p class="rd-own"><i class="fas fa-user-shield"></i> {{ own_request }}</p>
+            {% elif req.status == "awaiting_approval" %}
+            <form method="post" action="{% url 'proctorship:request_action' req.pk 'approve' %}" class="px-inline rd-approve-form">{% csrf_token %}
+                {% if accepted and accepted.status == "queued" %}
+                <button type="submit" class="px-btn rd-approve"
+                        data-confirm="Approve and confirm {{ accepted.proctor.name }}?"
+                        data-confirm-text="They already accepted, so no availability request is sent: they get the confirmation email straight away, and everyone else involved gets the one confirmation email."
+                        data-confirm-go="Approve and confirm"><i class="fas fa-check"></i> Approve and confirm {{ accepted.proctor.name }}</button></form>
+                {% else %}
+                {% if queue %}<label class="rd-in-play">Ask <select name="in_play" class="px-select">{% for n in "123" %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select> at a time</label>{% endif %}
+                <button type="submit" class="px-btn rd-approve"{% if not queue %} disabled title="No proctor was chosen — use Change proctors to choose them"{% endif %}><i class="fas fa-check"></i> Approve and start asking</button></form>
+                {% endif %}
+            <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgChoose"><i class="fas fa-exchange-alt"></i> Change proctors…</button>
+            {% if req.urgent %}<button type="button" class="px-btn px-btn-ghost" data-dialog="dlgRecordProctor"><i class="fas fa-user-check"></i> Record one I found…</button>{% endif %}
+            <button type="button" class="px-btn px-btn-ghost rd-reject" data-dialog="dlgReject">Reject…</button>
+            {% elif req.status == "offering" or req.status == "tentative" %}
+            {% if can_ask_more %}<form method="post" action="{% url 'proctorship:request_action' req.pk 'ask_more' %}" class="px-inline">{% csrf_token %}
+                <button type="submit" class="px-btn{% if req.status == 'offering' %} px-btn-ghost{% endif %}"
+                        data-confirm="Ask one more proctor?"
+                        data-confirm-text="The next proctor on the list is asked now, at the same time — nobody is withdrawn. The first to answer Available is confirmed."
+                        data-confirm-go="Ask one more"><i class="fas fa-user-plus"></i> Ask one more</button></form>{% endif %}
+            <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgAdd"><i class="fas fa-list-ol"></i> Add proctors</button>
+            {% elif req.status == "no_proctor" %}
+            <button type="button" class="px-btn" data-dialog="dlgAdd"><i class="fas fa-user-plus"></i> Add proctors</button>
+            <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgRecordProctor"><i class="fas fa-user-check"></i> Record one I found…</button>
+            {% elif req.status == "replacing" %}
+            <button type="button" class="px-btn" data-dialog="dlgAgain"><i class="fas fa-list-ol"></i> Choose whom to ask…</button>
+            <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgRecordProctor"><i class="fas fa-user-check"></i> Record one I found…</button>
+            {% elif req.status == "confirmed" and current and not follow_ups %}
+            {# The proctor replied to their confirmation that they can't attend after all (Vishesh, 31 Oct). #}
+            <button type="button" class="px-btn px-btn-ghost rd-reject" data-dialog="dlgDrop"><i class="fas fa-user-times"></i> Cancel this proctor…</button>
+            {% endif %}
+        </div>
+    </section>
+
+    {% if follow_ups or req.status == "confirmed" %}
+    {# ── After the visit: the clinical specialist's case feedback and the proctor's feedback ── #}
+    <section class="px-card rd-after">
+        <div class="rd-head">
+            <h2>After the visit</h2>
+            {% if can_follow_up %}
+            <form method="post" action="{% url 'proctorship:request_action' req.pk 'ask_follow_up' %}" class="px-inline">{% csrf_token %}
+                <button type="submit" class="px-btn px-btn-sm"><i class="fas fa-paper-plane"></i> Ask now</button></form>
+            {% endif %}
+        </div>
+        {% if not follow_ups %}
+        <p class="rd-after-plan">
+            {% if follow_up_when %}On <b>{{ follow_up_when }}</b> — {{ follow_up_timing }} —{% else %}Once you ask,{% endif %}
+            {{ req.cs_name|default:"the clinical specialist" }}{% if not req.cs_email %} (no email on the request — you can add one then){% endif %}
+            is emailed for the case feedback{% if current %} and {{ current.proctor.name }} for their proctor feedback{% endif %}. What they send shows here, with its PDF — which is also emailed to the approvers.
+        </p>
+        {% else %}
+        <div class="rd-after-grid">
+            {% for fu in follow_ups %}
+            <article class="rd-fu{% if fu.answered_at %} is-in{% endif %}">
+                <div class="rd-line">
+                    <b>{{ fu.title }}</b>
+                    <span class="px-pill {% if fu.answered_at %}o-approved{% elif fu.email_error %}o-declined{% else %}o-sent{% endif %}">{% if fu.answered_at %}Received {{ fu.answered_at|date:"j M" }}{% elif fu.email_error %}Not sent{% else %}Waiting{% endif %}</span>
+                </div>
+                <small>{{ fu.name|default:"Clinical specialist" }}{% if fu.email %} · {{ fu.email }}{% endif %}</small>
+                {% if fu.answered_at %}
+                <p class="rd-fu-pdf"><a class="px-btn px-btn-ghost px-btn-sm" href="{% url 'proctorship:follow_up_pdf_team' req.pk fu.pk %}"><i class="fas fa-file-pdf"></i> Download PDF</a></p>
+                <details class="rd-fu-answers"{% if fu.kind == "feedback" %} open{% endif %}>
+                    <summary>{% if fu.kind == "feedback" %}The answers{% else %}All the answers — cases, events and observations{% endif %}</summary>
+                    {% for title, rows in fu.answer_sections %}
+                    <h3>{{ title }}</h3>
+                    <dl class="rd-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>{% endfor %}</dl>
+                    {% endfor %}
+                </details>
+                <p class="rd-meta">Sent {{ fu.answered_at|date:"j M Y, H:i" }} · <a href="{{ fu.link }}" target="_blank" rel="noopener noreferrer">their page</a></p>
+                {% else %}
+                {% if fu.email_error %}<p class="rd-error"><i class="fas fa-exclamation-triangle"></i> {{ fu.email_error }}</p>
+                {% else %}<p class="rd-meta">Asked {{ fu.sent_at|date:"j M, H:i" }}, emailed to {{ fu.sent_to }} · <a href="{{ fu.link }}" target="_blank" rel="noopener noreferrer">their page</a></p>{% endif %}
+                <form method="post" action="{% url 'proctorship:request_action' req.pk 'resend_follow_up' %}" class="rd-fu-resend">{% csrf_token %}
+                    <input type="hidden" name="follow_up" value="{{ fu.pk }}">
+                    {% if not fu.email %}<input type="email" name="email" required maxlength="254" placeholder="Their email address" aria-label="Email address for the {{ fu.get_kind_display|lower }}">{% endif %}
+                    <button type="submit" class="px-link-sm">{% if fu.email %}Email it again{% else %}Send{% endif %}</button>
+                </form>
+                {% endif %}
+            </article>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <div class="rd-cols">
+        {# ── The proctors, in the order they are asked ── #}
+        <section class="px-card rd-queue">
+            <div class="rd-head">
+                <h2>Proctors, in the order asked</h2>
+                {% if req.status == "offering" or req.status == "tentative" %}
+                <button type="button" class="px-link-sm" data-dialog="dlgAdd"><i class="fas fa-user-plus"></i> Add</button>
+                {% endif %}
+            </div>
+            <ol class="rd-list">
+                {% for o in queue %}
+                <li class="rd-item o-{{ o.status }}">
+                    <span class="rd-num">{{ o.priority }}</span>
+                    <div class="rd-body">
+                        <div class="rd-line"><b>{{ o.proctor.name }}</b> <span class="px-pill o-{{ o.status }}">{% if o.status == "queued" and not req.is_open %}Not needed{% else %}{{ o.get_status_display }}{% endif %}</span>{% if o.already_accepted %} <span class="px-pill o-approved" title="The requester contacted them directly{% if req.direct_reason %}: {{ req.direct_reason }}{% endif %}">Already accepted</span>{% endif %}</div>
+                        <small>{{ o.proctor.country_name|default:"Country not set" }}{% if o.proctor.hospital %} · {{ o.proctor.hospital }}{% endif %}</small>
+                        <p class="rd-when">
+                            {% if o.status == "sent" %}Asked {{ o.sent_at|date:"j M, H:i" }} · <b>{{ o.hours_left }} h left</b>
+                            {% elif o.status == "accepted" %}Accepted {{ o.responded_at|date:"j M, H:i" }}
+                            {% elif o.status == "tentative" %}Tentative {{ o.responded_at|date:"j M, H:i" }} · {{ o.get_tentative_reason_display|lower }}{% if o.confirm_by %} · can confirm by {{ o.confirm_by|date:"j M" }}{% endif %}
+                            {% elif o.status == "declined" %}Not available {{ o.responded_at|date:"j M, H:i" }}{% if o.answered_by %} — recorded by {{ o.answered_by.get_full_name|default:o.answered_by.username }}{% endif %}
+                            {% elif o.status == "expired" %}Asked {{ o.sent_at|date:"j M, H:i" }} · no reply by {{ o.expires_at|date:"j M, H:i" }}
+                            {% elif o.status == "approved" %}Confirmed {{ o.responded_at|default:o.decided_at|date:"j M, H:i" }}{% if o.answered_by %} — recorded by {{ o.answered_by.get_full_name|default:o.answered_by.username }}{% elif o.decided_by %} by {{ o.decided_by.get_full_name|default:o.decided_by.username }}{% endif %}
+                            {% elif o.status == "not_approved" %}Not approved {{ o.decided_at|date:"j M, H:i" }}{% if o.decided_by %} by {{ o.decided_by.get_full_name|default:o.decided_by.username }}{% endif %}
+                            {% elif o.status == "withdrawn" %}{{ o.admin_note|default:"Withdrawn" }}{% if o.decided_at %} · {{ o.decided_at|date:"j M, H:i" }}{% endif %}
+                            {% elif o.status == "dropped" %}Confirmed, then can no longer attend · cancelled {{ o.decided_at|date:"j M, H:i" }}{% if o.decided_by %} by {{ o.decided_by.get_full_name|default:o.decided_by.username }}{% endif %}
+                            {% endif %}
+                        </p>
+                        {% if o.decline_reason %}<p class="rd-quote">“{{ o.decline_reason }}”</p>{% endif %}
+                        {% if o.status == "not_approved" and o.admin_note %}<p class="rd-quote">{{ o.admin_note }}</p>{% endif %}
+                        {% if o.tentative_note %}<p class="rd-quote">“{{ o.tentative_note }}”</p>{% endif %}
+                        {% if o.status == "sent" and o.email_error %}<p class="rd-error"><i class="fas fa-exclamation-triangle"></i> Email failed: {{ o.email_error }}</p>{% endif %}
+                        {% if o.status == "sent" or o.status == "tentative" %}{% if req.status == "offering" or req.status == "tentative" %}
+                        <div class="rd-offer-actions">
+                            <form method="post" action="{% url 'proctorship:request_action' req.pk 'record' %}" class="px-inline">{% csrf_token %}
+                                <input type="hidden" name="offer" value="{{ o.pk }}"><input type="hidden" name="answer" value="available">
+                                <button type="submit" class="px-btn px-btn-sm rd-approve"
+                                        data-confirm="Confirm {{ o.proctor.name }}?"
+                                        data-confirm-text="For an answer you got by phone, WhatsApp or in person. They get the confirmation email straight away; everyone else involved gets the one confirmation email{% if in_play_count > 1 %}, and the other proctors asked are thanked and released{% endif %}."
+                                        data-confirm-go="Confirm"><i class="fas fa-check"></i> Available — confirm</button></form>
+                            <form method="post" action="{% url 'proctorship:request_action' req.pk 'skip' %}" class="px-inline">{% csrf_token %}
+                                <input type="hidden" name="offer" value="{{ o.pk }}">
+                                <button type="submit" class="px-btn px-btn-sm px-btn-ghost"
+                                        data-confirm="Skip {{ o.proctor.name }}?"
+                                        data-confirm-text="They're thanked by email and told they're no longer needed; their link closes, and the next proctor on the list is asked in their place."
+                                        data-confirm-go="Skip — ask the next"><i class="fas fa-forward"></i> Skip — ask the next proctor</button></form>
+                            {% if o.status == "sent" %}<form method="post" action="{% url 'proctorship:request_action' req.pk 'resend' %}" class="px-inline">{% csrf_token %}
+                                <input type="hidden" name="offer" value="{{ o.pk }}">
+                                <button type="submit" class="px-btn px-btn-sm px-btn-ghost" title="Email the request again; they get a fresh deadline"><i class="fas fa-redo"></i> Send again</button></form>{% endif %}
+                        </div>
+                        {% endif %}{% endif %}
+                        {% if o.cancel_sent_at %}<p class="rd-meta"><i class="fas fa-envelope" aria-hidden="true"></i> Emailed that it's cancelled, {{ o.cancel_sent_at|date:"j M, H:i" }}</p>
+                        {% elif o.cancel_error %}<p class="rd-error"><i class="fas fa-exclamation-triangle"></i> The cancellation email failed: {{ o.cancel_error }}</p>{% endif %}
+                        {# A proctor's contact details: admins only (Vishesh's review). #}
+                        {% if contacts and o.status == "approved" and req.status == "confirmed" %}<p class="rd-contact"><i class="fas fa-address-card" aria-hidden="true"></i> {% if o.proctor.phone %}<a href="tel:{{ o.proctor.phone|cut:' ' }}">{{ o.proctor.phone }}</a>{% endif %}{% if o.proctor.phone and o.proctor.email %} · {% endif %}{% if o.proctor.email %}<a href="mailto:{{ o.proctor.email }}">{{ o.proctor.email }}</a>{% endif %}{% if not o.proctor.phone and not o.proctor.email %}No contact details on file yet{% endif %}</p>{% endif %}
+                        {% if o.sent_to and o.status != "queued" %}<p class="rd-meta">{% if contacts %}Emailed to {{ o.sent_to }}{% else %}Emailed{% endif %}{% if o.status == "sent" or o.status == "tentative" or o.status == "approved" %} · <a href="{{ o.link }}" target="_blank" rel="noopener noreferrer">their page</a>{% endif %}</p>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ol>
+            {% if needs %}<p class="rd-needs">This visit needs: {{ needs|join:" · " }}</p>{% endif %}
+        </section>
+
+        {# ── The request as filled in ── #}
+        <section class="px-card rd-form">
+            <div class="rd-head">
+                <h2>The request</h2>
+                <span class="px-muted rd-by">Created {{ req.created_at|date:"j M Y, H:i" }}{% if req.created_by %} by {{ req.created_by.get_full_name|default:req.created_by.username }}{% endif %}</span>
+            </div>
+            <div class="rd-pdf-line">
+                <i class="fas fa-file-pdf" aria-hidden="true"></i>
+                <span>The request as a PDF</span>
+                <span class="px-grow"></span>
+                <a class="px-link-sm" href="{% url 'proctorship:request_pdf' req.pk %}" download>Download</a>
+            </div>
+            {% for title, rows in sections %}
+            <h3>{{ title }}</h3>
+            <dl class="rd-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+            {% if title == "Imaging and language" %}{% include "proctorship/_request_files.html" %}{% endif %}
+            {% endfor %}
+            {% for title, rows in case_blocks %}
+            <h3>{{ title }}</h3>
+            <dl class="rd-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+            {% endfor %}
+            {% if req.notes %}<h3>Notes</h3><p class="rd-notes">{{ req.notes }}</p>{% endif %}
+            {% if accepted %}<h3>Proctor who already accepted</h3>
+            <dl class="rd-facts"><dt>Proctor</dt><dd>{{ accepted.proctor.name }}</dd><dt>Contacted directly because</dt><dd>{{ req.direct_reason|default:"—" }}</dd></dl>{% endif %}
+            {% include "proctorship/_request_updates.html" with show_emailed=contacts %}
+            {% if req.status != "cancelled" and req.status != "expired" or request.user.is_superuser %}
+            <div class="rd-foot">
+                {% if req.status != "cancelled" and req.status != "expired" %}<button type="button" class="px-link-sm rd-cancel" data-dialog="dlgCancel"><i class="fas fa-ban"></i> Cancel this request</button>{% endif %}
+                {% if request.user.is_superuser %}
+                {# Deleted for good, with everything on it: superusers only (18 Nov). #}
+                <form method="post" action="{% url 'proctorship:request_delete' req.pk %}" class="rd-delete">
+                    {% csrf_token %}
+                    <button type="submit" class="px-link-sm rd-cancel"
+                            data-confirm="Delete {{ req.reference }} for good?"
+                            data-confirm-text="The request, the proctors asked and their answers, the follow-ups, the added information and the files are all deleted, and this can't be undone. Nobody is emailed - to tell the proctors and the requester, cancel it first."
+                            data-confirm-go="Delete for good"><i class="fas fa-trash-alt"></i> Delete for good</button>
+                </form>
+                {% endif %}
+            </div>
+            {% endif %}
+        </section>
+    </div>
+
+{# ── Reject ── #}
+{# ── Cancel, with the reason the proctors are told ── #}
+<dialog id="dlgCancel" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'cancel' %}">
+        {% csrf_token %}
+        <header><h3>Cancel {{ req.reference }}?</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">Nobody else is asked, and every proctor's link stops working.{% if cancel_tells %} {{ cancel_tells }} {{ cancel_tells_count|pluralize:'is,are' }} emailed that it's cancelled, with your reason.{% endif %}</p>
+        <label class="px-field"><span>Why <em>quoted in the email to the proctors</em></span><textarea name="note" rows="3" maxlength="2000" required placeholder="e.g. the patient's case was postponed to January by the heart team"></textarea></label>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Keep it</button><button type="submit" class="px-btn px-btn-danger"><i class="fas fa-ban"></i> Cancel request</button></footer>
+    </form>
+</dialog>
+
+<dialog id="dlgReject" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'reject' %}">
+        {% csrf_token %}
+        <header><h3>Reject {{ req.reference }}?</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">No proctor is contacted. The requester is emailed your comment.</p>
+        <label class="px-field"><span>Why <em>sent to the requester</em></span><textarea name="note" rows="3" maxlength="2000" required></textarea></label>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Keep it</button><button type="submit" class="px-btn px-btn-danger">Reject</button></footer>
+    </form>
+</dialog>
+
+{# ── Change proctors, then approve ── #}
+<dialog id="dlgChoose" class="px-dialog rd-add-dialog">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'approve' %}">
+        {% csrf_token %}
+        <input type="hidden" name="change" value="1">
+        <header><h3>Change the proctors, then approve</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">In the order to ask them. Tick to add one, untick to replace; ↑ ↓ change the order. Anyone unavailable on the dates can't be chosen.</p>
+        <label class="rd-in-play">Ask <select name="in_play" class="px-select">{% for n in "123" %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select> at a time — the first to answer Available is confirmed</label>
+        <div class="rq-picker rq-picker-dialog" data-picker data-rank-url="{% url 'proctorship:request_rank' %}" data-initial="{{ queued_ids }}" data-go="rdChooseGo" data-go-label="Approve and ask">
+            <input type="hidden" name="proctors" value="{{ queued_ids }}">
+        </div>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn rd-approve" id="rdChooseGo">Approve and ask</button></footer>
+    </form>
+</dialog>
+
+{# ── Record the proctor found (an urgent request, or nobody left) ── #}
+<dialog id="dlgRecordProctor" class="px-dialog rd-add-dialog">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'record_proctor' %}">
+        {% csrf_token %}
+        <header><h3>Record the proctor you found</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">They're confirmed straight away: they get the confirmation email with their page, everyone else involved gets the one confirmation email, and anyone still being asked is thanked and released.</p>
+        <div class="rq-picker rq-picker-dialog" data-picker data-rank-url="{% url 'proctorship:request_rank' %}" data-max="1" data-go="rdRecordGo" data-go-label="Confirm">
+            <input type="hidden" name="proctors" value="">
+        </div>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn rd-approve" id="rdRecordGo" disabled>Confirm</button></footer>
+    </form>
+</dialog>
+
+{% if req.status == "confirmed" and current %}
+{# ── The confirmed proctor can't attend after all (Vishesh, 31 Oct) ── #}
+<dialog id="dlgDrop" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'drop' %}">
+        {% csrf_token %}
+        <input type="hidden" name="offer" value="{{ current.pk }}">
+        <header><h3>Cancel {{ current.proctor.name }}?</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">For a confirmed proctor who won't proctor this visit after all. Their days are freed in their calendar, and the request goes back to waiting for a proctor — you then choose whom to ask next. {{ current.proctor.name }} and everyone who had the confirmation are emailed straight away; the Meril team is asked to cancel or hold the travel bookings.</p>
+        {# Two versions of the proctor's email (team review, 12 Nov): never thank them for something they didn't say. #}
+        <div class="px-field"><span>Whose decision?</span>
+            <label class="px-check"><input type="radio" name="by" value="proctor" checked> {{ current.proctor.name }} told us they can't attend — thanked for letting us know</label>
+            <label class="px-check"><input type="radio" name="by" value="us"> Ours — they're told the arrangements changed</label>
+        </div>
+        <label class="px-field"><span>Why <em>kept on the request and told to the Meril team — not to the proctor</em></span><textarea name="note" rows="3" maxlength="2000" required placeholder="e.g. replied to the confirmation: a clash with a surgery at their own hospital"></textarea></label>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Keep them</button><button type="submit" class="px-btn px-btn-danger"><i class="fas fa-user-times"></i> Cancel this proctor</button></footer>
+    </form>
+</dialog>
+{% endif %}
+
+{% if req.status == "replacing" %}
+{# ── Whom to ask after the confirmed proctor dropped out: the remaining ones or any other ── #}
+<dialog id="dlgAgain" class="px-dialog rd-add-dialog">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'ask_again' %}">
+        {% csrf_token %}
+        <header><h3>Choose whom to ask next</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">In the order to ask them — those released when the visit was confirmed are already ticked. Anyone unavailable on the dates can't be chosen. They're asked as usual, and the first to answer Available is confirmed.</p>
+        <label class="rd-in-play">Ask <select name="in_play" class="px-select">{% for n in "123" %}<option value="{{ n }}"{% if n == req.in_play|stringformat:"d" %} selected{% endif %}>{{ n }}</option>{% endfor %}</select> at a time</label>
+        <div class="rq-picker rq-picker-dialog" data-picker data-retake data-rank-url="{% url 'proctorship:request_rank' %}" data-initial="{{ again_ids }}" data-go="rdAgainGo" data-go-label="Ask">
+            <input type="hidden" name="proctors" value="{{ again_ids }}">
+        </div>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn rd-approve" id="rdAgainGo"{% if not again_ids %} disabled{% endif %}>Ask</button></footer>
+    </form>
+</dialog>
+{% endif %}
+
+{# ── Add proctors ── #}
+<dialog id="dlgAdd" class="px-dialog rd-add-dialog">
+    <form method="post" action="{% url 'proctorship:request_action' req.pk 'add' %}" id="rdAddForm">
+        {% csrf_token %}
+        <header><h3>Add proctors to {{ req.reference }}</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">They go to the end of the list, in the order you tick them.{% if req.status == "no_proctor" %} The first is asked straight away.{% else %} They're asked as places free up — or now, with Ask one more.{% endif %}</p>
+        <div class="rq-picker rq-picker-dialog" data-picker data-rank-url="{% url 'proctorship:request_rank' %}" data-go="rdAddGo" data-go-label="Add" data-go-count>
+            <input type="hidden" name="proctors" value="">
+        </div>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn" id="rdAddGo" disabled>Add</button></footer>
+    </form>
+</dialog>
+</div>
+{{ rank_query|json_script:"rd-rank-query" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'proctorship/js/dashboard.js' %}"></script>
+<script src="{% static 'proctorship/js/proctor_picker.js' %}"></script>
+<script src="{% static 'proctorship/js/request_detail.js' %}"></script>
+{% endblock %}

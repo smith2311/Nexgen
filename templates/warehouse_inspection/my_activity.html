@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}My Warehouse Inspection Activity{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/warehouse_inspection.css' %}">
+<style>
+  .wi-user-activity { max-width: 1400px; margin: 0 auto; padding: 28px 20px 60px; }
+  .wi-user-hero { display:flex; justify-content:space-between; gap:18px; align-items:center; color:#fff; background:linear-gradient(135deg,#0f172a,#075985 55%,#0891b2); border-radius:18px; padding:26px 30px; margin-bottom:18px; box-shadow:0 14px 32px rgba(15,23,42,.18); }
+  .wi-user-hero h1 { margin:0 0 6px; font-size:1.6rem; }
+  .wi-user-hero p { margin:0; opacity:.86; }
+  .wi-user-back { color:#fff; border:1px solid rgba(255,255,255,.5); padding:10px 14px; border-radius:9px; text-decoration:none; font-weight:800; white-space:nowrap; }
+  .wi-user-filters { display:grid; grid-template-columns:repeat(4,minmax(150px,1fr)) auto; gap:12px; align-items:end; background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:16px; margin-bottom:20px; box-shadow:0 5px 18px rgba(15,23,42,.06); }
+  .wi-user-filters label { display:block; color:#64748b; font-size:.72rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase; margin-bottom:5px; }
+  .wi-user-filters input,.wi-user-filters select { width:100%; box-sizing:border-box; padding:10px; border:1px solid #cbd5e1; border-radius:9px; }
+  .wi-user-filter-btn { border:0; border-radius:9px; background:#0e7490; color:#fff; padding:10px 15px; font-weight:800; cursor:pointer; }
+  .wi-user-clear { display:block; margin-top:6px; color:#64748b; font-size:.8rem; text-align:center; }
+  .wi-user-card { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:18px; margin:14px 0; box-shadow:0 5px 18px rgba(15,23,42,.06); }
+  .wi-user-card-head { display:flex; justify-content:space-between; gap:15px; align-items:flex-start; }
+  .wi-user-card h2 { margin:0 0 5px; color:#0f172a; font-size:1.05rem; }
+  .wi-user-meta { color:#64748b; font-size:.88rem; line-height:1.6; }
+  .wi-user-status { border-radius:999px; padding:5px 10px; font-size:.78rem; font-weight:900; white-space:nowrap; }
+  .wi-user-status.successful { color:#166534; background:#dcfce7; }
+  .wi-user-status.failed { color:#991b1b; background:#fee2e2; }
+  .wi-user-details { margin-top:14px; border-top:1px solid #eef2f7; padding-top:12px; }
+  .wi-user-details summary { cursor:pointer; color:#075985; font-weight:800; }
+  .wi-user-details ul { margin:10px 0 0; padding-left:20px; color:#334155; }
+  .wi-user-details li { margin:7px 0; }
+  .wi-user-empty { background:#fff; border:1px dashed #cbd5e1; border-radius:14px; padding:32px; text-align:center; color:#64748b; }
+  @media(max-width:850px) { .wi-user-filters { grid-template-columns:1fr 1fr; } .wi-user-hero { display:block; } .wi-user-back { display:inline-block; margin-top:16px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="wi-user-activity">
+  <section class="wi-user-hero">
+    <div>
+      <h1><i class="fas fa-clock-rotate-left"></i> My inspection activity</h1>
+      <p>Review every inspection you submitted, including the building, floor, selected answers and outcome.</p>
+    </div>
+    <a class="wi-user-back" href="{% url 'warehouse_inspection:inspection_form' %}"><i class="fas fa-arrow-left"></i> Back to checklist</a>
+  </section>
+
+  <form method="get" class="wi-user-filters">
+    <div><label for="wiUserFrom">From date</label><input id="wiUserFrom" type="date" name="from_date" value="{{ from_date|date:'Y-m-d' }}"></div>
+    <div><label for="wiUserTo">To date</label><input id="wiUserTo" type="date" name="to_date" value="{{ to_date|date:'Y-m-d' }}"></div>
+    <div><label for="wiUserBuilding">Building</label><select id="wiUserBuilding" name="building"><option value="">All buildings</option>{% for building in buildings %}<option value="{{ building.building_id }}" {% if selected_building == building.building_id|stringformat:'s' %}selected{% endif %}>{{ building.building_name }}</option>{% endfor %}</select></div>
+    <div><label for="wiUserResult">Outcome</label><select id="wiUserResult" name="result"><option value="">All outcomes</option><option value="successful" {% if selected_result == 'successful' %}selected{% endif %}>Successful</option><option value="failed" {% if selected_result == 'failed' %}selected{% endif %}>Failed / needs attention</option></select></div>
+    <div><button class="wi-user-filter-btn" type="submit"><i class="fas fa-filter"></i> Filter</button><a class="wi-user-clear" href="{% url 'warehouse_inspection:my_activity' %}">Clear</a></div>
+  </form>
+
+  {% for item in activity %}
+  <article class="wi-user-card">
+    <div class="wi-user-card-head">
+      <div>
+        <h2>{{ item.submission.building.building_name }} · {{ item.submission.floor.floor_name }}</h2>
+        <div class="wi-user-meta">{{ item.submission.condition_category.condition_category_name }} · {{ item.kind }} · {{ item.inspection_date|date:'d M Y' }} at {{ item.recorded_at|date:'H:i' }} · {% if item.submission.email_sent %}Report email triggered{% else %}Report email not triggered{% endif %}</div>
+      </div>
+      <span class="wi-user-status {{ item.result }}">{% if item.result == 'successful' %}Successful{% else %}Failed / needs attention{% endif %}</span>
+    </div>
+    {% if item.submission.notes %}<p class="wi-user-meta"><strong>Remarks:</strong> {{ item.submission.notes }}</p>{% endif %}
+    <div class="wi-user-details">
+      <details>
+        <summary>{{ item.responses|length }} checkpoint response{{ item.responses|length|pluralize }} — view details</summary>
+        <ul>{% for response in item.responses %}<li><strong>{{ response.checkpoint.checkpoint_name }}</strong>: {{ response.response|title }}{% if response.comments %} — {{ response.comments }}{% endif %}{% if response.photo %} <span class="wi-user-meta">(proof photo attached)</span>{% endif %}</li>{% empty %}<li>No checkpoint details recorded.</li>{% endfor %}</ul>
+      </details>
+    </div>
+  </article>
+  {% empty %}<div class="wi-user-empty"><i class="fas fa-clipboard-list" style="font-size:2rem;margin-bottom:10px;"></i><br>No inspection activity matches your filters.</div>{% endfor %}
+</main>
+{% endblock %}

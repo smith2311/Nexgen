@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+{% load static e2c %}
+{% block title %}Generate · Export E2E{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/export_e2c/e2c.css' %}">{% endblock %}
+
+{% block content %}
+<div class="e2c-wrap">
+  {% with active='generate' %}{% include 'export_e2c/_nav.html' %}{% endwith %}
+
+  <div class="e2c-head">
+    <div>
+      <h1 class="e2c-title">New dashboard</h1>
+      <p class="e2c-lede">Drop in the four files and generate. Every dashboard is saved.</p>
+    </div>
+    {% if latest %}
+    <div class="e2c-actions">
+      {% if my_teams %}<a class="e2c-btn" href="{% url 'e2c:run_dashboard' latest.pk %}?tab=orders&amp;mine=1"><i class="fas fa-user-clock"></i> My pending items</a>{% endif %}
+      <a class="e2c-btn" href="{% url 'e2c:run_dashboard' latest.pk %}"><i class="fas fa-chart-line"></i> Latest dashboard</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if messages %}{% for m in messages %}<div class="e2c-alert e2c-alert-{{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}
+
+  <form method="post" action="{% url 'e2c:generate' %}" enctype="multipart/form-data" class="e2c-card" data-e2c-generate>
+    {% csrf_token %}
+    <div class="e2c-uptiles">
+      {% for s in slots %}
+      <label class="e2c-uptile{% if s.error %} has-error{% endif %}" data-e2c-slot data-e2c-drop{% if s.last %} data-has-last{% endif %}{% if s.in_latest %} data-in-latest{% endif %}
+             title="{{ s.ds.blurb }} Typical file: {{ s.ds.example }}">
+        <input type="file" name="{{ s.ds.kind }}" accept=".xlsx,.xlsm,.xls" hidden>
+        <span class="e2c-uptile-step">{{ forloop.counter }}</span>
+        <span class="e2c-uptile-src">{{ s.ds.source }}</span>
+        <span class="e2c-uptile-icon"><i class="fas {{ s.ds.icon }}" data-e2c-slot-icon></i></span>
+        <span class="e2c-uptile-title">{{ s.ds.title }}</span>
+        <span class="e2c-uptile-drop" data-e2c-drop-main>Drop file or <u>browse</u></span>
+        {% if s.error %}
+        <span class="e2c-uptile-foot is-error"><i class="fas fa-circle-exclamation"></i>{{ s.error }}</span>
+        {% elif s.last %}
+        <span class="e2c-uptile-foot" data-e2c-slot-msg title="{{ s.last.original_name }} · {{ s.last.created_at|date:'d M Y H:i' }}">{% if s.in_latest %}<i class="fas fa-rotate-left"></i>Reuses {{ s.last.original_name|truncatechars:28 }}{% else %}<i class="fas fa-clock-rotate-left"></i>Kept from last try · {{ s.last.original_name|truncatechars:20 }}{% endif %}</span>
+        {% else %}
+        <span class="e2c-uptile-foot" data-e2c-slot-msg><i class="fas fa-asterisk"></i>Required</span>
+        {% endif %}
+      </label>
+      {% endfor %}
+    </div>
+    <div class="e2c-generate-bar">
+      <span class="e2c-ready" data-e2c-ready-wrap>
+        <span class="e2c-ready-dots" aria-hidden="true">{% for s in slots %}<span></span>{% endfor %}</span>
+        <span data-e2c-ready></span>
+      </span>
+      <span class="e2c-busy" data-e2c-busy hidden><i class="fas fa-spinner fa-spin"></i> Building your dashboard — about half a minute…</span>
+      <button type="submit" class="e2c-btn e2c-btn-primary e2c-btn-lg" data-e2c-submit><i class="fas fa-wand-magic-sparkles"></i> Generate dashboard</button>
+    </div>
+  </form>
+
+  <div class="e2c-card{% if history %} e2c-card--flush{% endif %}">
+    {% if history %}
+    <div class="e2c-card-title" style="padding:1.1rem 1.25rem 0"><i class="fas fa-clock-rotate-left"></i> Saved dashboards</div>
+    <div class="e2c-table-wrap e2c-table-wrap--flat">
+      <table class="e2c-table e2c-runs">
+        <thead><tr><th>Generated</th><th>By</th><th class="num">Order lines</th><th class="num">Open</th><th>Delivered</th><th class="num">Shipments</th><th></th></tr></thead>
+        <tbody>
+          {% for r in history %}
+          <tr>
+            <td class="e2c-run-when"><a href="{% url 'e2c:run_dashboard' r.pk %}" style="text-decoration:none;color:inherit">
+              <b>{{ r.created_at|date:"d M Y" }}{% if forloop.first %} <span class="e2c-badge e2c-badge-latest">Latest</span>{% endif %}</b>
+              <span>{{ r.created_at|date:"H:i" }}</span></a></td>
+            <td>{{ r.created_by|default:"—" }}</td>
+            <td class="num"><b>{{ r.order_lines|cell }}</b></td>
+            <td class="num">{{ r.open_lines|cell }}</td>
+            <td><span class="e2c-minibar" title="{{ r.delivered_lines }} of {{ r.order_lines }} lines delivered">
+              <span class="e2c-minibar-track"><span style="width:{% widthratio r.delivered_lines r.order_lines|default:1 100 %}%"></span></span>{{ r.delivered_lines|cell }}</span></td>
+            <td class="num">{{ r.shipments|cell }}</td>
+            <td class="e2c-row-actions">
+              <a class="e2c-btn e2c-btn-sm" href="{% url 'e2c:run_dashboard' r.pk %}">Open</a>
+              {% if r.can_delete %}
+              <form method="post" action="{% url 'e2c:run_delete' r.pk %}" class="e2c-inline-form"
+                    data-e2c-confirm="The dashboard of {{ r.created_at|date:'d M Y H:i' }} will be deleted, with any of its files no other dashboard uses. This cannot be undone.">
+                {% csrf_token %}<button type="submit" class="e2c-btn e2c-btn-sm e2c-btn-ghost e2c-btn-icon" title="Delete" aria-label="Delete"><i class="fas fa-trash"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="e2c-empty"><i class="fas fa-chart-line"></i><b>No dashboards yet</b><br>Your first one appears here after you generate it.</div>
+    {% endif %}
+  </div>
+</div>
+{% include 'export_e2c/_confirm.html' %}
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/export_e2c/e2c.js' %}"></script>{% endblock %}

@@ -1,0 +1,1022 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+Records screen — upload, preview, import, then filter/correct/export.
+
+The shell is server-rendered and the table is filled by recon.js from
+/reconciliation/api/records/. That split is what makes the screen usable on a
+10,000-row import: changing a filter or a page never re-renders the chrome,
+and the upload's progress bar reports counts from the work actually happening
+rather than animating a guess.
+{% endcomment %}
+
+{% block title %}3 Way Reconciliation{% endblock %}
+{% block page_title %}3 Way Reconciliation{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}?v=20261124-export-dialog">
+{% include "reconciliation/_tailwind.html" %}
+{% endblock %}
+
+{% block content %}
+{% comment %}
+Markup note — this screen is laid out with Tailwind utilities, loaded from
+templates/reconciliation/_tailwind.html. Two things are deliberate:
+
+* `rc-tw` on the page root is what scopes Tailwind. Utilities are emitted as
+  `.rc-tw .flex { ... }`, so nothing here can reach base.html's sidebar or
+  top bar, and nothing in components.css can collide with a utility name.
+* The `rc-*` classes that remain are the ones recon.js or recon.css still
+  reach for by name — `rc-drag`, `rc-sortable`, `rc-sorted`, the toasts, the
+  drawer and the modals. The upload controls additionally support an explicit
+  multi-vertical scope; the 204-column grid and exports behave as before.
+{% endcomment %}
+<div class="rc-app rc-tw rc-records-page" id="rcApp">
+
+  <div class="rc-upload-lock" id="rcUploadLock" hidden aria-live="polite">
+    <div class="rc-upload-lock-card">
+      <span class="rc-spinner"></span>
+      <strong>Processing reconciliation file</strong>
+      <span id="rcUploadLockPhase" class="rc-job-phase"></span>
+      <div class="rc-job-track" aria-hidden="true"><span id="rcUploadLockBar"></span></div>
+      <div class="rc-job-meta"><strong id="rcUploadLockCount"></strong><span id="rcUploadLockEta"></span></div>
+      <p class="rc-job-queue" id="rcUploadLockQueue" hidden></p>
+      <button type="button" class="rc-btn rc-btn-danger" id="rcUploadLockCancel" hidden><i class="fas fa-xmark" aria-hidden="true"></i> Cancel upload</button>
+      <span id="rcUploadLockText">Please wait. Do not reload or leave this page.</span>
+    </div>
+  </div>
+
+  {% comment %}
+  No section nav strip on this screen. The header below already carries the
+  way back ("Reconciliation home") and the two sibling views, and the landing
+  page is where Master Data, Admin Panel and Activity are reached from.
+  {% endcomment %}
+
+  <!-- ═══ Page header ═══ -->
+  <header class="bg-white border-b border-gray-200">
+    <div class="max-w-[1920px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-4">
+      {# The module's shared back control — same component on all eleven screens. #}
+      {% url 'reconciliation:landing' as back_url %}
+      {% include "reconciliation/_back.html" with back_url=back_url back_label="Reconciliation home" %}
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="flex items-start gap-3">
+          <span class="mt-1.5 w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <div>
+            <h1 class="text-2xl lg:text-[32px] font-bold text-gray-900 tracking-tight">
+              {% if month_upload_view %}Month-wise uploads{% else %}3 Way Reconciliation{% endif %}
+            </h1>
+            <p class="mt-1 text-[14px] text-gray-500 max-w-3xl">
+              {% if month_upload_view %}Choose Upload year and Upload month below to see when records arrived, including prior-year GST invoices.{% else %}GSTR-1 &middot; E-Invoice &middot; E-Way Bill &mdash; every document, side by side{% endif %}
+            </p>
+          </div>
+        </div>
+        {% if recon_perms.view %}
+        <nav class="flex items-center gap-2" aria-label="Reconciliation sections">
+          <a class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition"
+             href="{% url 'reconciliation:dashboard' %}">
+            <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+            </svg>
+            Filing summary
+          </a>
+          <a class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition"
+             href="{% url 'reconciliation:month_upload_view' %}">
+            <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+            </svg>
+            Month-wise uploads
+          </a>
+        </nav>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="px-4 sm:px-6 lg:px-8 py-5 max-w-[1920px] mx-auto w-full space-y-5">
+
+    {% if not recon_perms.has_verticals %}
+    <section class="bg-white rounded-xl border border-amber-200 shadow-2xs p-5 flex items-start gap-3.5" role="status">
+      <span class="w-10 h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+        </svg>
+      </span>
+      <div>
+        <h2 class="text-[18px] font-bold text-gray-900">Vertical access has not been assigned</h2>
+        <p class="mt-1 text-[14px] text-gray-500">No reconciliation records or upload choices are available for this account. Please contact the SCM Digital Support Team.</p>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if recon_perms.import and recon_perms.has_verticals %}
+    <!-- ═══ Upload ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden transition hover:border-brand-600 hover:shadow-lg">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <div>
+            <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Upload reconciliation data</h2>
+            <p class="text-[14px] text-gray-500">Choose an assigned vertical, review the file, then confirm the import.</p>
+          </div>
+        </div>
+        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[14px] font-bold uppercase tracking-[0.5px] bg-brand-600/10 text-brand-600">Excel or CSV</span>
+      </div>
+
+      <div class="p-4 lg:p-5">
+
+        {% comment %}
+        Who put the current data here. The latest completed import within this
+        account's verticals, not a running total and not the first person ever
+        to upload — re-uploading a vertical replaces who is named here, which
+        is the question people actually ask of this card.
+
+        Server-rendered so it is correct on arrival; recon.js rewrites the same
+        three nodes when an import finishes, so confirming an upload names you
+        without a reload.
+        {% endcomment %}
+        <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-gray-200 bg-gray-50/70 px-3.5 py-2.5 text-[14px]"
+             id="rcLastUpload" {% if not last_upload %}hidden{% endif %}>
+          <svg class="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span class="text-gray-500">Last uploaded by</span>
+          <b class="font-semibold text-gray-900" id="rcLastUploadName">{{ last_upload.name }}</b>
+          {% if last_upload.role %}
+          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-bold uppercase tracking-[0.5px] bg-brand-600/10 text-brand-700" id="rcLastUploadRole">{{ last_upload.role }}</span>
+          {% else %}
+          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-bold uppercase tracking-[0.5px] bg-brand-600/10 text-brand-700" id="rcLastUploadRole" hidden></span>
+          {% endif %}
+          {% if last_upload.at %}<span class="text-gray-500" id="rcLastUploadAt">&middot; {{ last_upload.at }}</span>{% else %}<span class="text-gray-500" id="rcLastUploadAt" hidden></span>{% endif %}
+          {% if last_upload.filename %}<span class="font-mono text-[13px] text-gray-500 truncate max-w-full" title="{{ last_upload.filename }}">{{ last_upload.filename }}</span>{% endif %}
+        </div>
+
+        {% comment %}
+        A file read in an earlier visit is offered, never opened. Staging
+        survives navigation on purpose — re-reading 10,000 rows to get back to
+        a preview is a poor trade — but restoring it automatically meant the
+        upload card greeted you with a workbook you had not chosen this time,
+        which reads as the module importing something on its own.
+        {% endcomment %}
+        <div class="mb-4 p-3.5 rounded-lg border border-amber-200 bg-amber-50/60 flex flex-wrap items-center gap-3" id="rcResume" hidden>
+          <svg class="w-5 h-5 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <div class="flex-1 min-w-[16rem] text-[14px]">
+            <b class="block font-semibold text-gray-900">A file you read earlier is still staged</b>
+            <span class="block text-gray-700 font-mono text-[13px] mt-0.5" id="rcResumeName"></span>
+            <span class="block text-gray-500 mt-0.5">Nothing has been imported. Review it, discard
+              it, or just choose a different file below.</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="rcResumeOpen"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+              <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+              Review
+            </button>
+            <button type="button" id="rcResumeDiscard"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+              <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+              Discard
+            </button>
+          </div>
+        </div>
+
+        <!-- step 1: upload source and controls -->
+        <div id="rcUploadStep">
+          {% comment %}
+          The whole panel opens the file dialog, not just the button. That is
+          done with the file input itself, stretched transparent over the panel
+          (`absolute inset-0 opacity-0`) rather than with a click handler on the
+          panel — a handler would also fire for clicks on the button, which
+          already opens the dialog, and the picker would open twice.
+
+          The button sits above the input on `z-20`, so it keeps its own click
+          (and stays reachable by keyboard); everywhere else in the panel the
+          click lands on the input underneath. Dragging still works as before:
+          `dragover`/`drop` bubble from the input up to this element, where
+          recon.js calls preventDefault and reads the file itself.
+          {% endcomment %}
+          <div id="rcDrop"
+               class="relative p-6 sm:p-7 border-2 border-dashed border-brand-200 bg-brand-50/40 hover:bg-brand-50/70 hover:border-brand-500 rounded-2xl text-center transition group flex flex-col items-center justify-center">
+            <div class="w-14 h-14 rounded-full bg-brand-100/80 group-hover:bg-brand-100 flex items-center justify-center mb-3 text-brand-600 transition shadow-xs">
+              <svg class="w-7 h-7 stroke-[2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </div>
+            <h3 class="text-[18px] font-bold text-gray-800 group-hover:text-brand-700 transition mb-1">
+              Drop the reconciliation export here
+            </h3>
+            <p class="text-[14px] text-gray-500 max-w-lg mb-4">
+              Supports <span class="font-semibold text-gray-700">.xlsx, .xlsm, .csv</span> &middot;
+              {{ column_count }} recognised columns
+            </p>
+
+            <input type="file" id="rcFile" accept=".xlsx,.xlsm,.csv"
+                   aria-label="Choose a reconciliation file to upload"
+                   class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+
+            <div class="relative z-20 flex flex-wrap items-center justify-center gap-2">
+              <button type="button" id="rcPick"
+                      class="inline-flex items-center gap-1.5 px-4 py-2 bg-[linear-gradient(135deg,#0076c8,#005a9e)] hover:bg-none hover:bg-brand-700 hover:-translate-y-px text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                Choose file to upload
+              </button>
+              {# pointer-events-none: these are labels, so a click on them should still reach the input and open the dialog. #}
+              <span class="pointer-events-none text-[13px] font-medium text-gray-400 py-1.5 px-2 bg-white/80 border border-gray-200 rounded-md">GSTR-1 / E-Invoice / E-Way Bill schema</span>
+              <span class="pointer-events-none text-[14px] font-semibold text-brand-700 bg-white border border-brand-200 rounded-md py-1.5 px-2.5 font-mono" id="rcFileName" hidden></span>
+            </div>
+          </div>
+
+          <div class="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3.5 items-start">
+            <div class="lg:col-span-4">
+              {% if verticals|length > 1 %}
+              <label class="block text-[14px] font-semibold text-gray-700 mb-1.5" for="rcUploadVerticals">Verticals to import</label>
+              <details id="rcUploadVerticals" class="relative rounded-lg border border-gray-200 bg-white">
+                <summary id="rcUploadVerticalSummary" class="list-none cursor-pointer select-none flex items-center justify-between gap-2 px-3 py-2 text-[14px] text-gray-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:ring-inset rounded-lg">
+                  <span>Select one or more assigned verticals</span>
+                  <svg class="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                  </svg>
+                </summary>
+                <div class="rc-upload-code-menu mt-1 rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                  <div class="mb-2 flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+                    <span class="text-[13px] font-medium text-gray-500">Leave empty to import all your assigned verticals.</span>
+                    <span class="flex shrink-0 gap-2">
+                      <button type="button" id="rcUploadSelectAll" class="text-[13px] font-semibold text-brand-700 hover:text-brand-600">Select all</button>
+                      <button type="button" id="rcUploadClearAll" class="text-[13px] font-semibold text-gray-600 hover:text-gray-900">Clear</button>
+                    </span>
+                  </div>
+                  <div class="space-y-1">
+                    {% for vertical in verticals %}
+                    <label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[14px] text-gray-700 hover:bg-brand-50">
+                       <input type="checkbox" class="rc-upload-vertical h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500" value="{{ vertical }}">
+                       <span class="truncate" title="{{ vertical }}">{{ vertical }}</span>
+                    </label>
+                    {% endfor %}
+                  </div>
+                </div>
+              </details>
+              <p id="rcUploadVerticalHelp" class="mt-1.5 text-[13px] text-gray-500">Leave empty to import all your assigned verticals.</p>
+              {% elif verticals %}
+              <label class="block text-[14px] font-semibold text-gray-700 mb-1.5">Upload scope</label>
+              <input type="hidden" class="rc-upload-vertical" value="{{ verticals.0 }}">
+              <p class="flex min-h-[38px] items-center rounded-lg border border-gray-200 bg-gray-50 px-3 text-[14px] font-medium text-gray-700" title="{{ verticals.0 }}">{{ verticals.0 }}</p>
+              <p class="mt-1.5 text-[13px] text-gray-500">Your assigned vertical</p>
+              {% else %}
+              <label class="block text-[14px] font-semibold text-gray-700 mb-1.5">Upload scope</label>
+              <p class="flex min-h-[38px] items-center rounded-lg border border-red-200 bg-red-50 px-3 text-[14px] text-red-700">No active vertical is assigned to you.</p>
+              {% endif %}
+            </div>
+
+            {% comment %}
+            There is no import-mode control any more. "Update matching" was the
+            only one left — Append is disabled server-side — and a group of one
+            radio that cannot be unselected is a control that asks a question
+            with a single answer. Upsert now lives in the backend alone:
+            reconciliation/views.py pins every upload and confirm to
+            ReconImportJob.MODE_UPSERT, and recon.js sends that constant.
+            {% endcomment %}
+            <div class="rc-upload-read-action lg:col-span-8 flex items-start">
+              <button type="button" id="rcRead" disabled
+                      class="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[linear-gradient(135deg,#0076c8,#005a9e)] enabled:hover:bg-none enabled:hover:bg-brand-700 enabled:hover:-translate-y-px enabled:hover:shadow-lg disabled:opacity-40 disabled:cursor-not-allowed text-white text-[14px] font-semibold rounded-lg shadow-md transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                Read file
+              </button>
+            </div>
+          </div>
+
+          <details class="mt-4 pt-3.5 border-t border-gray-100 text-[14px]">
+            <summary class="cursor-pointer font-semibold text-gray-700 hover:text-brand-600 transition">
+              How import matches &amp; what gets changed
+            </summary>
+            <p class="mt-2 text-gray-600 leading-relaxed">
+              Every import matches on <b class="font-semibold text-gray-800">vendor +
+              document number + document type + financial year</b>. A document already
+              in the system is corrected in place; one that is not is added. So
+              re-uploading a file only changes the documents actually in it, and
+              uploading the same file twice does not create a second copy of anything.
+              Nothing bulk-deletes or bulk-replaces; records are only ever removed
+              by the Remove action or &ldquo;Remove filtered&rdquo; below, and both
+              are recoverable.
+            </p>
+          </details>
+        </div>
+
+        <!-- step 2: progress -->
+        <div id="rcProgressStep" hidden>
+          <div class="py-6">
+            <div class="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+              <div class="h-full w-0 rounded-full bg-brand-600 transition-all duration-300" id="rcBar"></div>
+            </div>
+            <div class="mt-2.5 flex items-center justify-between text-[14px]">
+              <span class="font-semibold text-gray-800 tabular-nums" id="rcProgressCount">Starting&hellip;</span>
+              <span class="text-gray-500" id="rcProgressPhase"></span>
+            </div>
+            {% comment %}Shown only while an upload is being read or imported. It asks the job
+            to stop at its next safe point; nothing is written once it has.{% endcomment %}
+            <div class="mt-3 flex justify-end">
+              <button type="button" id="rcCancelRunning" hidden
+                      class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 bg-red-50/50 hover:bg-red-50 text-red-600 text-[14px] font-semibold rounded-lg transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                Cancel upload
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- step 3: preview + confirm -->
+        <div id="rcPreviewStep" hidden>
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-gray-200">
+            <div class="flex items-center gap-2.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+              <div>
+                <h2 class="text-[18px] font-bold text-gray-900 tracking-tight" id="rcPreviewTitle">Preview</h2>
+                <p class="text-[14px] text-gray-500" id="rcPreviewSub"></p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="rcPreviewFull"
+                      class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+                <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M4 6h16M4 10h16M4 14h16M4 18h16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                Preview all columns
+              </button>
+              <button type="button" id="rcConfirm"
+                      class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-green-600 hover:bg-green-700 text-white text-[14px] font-semibold rounded-lg shadow-xs transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"></path>
+                </svg>
+                Confirm import
+              </button>
+              <button type="button" id="rcDiscard"
+                      class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 bg-red-50/50 hover:bg-red-50 text-red-600 text-[14px] font-semibold rounded-lg transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                Discard
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto custom-scrollbar mt-3.5 rounded-lg border border-gray-200">
+            <table class="min-w-full divide-y divide-gray-200 text-left text-[14px]">
+              <thead class="bg-gray-50/90 text-gray-600 font-bold tracking-wider text-[14px] uppercase">
+                <tr>
+                  <th class="py-3 pl-4 pr-2 text-center" scope="col">Where</th>
+                  <th class="py-3 px-3" scope="col">Document no.</th>
+                  <th class="py-3 px-3" scope="col">Type</th>
+                  <th class="py-3 px-3 min-w-[200px]" scope="col">Bill-to</th>
+                  <th class="py-3 px-3 text-right" scope="col">GST <span class="normal-case font-medium text-gray-400">taxable</span></th>
+                  <th class="py-3 px-3 text-right" scope="col">E-Invoice <span class="normal-case font-medium text-gray-400">taxable</span></th>
+                  <th class="py-3 px-3 text-right" scope="col">E-Way Bill <span class="normal-case font-medium text-gray-400">taxable</span></th>
+                  <th class="py-3 pr-4 pl-3" scope="col">Reason remark</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 bg-white" id="rcPreviewBody"></tbody>
+            </table>
+          </div>
+
+          <div class="mt-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-[14px] text-gray-600">
+            <span>Nothing is written to the database until you confirm.</span>
+            <div class="inline-flex items-center gap-1">
+              <button type="button" id="rcPrevPreview"
+                      class="p-1.5 rounded-md border border-gray-200 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M15 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                <span class="sr-only">Previous preview page</span>
+              </button>
+              <span class="px-2.5 py-1 text-[14px] font-semibold text-gray-700 bg-white border border-gray-200 rounded-md tabular-nums" id="rcPreviewPage">1 / 1</span>
+              <button type="button" id="rcNextPreview"
+                      class="p-1.5 rounded-md border border-gray-200 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+                <span class="sr-only">Next preview page</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="rc-upload-results" id="rcUploadResults" hidden aria-live="polite" aria-label="Upload summary log">
+      <h2>Upload summary log</h2>
+      <p>What happened to each file. Reclassified records are included in Updated, not added again.</p>
+      <div id="rcUploadResultsList"></div>
+    </section>
+    {{ upload_summaries|json_script:"rcUploadSummaries" }}
+
+    <!-- ═══ Filters ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-2xs p-4 lg:p-5 transition hover:border-brand-600 hover:shadow-lg" {% if not recon_perms.view %}hidden{% endif %}>
+      <div class="flex items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Filters</h2>
+        </div>
+        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[14px] font-semibold bg-gray-100 text-gray-800" id="rcFilterSummary">Active records</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 xl:grid-cols-12 gap-3.5 items-end">
+        <!-- Search -->
+        <div class="lg:col-span-2 xl:col-span-4">
+          <label for="rcSearch" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Search</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </span>
+            <input type="search" id="rcSearch"
+                   class="w-full pl-9 pr-3 py-2 text-[14px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 bg-white"
+                   placeholder="Document no., GSTIN, party, IRN, e-way bill no., HSN">
+          </div>
+        </div>
+
+        <!-- Vertical -->
+        <div class="lg:col-span-2 xl:col-span-2">
+          <label for="rcVendor" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Vertical</label>
+          <div class="relative">
+            <select id="rcVendor"
+                    class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none"></select>
+            <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Financial year -->
+        <div class="lg:col-span-2 xl:col-span-2">
+          <label for="rcFinancialYear" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Financial year</label>
+          <div class="relative">
+            <select id="rcFinancialYear"
+                    class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+              <option value="">All years</option>
+              {% for fy in financial_years %}<option value="{{ fy }}">{{ fy }}</option>{% endfor %}
+            </select>
+            <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- GST month -->
+        <div class="lg:col-span-2 xl:col-span-2">
+          <label for="rcMonth" class="block text-[14px] font-semibold text-gray-700 mb-1.5">GST month</label>
+          <div class="relative">
+            <select id="rcMonth"
+                    class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+              <option value="">All months</option>
+              {% for number, name in month_choices %}<option value="{{ number }}">{{ name }}</option>{% endfor %}
+            </select>
+            <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- GST date from -->
+        <div class="lg:col-span-3 xl:col-span-1">
+          <label for="rcFrom" class="block text-[14px] font-semibold text-gray-700 mb-1.5">GST date from</label>
+          <input type="date" id="rcFrom"
+                 class="w-full text-[14px] py-2 px-2.5 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+        </div>
+
+        <!-- GST date to -->
+        <div class="lg:col-span-3 xl:col-span-1">
+          <label for="rcTo" class="block text-[14px] font-semibold text-gray-700 mb-1.5">GST date to</label>
+          <input type="date" id="rcTo"
+                 class="w-full text-[14px] py-2 px-2.5 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+        </div>
+      </div>
+
+      <!-- Advanced filters -->
+      <details class="mt-4 pt-3.5 border-t border-gray-100 group">
+        <summary class="flex items-center gap-2 text-[14px] cursor-pointer list-none text-gray-700 hover:text-brand-600 transition">
+          <svg class="w-4 h-4 text-gray-400 group-hover:text-brand-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span class="font-semibold text-gray-800">Advanced filters</span>
+          <span class="text-gray-400 font-normal">Upload period, classification and record status</span>
+          <svg class="w-3.5 h-3.5 text-gray-400 transition group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+        </summary>
+
+        {% comment %}
+        Upload date is the date the file was imported, not the GST date on
+        the invoice. One file goes in per month and invoice dates spill
+        across months, so filtering by invoice date mixes batches — this
+        pair returns exactly one upload's rows.
+        {% endcomment %}
+        <div class="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 xl:grid-cols-12 gap-3.5 items-end">
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcUploadFrom" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Upload date from</label>
+            <input type="date" id="rcUploadFrom"
+                   class="w-full text-[14px] py-2 px-2.5 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcUploadTo" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Upload date to</label>
+            <input type="date" id="rcUploadTo"
+                   class="w-full text-[14px] py-2 px-2.5 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcUploadYear" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Upload year</label>
+            <div class="relative">
+              <select id="rcUploadYear"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+                <option value="">All years</option>
+                {% for year in upload_years %}<option value="{{ year }}">{{ year }}</option>{% endfor %}
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcUploadMonth" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Upload month</label>
+            <div class="relative">
+              <select id="rcUploadMonth"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+                <option value="">All months</option>
+                {% for number, name in month_choices %}<option value="{{ number }}">{{ name }}</option>{% endfor %}
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-6 xl:col-span-4">
+            <label for="rcReason" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Reason remark</label>
+            <div class="relative">
+              <select id="rcReason"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none"></select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcPresence" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Where</label>
+            <div class="relative">
+              <select id="rcPresence"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none"></select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcHealth" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Health</label>
+            <div class="relative">
+              <select id="rcHealth"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+                <option value="">All</option>
+                <option value="ok">Clear</option>
+                <option value="warn">Watch</option>
+                <option value="bad">Exception</option>
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcSection" class="block text-[14px] font-semibold text-gray-700 mb-1.5">GSTR-1 section</label>
+            <div class="relative">
+              <select id="rcSection"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none"></select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-3 xl:col-span-2">
+            <label for="rcStatus" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Record status</label>
+            <div class="relative">
+              <select id="rcStatus"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+                <option value="">Active (default)</option>
+                <option value="deleted">Deleted only</option>
+                <option value="all">Everything</option>
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ═══ Actions ═══ -->
+    <section class="flex flex-wrap items-center justify-between gap-3" {% if not recon_perms.view %}hidden{% endif %}>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="rcReset"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+          <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M4 6h16M4 10h16M4 14h16M4 18h16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span>Show all</span>
+        </button>
+        {% if recon_perms.edit %}
+        <button type="button" id="rcAdd"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[linear-gradient(135deg,#0076c8,#005a9e)] hover:bg-none hover:bg-brand-700 hover:-translate-y-px text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"></path>
+          </svg>
+          <span>Add record</span>
+        </button>
+        {% endif %}
+        {% if recon_perms.import %}
+        <button type="button" id="rcRerun"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+          <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span>Re-run reason rules</span>
+        </button>
+        {% endif %}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        {% if recon_perms.export %}
+        <button type="button" id="rcPreviewExport"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 enabled:hover:bg-gray-200 enabled:hover:border-gray-300 disabled:opacity-40 disabled:cursor-not-allowed text-gray-800 text-[14px] font-semibold rounded-lg transition">
+          <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+            <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span>Preview export</span>
+        </button>
+        <button type="button" id="rcExport"
+                class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-green-600 enabled:hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[14px] font-semibold rounded-lg shadow-xs transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span>Export</span>
+        </button>
+        {% endif %}
+        {% if recon_perms.import %}
+        <button type="button" id="rcRemoveFiltered" title="Remove every record the current filters match"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 bg-red-50/50 enabled:hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed text-red-600 text-[14px] font-semibold rounded-lg transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span>Remove filtered</span>
+        </button>
+        {% endif %}
+      </div>
+    </section>
+
+    <div class="rc-notices" id="rcFilterNotices"></div>
+
+    <!-- ═══ Records ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden" {% if not recon_perms.view %}hidden{% endif %}>
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Records</h2>
+          <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[14px] font-bold uppercase tracking-[0.5px] bg-brand-600/10 text-brand-600 tabular-nums" id="rcCount">&mdash;</span>
+        </div>
+      </div>
+
+      <div class="relative min-h-[180px]">
+        <div class="rc-busy" id="rcBusy" hidden><span class="rc-spinner"></span></div>
+
+        <div class="overflow-x-auto custom-scrollbar">
+          <table class="min-w-full divide-y divide-gray-200 text-left text-[14px]" id="rcTable">
+            <thead class="bg-gray-50/90 text-gray-600 font-bold tracking-wider text-[14px] uppercase border-b border-gray-200">
+              <tr>
+                <th scope="col" class="py-3 pl-4 pr-2 w-12 text-center">Where</th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap" data-sort="DocumentNumber">
+                  <span class="flex items-center gap-1">Document no. <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap" data-sort="DocumentType">
+                  <span class="flex items-center gap-1">Type <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="py-3 px-3 min-w-[240px]">Bill-to</th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap text-center" data-sort="GstDocumentDate">
+                  <span class="flex items-center justify-center gap-1">Date <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap text-right" data-sort="GSTDocumentTaxableValue"
+                    title="GSTR-1 taxable value — the figure reconciliation compares">
+                  <span class="flex items-center justify-end gap-1">GST <span class="normal-case font-medium text-gray-400">taxable</span> <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap text-right" data-sort="EINVDocumentTaxableValue"
+                    title="E-Invoice taxable value">
+                  <span class="flex items-center justify-end gap-1">E-Invoice <span class="normal-case font-medium text-gray-400">taxable</span> <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap text-right" data-sort="EWBDocumentTaxableValue"
+                    title="E-Way Bill taxable value">
+                  <span class="flex items-center justify-end gap-1">E-Way Bill <span class="normal-case font-medium text-gray-400">taxable</span> <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap text-center" data-sort="MaxGap"
+                    title="Largest taxable value minus smallest, across the sources carrying this document">
+                  <span class="flex items-center justify-center gap-1">Gap <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="rc-sortable py-3 px-3 cursor-pointer hover:bg-gray-100 transition whitespace-nowrap" data-sort="ReasonRemark">
+                  <span class="flex items-center gap-1">Reason remark <i class="fas fa-sort text-gray-400"></i></span>
+                </th>
+                <th scope="col" class="py-3 px-3 min-w-[150px]">Uploaded by</th>
+                <th scope="col" class="py-3 pr-4 pl-2 text-right whitespace-nowrap">
+                  <span class="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white" id="rcBody"></tbody>
+          </table>
+        </div>
+
+        <div class="px-6 py-14 text-center" id="rcEmpty" hidden>
+          <span class="w-12 h-12 mx-auto rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+            </svg>
+          </span>
+          <h3 class="text-[18px] font-bold text-gray-800">No records match</h3>
+          <p class="mt-1 text-[14px] text-gray-500" id="rcEmptyHint">Upload a reconciliation export above to begin.</p>
+        </div>
+      </div>
+
+      <!-- Pagination -->
+      <footer class="px-5 py-3 border-t border-gray-200 bg-gray-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-[14px] text-gray-600">
+        <span id="rcPagerInfo" class="tabular-nums">&mdash;</span>
+        <div class="flex items-center gap-4">
+          <div class="flex items-center gap-1.5">
+            <label for="rcPageSize" class="text-gray-500">Rows</label>
+            <div class="relative">
+              <select id="rcPageSize"
+                      class="text-[14px] py-1 pl-2 pr-6 border border-gray-200 rounded-md bg-white font-semibold focus:ring-1 focus:ring-brand-500 focus:outline-none appearance-none">
+                <option>25</option><option selected>50</option>
+                <option>100</option><option>200</option>
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-1.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="inline-flex items-center gap-1">
+            <button type="button" id="rcFirst" aria-label="First page" title="First page"
+                    class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M11 19l-7-7 7-7m8 14l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </button>
+            <button type="button" id="rcPrev" aria-label="Previous page" title="Previous page"
+                    class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M15 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </button>
+            <span class="px-2.5 py-1 text-[14px] font-semibold text-gray-700 bg-white border border-gray-200 rounded-md tabular-nums" id="rcPage">1 / 1</span>
+            <button type="button" id="rcNext" aria-label="Next page" title="Next page"
+                    class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </button>
+            <button type="button" id="rcLast" aria-label="Last page" title="Last page"
+                    class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M13 5l7 7-7 7M5 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </section>
+
+  </main>
+
+  <div class="rc-toasts" id="rcToasts"></div>
+</div>
+{% endblock %}
+
+{% block extra_modals %}
+<!-- ═══ Edit-all-fields drawer ═══ -->
+<div id="rcDrawerHost" hidden>
+  <div class="rc-scrim" data-rc-close></div>
+  <aside class="rc-drawer" role="dialog" aria-modal="true" aria-labelledby="rcDrawerTitle">
+    <div class="rc-drawer-hdr">
+      <div>
+        <h2 id="rcDrawerTitle">Document</h2>
+        <p class="rc-sub" id="rcDrawerSub"></p>
+      </div>
+      <button type="button" class="rc-icon-btn" data-rc-close aria-label="Close">
+        <i class="fas fa-xmark"></i>
+      </button>
+    </div>
+
+    <div class="rc-tabs" id="rcDrawerTabs" role="tablist"></div>
+
+    <div class="rc-drawer-body" id="rcDrawerBody">
+      <div id="rcDrawerGroups"></div>
+
+      <div id="rcDrawerClassification" hidden>
+        <div class="rc-pin">
+          <input type="checkbox" id="rcManual">
+          <label for="rcManual" style="margin:0">
+            <b>Pin this classification</b>
+            <span>
+              The four fields below are worked out from the document every time it is
+              saved and every time the rules are re-run. Pin them to keep your own
+              values instead &mdash; a pinned record is also left alone by a re-import,
+              so an operator's decision survives the next upload.
+            </span>
+          </label>
+        </div>
+        <div class="rc-field-grid">
+          <div class="rc-field">
+            <label for="rcReasonRemark">ReasonRemark</label>
+            <input type="text" class="rc-input" id="rcReasonRemark">
+          </div>
+          <div class="rc-field">
+            <label for="rcSegment">Segment</label>
+            <input type="text" class="rc-input" id="rcSegment">
+          </div>
+          <div class="rc-field">
+            <label for="rcGstr1Section">Gstr1Section</label>
+            <input type="text" class="rc-input" id="rcGstr1Section">
+          </div>
+          <div class="rc-field">
+            <label for="rcHealthField">Health</label>
+            <select class="rc-select" id="rcHealthField">
+              <option value="ok">Clear</option>
+              <option value="warn">Watch</option>
+              <option value="bad">Exception</option>
+            </select>
+          </div>
+        </div>
+
+        <dl class="rc-audit" id="rcAudit"></dl>
+      </div>
+    </div>
+
+    <div class="rc-drawer-foot">
+      <span id="rcDrawerHint" class="rc-kpi-hint"></span>
+      <span class="rc-spacer"></span>
+      <button type="button" class="rc-btn" data-rc-close>Cancel</button>
+      {% if recon_perms.edit %}
+      <button type="button" class="rc-btn rc-btn-primary" id="rcDrawerSave">
+        <i class="fas fa-floppy-disk"></i> Save changes
+      </button>
+      {% endif %}
+    </div>
+  </aside>
+</div>
+
+<!-- ═══ Add record ═══ -->
+<div class="rc-modal" id="rcAddModal" hidden>
+  <div class="rc-modal-box">
+    <div class="rc-modal-hdr">
+      <h2><i class="fas fa-plus"></i> Add record</h2>
+      <button type="button" class="rc-icon-btn" data-rc-close-add aria-label="Close">
+        <i class="fas fa-xmark"></i>
+      </button>
+    </div>
+    <div class="rc-modal-body">
+      <div class="rc-form-grid">
+        <div class="rc-field">
+          <label for="nDoc">Document no. *</label>
+          <input type="text" class="rc-input" id="nDoc">
+        </div>
+        <div class="rc-field">
+          <label for="nType">Type</label>
+          <select class="rc-select" id="nType">
+            <option>Invoice</option><option>Credit Note</option>
+            <option>Debit Note</option><option>Challan</option>
+          </select>
+        </div>
+        <div class="rc-field">
+          <label for="nEntity">Entity GSTIN</label>
+          <input type="text" class="rc-input" id="nEntity">
+        </div>
+        <div class="rc-field rc-span-2">
+          <label for="nParty">Bill-to name</label>
+          <input type="text" class="rc-input" id="nParty">
+        </div>
+        <div class="rc-field">
+          <label for="nGstDate">GST date</label>
+          <input type="date" class="rc-input" id="nGstDate">
+        </div>
+        <div class="rc-field">
+          <label for="nGstVal">GST value</label>
+          <input type="text" class="rc-input" id="nGstVal" inputmode="decimal">
+        </div>
+        <div class="rc-field">
+          <label for="nIrn">E-Invoice IRN</label>
+          <input type="text" class="rc-input" id="nIrn">
+        </div>
+        <div class="rc-field">
+          <label for="nEinvVal">E-Invoice value</label>
+          <input type="text" class="rc-input" id="nEinvVal" inputmode="decimal">
+        </div>
+        <div class="rc-field">
+          <label for="nEwbNo">E-Way Bill no.</label>
+          <input type="text" class="rc-input" id="nEwbNo">
+        </div>
+        <div class="rc-field">
+          <label for="nEwbVal">E-Way Bill value</label>
+          <input type="text" class="rc-input" id="nEwbVal" inputmode="decimal">
+        </div>
+        <div class="rc-field">
+          <label for="nHsn">HSN / SAC</label>
+          <input type="text" class="rc-input" id="nHsn">
+        </div>
+        <div class="rc-field">
+          <label for="nBillingType">Billing type (GSTCustom1)</label>
+          <input type="text" class="rc-input" id="nBillingType" placeholder="e.g. ZSAE">
+        </div>
+      </div>
+    </div>
+    <div class="rc-modal-foot">
+      <span class="rc-kpi-hint">The reason remark is worked out from what you enter.</span>
+      <span class="rc-spacer"></span>
+      <button type="button" class="rc-btn" data-rc-close-add>Cancel</button>
+      <button type="button" class="rc-btn rc-btn-success" id="rcSaveNew">
+        <i class="fas fa-check"></i> Save record
+      </button>
+    </div>
+  </div>
+</div>
+
+{% include "reconciliation/_document_modal.html" %}
+
+{% include "reconciliation/_preview_modal.html" %}
+{% include "reconciliation/_export_options.html" %}
+{% include "reconciliation/_job_panel.html" %}
+
+{{ filter_options|json_script:"rcFilterOptions" }}
+{{ pending_job|json_script:"rcPendingJobRaw" }}
+<script id="rcConfig" type="application/json">
+{
+  "urls": {
+    "records":        "{% url 'reconciliation:records_data' %}",
+    "filters":        "{% url 'reconciliation:filter_options' %}",
+    "recordCreate":   "{% url 'reconciliation:record_create' %}",
+    "recordBase":     "/reconciliation/api/record/",
+    "removeFiltered": "{% url 'reconciliation:remove_filtered' %}",
+    "upload":         "{% url 'reconciliation:upload' %}",
+    "uploadChunk":    "{% url 'reconciliation:upload_chunk' %}",
+    "jobBase":        "/reconciliation/api/job/",
+    "rerun":          "{% url 'reconciliation:rerun_rules' %}",
+    "exportRecords":  "{% url 'reconciliation:export_records' %}",
+    "exportPreview":  "{% url 'reconciliation:export_records_preview' %}"
+  },
+  "perms": {
+    "view":    {{ recon_perms.view|yesno:"true,false" }},
+    "edit":    {{ recon_perms.edit|yesno:"true,false" }},
+    "import":  {{ recon_perms.import|yesno:"true,false" }},
+    "masters": {{ recon_perms.masters|yesno:"true,false" }}
+  },
+  "pageSize": {{ page_size }}
+}
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/reconciliation/recon_jobs.js' %}?v=20261125-no-autodownload"></script>
+<script src="{% static 'js/reconciliation/recon_export.js' %}?v=20261122-jobs"></script>
+<script src="{% static 'js/reconciliation/confirm.js' %}?v=20261113-1"></script>
+<script src="{% static 'js/reconciliation/recon_preview.js' %}?v=20261119-upload-export"></script>
+<script src="{% static 'js/chunked_upload.js' %}?v=20261126"></script>
+<script src="{% static 'js/reconciliation/recon.js' %}?v=20261126-chunked"></script>
+{% endblock %}

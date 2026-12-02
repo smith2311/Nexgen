@@ -1,0 +1,443 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Admin Console — VendorLink{% endblock %}
+{% block page_title %}VendorLink Admin{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'components/data_table/data_table.css' %}">
+<link rel="stylesheet" href="{% static 'components/master_page/master_page.css' %}">
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ui.css' %}">
+<link rel="stylesheet" href="{% static 'vendorlink/css/admin-dashboard.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page vd-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-shield-halved"></i> Admin Console</h1>
+          <p>Every VendorLink master, user and movement — in one view.</p>
+        </div>
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{{ stats.active_vendors }}</div>
+            <div class="lm-hstat-lbl">Active vendors</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{{ stats.total_users }}</div>
+            <div class="lm-hstat-lbl">Users</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{{ stats.countries }}</div>
+            <div class="lm-hstat-lbl">Countries</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    {% if messages %}
+      {% for m in messages %}
+      <div class="alert-banner {{ m.tags }}">
+        <i class="fas fa-circle-info"></i>
+        <div>{{ m }}</div>
+        <button type="button" class="alert-close" onclick="this.parentElement.remove()">&times;</button>
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    {% if pending_regs %}
+    <a href="{% url 'vendorlink:registration_list' %}?status=pending" class="vl-notice warn" style="text-decoration:none;">
+      <i class="fas fa-user-clock"></i>
+      <div>
+        <h4>{{ pending_regs }} vendor registration{{ pending_regs|pluralize }} awaiting approval</h4>
+        Review and approve or reject the submissions.
+      </div>
+      <i class="fas fa-arrow-right" style="margin-left:auto;align-self:center;"></i>
+    </a>
+    {% endif %}
+
+    <div class="vlad">
+
+      {# ── KPI row ───────────────────────────────────────────────────── #}
+      <section>
+        <div class="vd-sec">
+          <h2><i class="fas fa-gauge-high"></i> Overview</h2>
+          <p>Counts are live. The green figure is the last 30 days.</p>
+        </div>
+        <div class="vd-kpis">
+          {% for k in kpis %}
+          <div class="vd-kpi vd-kpi--{{ k.accent }}">
+            <div class="vd-kpi__top">
+              <span class="vd-kpi__label">{{ k.label }}</span>
+              <span class="vd-kpi__icon"><i class="fas {{ k.icon }}"></i></span>
+            </div>
+            <div class="vd-kpi__value">{{ k.value }}</div>
+            <div class="vd-kpi__meta">
+              {% if k.delta is not None %}
+                {% if k.delta %}
+                <span class="vd-kpi__delta"><i class="fas fa-arrow-up"></i> {{ k.delta }} new</span>
+                {% else %}
+                <span class="vd-kpi__delta vd-kpi__delta--flat">No change</span>
+                {% endif %}
+              {% endif %}
+              <span class="vd-kpi__foot">{{ k.foot }}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+
+      {# ── Activity over time + conversion ───────────────────────────── #}
+      <section>
+        <div class="vd-sec">
+          <h2><i class="fas fa-chart-column"></i> Movement</h2>
+          <p>Every month since the first record, so a quiet month shows as a quiet month.</p>
+        </div>
+        <div class="vd-grid vd-grid--2">
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div>
+                <h3><i class="fas fa-chart-column"></i> Monthly activity</h3>
+                <p>Four counts on one scale — no second axis, so bar heights stay comparable.</p>
+              </div>
+            </div>
+
+            {% if activity.empty %}
+            <p class="vd-stamp" style="text-align:left;">Nothing recorded yet.</p>
+            {% else %}
+            <div class="vd-plot"><canvas id="vdActivity"></canvas></div>
+            <div class="vd-legend">
+              {% for s in activity.series %}
+              <span class="vd-legend__item">
+                <span class="vd-legend__sw" style="background:var(--vd-s{{ s.slot }});"></span>
+                {{ s.label }} <b>{{ s.total }}</b>
+              </span>
+              {% endfor %}
+            </div>
+            {% if activity.cropped %}
+            <p class="vd-stamp" style="text-align:left;margin-top:8px;">Showing the most recent 24 months.</p>
+            {% endif %}
+
+            <details class="vd-tabletoggle">
+              <summary><i class="fas fa-chevron-right"></i> View as table</summary>
+              <table class="vd-table">
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    {% for s in activity.series %}<th class="num">{{ s.label }}</th>{% endfor %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for row in activity.table %}
+                  <tr>
+                    <td class="name">{{ row.label }}</td>
+                    {% for v in row.values %}<td class="num {% if not v %}zero{% endif %}">{{ v }}</td>{% endfor %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </details>
+            {% endif %}
+          </div>
+
+          <div class="vd-stack">
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div><h3><i class="fas fa-grip"></i> Manage</h3></div>
+            </div>
+            <div class="vl-modgrid" style="gap:10px;">
+              <a href="{% url 'vendorlink:admin_insights' %}" class="vl-modcard vl-modcard--teal">
+                <span class="vl-modcard-icon"><i class="fas fa-chart-simple"></i></span>
+                <div class="vl-modcard-body">
+                  <h3>Insights</h3>
+                  <p>Per-user activity trends and a weekday/hour heatmap.</p>
+                </div>
+              </a>
+              <a href="{% url 'vendorlink:admin_users' %}" class="vl-modcard">
+                <span class="vl-modcard-icon"><i class="fas fa-users-cog"></i></span>
+                <div class="vl-modcard-body">
+                  <h3>Users</h3>
+                  <p>Vendor portal logins and internal staff.</p>
+                </div>
+              </a>
+              <a href="{% url 'vendorlink:registration_list' %}" class="vl-modcard vl-modcard--amber">
+                <span class="vl-modcard-icon"><i class="fas fa-user-plus"></i></span>
+                <div class="vl-modcard-body">
+                  <h3>
+                    Registrations
+                    {% if pending_regs %}<span class="badge badge-amber">{{ pending_regs }}</span>{% endif %}
+                  </h3>
+                  <p>Sign-ups awaiting review and approval.</p>
+                </div>
+              </a>
+            </div>
+          </div>
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div>
+                <h3><i class="fas fa-filter-circle-dollar"></i> Conversion</h3>
+                <p>Each rate against its own total — not a funnel, because RFIs and bids are not the same unit.</p>
+              </div>
+            </div>
+            <div class="vd-meters">
+              {% for r in conversion.rows %}
+              <div class="vd-meter">
+                <div class="vd-meter__top">
+                  <span class="vd-meter__name"><i class="fas {{ r.icon }}"></i><span>{{ r.label }}</span></span>
+                  <span class="vd-meter__fig">{{ r.pct }}% <em>({{ r.note }})</em></span>
+                </div>
+                <div class="vd-meter__track">
+                  <span class="vd-meter__fill{% if r.pct >= 100 %} vd-meter__fill--full{% endif %}" style="width:{{ r.pct }}%;"></span>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+            {% if conversion.answered %}
+            <div class="vd-stat" style="border-top:1px solid var(--vd-line);border-bottom:none;margin-top:12px;padding-top:12px;">
+              <span class="vd-stat__name">Bids per responding RFI</span>
+              <span class="vd-stat__n">{{ conversion.bids_per_rfi }}</span>
+            </div>
+            {% endif %}
+          </div>
+          </div>
+
+        </div>
+      </section>
+
+      {# ── Capability coverage + registration outcomes ───────────────── #}
+      <section>
+        <div class="vd-sec">
+          <h2><i class="fas fa-shapes"></i> Supply base</h2>
+          <p>What the onboarded vendors can actually do, and how the sign-up queue is being decided.</p>
+        </div>
+        <div class="vd-grid vd-grid--2">
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div>
+                <h3><i class="fas fa-list-check"></i> Capability coverage</h3>
+                <p>Share of the {{ capabilities.total }} active vendor{{ capabilities.total|pluralize }} holding each capability, with how many applicants claimed it.</p>
+              </div>
+            </div>
+            {% if capabilities.rows and capabilities.total %}
+            <div class="vd-meters vd-meters--capabilities">
+              {% for c in capabilities.rows %}
+              <div class="vd-meter">
+                <div class="vd-meter__top">
+                  <span class="vd-meter__name"><i class="fas {{ c.icon|default:'fa-circle-check' }}"></i><span>{{ c.label }}</span></span>
+                  <span class="vd-meter__fig">{{ c.held }}<em>/{{ capabilities.total }}</em></span>
+                </div>
+                <div class="vd-meter__track">
+                  <span class="vd-meter__fill{% if c.pct >= 100 %} vd-meter__fill--full{% endif %}" style="width:{{ c.pct }}%;"></span>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+            <details class="vd-tabletoggle">
+              <summary><i class="fas fa-chevron-right"></i> View as table</summary>
+              <table class="vd-table">
+                <thead><tr><th>Capability</th><th class="num">Vendors</th><th class="num">Share</th><th class="num">Applicants</th></tr></thead>
+                <tbody>
+                  {% for c in capabilities.rows %}
+                  <tr>
+                    <td class="name">{{ c.label }}</td>
+                    <td class="num">{{ c.held }}</td>
+                    <td class="num">{{ c.pct }}%</td>
+                    <td class="num {% if not c.applied %}zero{% endif %}">{{ c.applied }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </details>
+            {% else %}
+            <p class="vd-stamp" style="text-align:left;">No active vendors to measure against yet.</p>
+            {% endif %}
+          </div>
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div>
+                <h3><i class="fas fa-user-check"></i> Registration outcomes</h3>
+                <p>Every self-service sign-up, by decision.</p>
+              </div>
+              <div class="vd-card__fig">
+                <b>{{ registrations.approval_rate }}%</b>
+                <span>approved of {{ registrations.decided }} decided</span>
+              </div>
+            </div>
+            {% if registrations.total %}
+            <div class="vd-split">
+              {% for r in registrations.rows %}{% if r.count %}<span class="vd-split__seg vd-split__seg--{{ r.status }}" style="width:{{ r.pct }}%;"></span>{% endif %}{% endfor %}
+            </div>
+            <div class="vd-stats">
+              {% for r in registrations.rows %}
+              <div class="vd-stat">
+                <span class="vd-stat__ic vd-stat__ic--{{ r.status }}"><i class="fas {{ r.icon }}"></i></span>
+                <span class="vd-stat__name">{{ r.label }}</span>
+                <span class="vd-stat__n">{{ r.count }}</span>
+                <span class="vd-stat__pct">{{ r.pct }}%</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
+            <p class="vd-stamp" style="text-align:left;">No registrations submitted yet.</p>
+            {% endif %}
+          </div>
+
+        </div>
+      </section>
+
+      {# ── Commercials + geography ───────────────────────────────────── #}
+      <section>
+        <div class="vd-sec">
+          <h2><i class="fas fa-earth-americas"></i> Bids &amp; reach</h2>
+          <p>Where the work is, and what vendors have quoted for it.</p>
+        </div>
+        <div class="vd-grid vd-grid--2e">
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div>
+                <h3><i class="fas fa-coins"></i> Bids by currency</h3>
+                <p>Quoted totals, kept apart by currency.</p>
+              </div>
+            </div>
+            {% if currencies %}
+            <div class="vd-tablewrap">
+              <table class="vd-table">
+                <thead>
+                  <tr>
+                    <th>Currency</th><th>Bids</th><th class="num">RFIs</th>
+                    <th class="num">Quoted total</th><th class="num">Average</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for c in currencies %}
+                  <tr>
+                    <td><span class="vd-cur">{{ c.currency }}</span></td>
+                    <td>
+                      <div class="vd-rowbar">
+                        <div class="vd-rowbar__track">
+                          <span class="vd-rowbar__fill" style="width:{{ c.pct }}%;"></span>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">{{ c.requests }}</td>
+                    <td class="num">{{ c.total|floatformat:0 }}</td>
+                    <td class="num">{{ c.avg|floatformat:0 }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <div class="vd-note">
+              <i class="fas fa-circle-exclamation"></i>
+              <div>These totals are <strong>not added together</strong> and there is no combined
+                bid value anywhere on this page. Bids are stored in their own currency with no
+                exchange rate, so a single total would be a made-up number. The bar compares
+                bid <em>counts</em>, which are comparable.</div>
+            </div>
+            {% else %}
+            <p class="vd-stamp" style="text-align:left;">No bids received yet.</p>
+            {% endif %}
+          </div>
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div>
+                <h3><i class="fas fa-map-location-dot"></i> Country footprint</h3>
+                <p>A table, not a map: four different measures per country read better in columns.</p>
+              </div>
+            </div>
+            {% if countries %}
+            <div class="vd-tablewrap">
+              <table class="vd-table">
+                <thead>
+                  <tr>
+                    <th>Country</th><th>Activity</th><th class="num">Vendors</th>
+                    <th class="num">Regs</th><th class="num">RFIs</th><th class="num">Searches</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for c in countries %}
+                  <tr>
+                    <td class="name">{{ c.country }}</td>
+                    <td>
+                      <div class="vd-rowbar">
+                        <div class="vd-rowbar__track">
+                          <span class="vd-rowbar__fill" style="width:{{ c.pct }}%;"></span>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num {% if not c.vendors %}zero{% endif %}">{{ c.vendors }}</td>
+                    <td class="num {% if not c.regs %}zero{% endif %}">{{ c.regs }}</td>
+                    <td class="num {% if not c.requests %}zero{% endif %}">{{ c.requests }}</td>
+                    <td class="num {% if not c.searches %}zero{% endif %}">{{ c.searches }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <p class="vd-stamp" style="text-align:left;">No country data yet.</p>
+            {% endif %}
+          </div>
+
+        </div>
+      </section>
+
+      {# ── Recent activity ───────────────────────────────────────────── #}
+      <section>
+        <div class="vd-sec">
+          <h2><i class="fas fa-wave-square"></i> Latest</h2>
+        </div>
+        <div class="vd-grid">
+
+          <div class="vd-card">
+            <div class="vd-card__head">
+              <div><h3><i class="fas fa-clock-rotate-left"></i> Recent activity</h3></div>
+            </div>
+            {% if recent %}
+            <div class="vd-feed">
+              {% for r in recent %}
+              <div class="vd-feed__row">
+                <span class="vd-feed__ic vd-feed__ic--{{ r.accent }}"><i class="fas {{ r.icon }}"></i></span>
+                <div class="vd-feed__body">
+                  <div class="vd-feed__title">{{ r.title }}</div>
+                  <div class="vd-feed__meta">{{ r.detail }}</div>
+                </div>
+                <span class="vd-feed__when">{{ r.when|date:"j M" }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
+            <p class="vd-stamp" style="text-align:left;">Nothing has happened yet.</p>
+            {% endif %}
+          </div>
+
+        </div>
+      </section>
+
+      <p class="vd-stamp">Generated {{ generated_at|date:"j M Y, H:i" }}</p>
+    </div>
+
+  </div>
+</div>
+
+{{ activity.labels|json_script:"vdLabels" }}
+{{ activity.series|json_script:"vdSeries" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendorlink/js/vl-nav.js' %}"></script>
+<script src="{% static 'lib/chartjs/chart.umd.min.js' %}"></script>
+<script src="{% static 'vendorlink/js/admin-dashboard.js' %}"></script>
+{% endblock %}

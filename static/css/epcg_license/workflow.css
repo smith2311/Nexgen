@@ -1,0 +1,1423 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   workflow.css — EPCG workflow screens
+
+   Same palette, radii and rhythm as the Logistics Performance dashboard and
+   the Subsidiary Logistics Cost pages, so the module reads as part of the
+   platform rather than a new design. Prefixed wf- to sit alongside the legacy
+   epcg- classes without collisions; the page frame is the shared master_page
+   component (.lm-page / .lm-header / .lm-inner).
+═══════════════════════════════════════════════════════════════════════ */
+
+/* ─────────────────────────────────────────────────────────────────────────
+   PLATFORM TOKENS
+
+   .lm-header paints itself with linear-gradient(var(--navy), var(--navy-light))
+   and those tokens live in components/data_table/data_table.css at :root — a
+   table component, which a form page has no reason to load. Any EPCG view that
+   declared master_page but not data_table therefore rendered the header with
+   an undefined gradient: transparent, so the white header text landed on the
+   near-white page and vanished.
+
+   Rather than add data_table to every decorator and hope nobody forgets again,
+   the module carries the tokens the shared chrome needs. .lm-header is a
+   descendant of .epcg-wf in every template here, so these reach it, and a
+   page that DOES load data_table simply gets the same values twice.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.epcg-wf,
+.epcg-wf.lm-page {
+    --navy:       #0b1f3a;
+    --navy-mid:   #122d52;
+    --navy-light: #1a3d6e;
+    --blue:       #0076c8;
+    --blue-lt:    #e6f2fb;
+    --accent:     #00c2a8;
+    --accent-lt:  #e0f8f5;
+    --amber:      #f59e0b;
+    --amber-lt:   #fef3c7;
+    --red:        #ef4444;
+    --red-lt:     #fee2e2;
+    --green:      #10b981;
+    --green-lt:   #d1fae5;
+    --purple:     #8b5cf6;
+    --purple-lt:  #ede9fe;
+    --text-primary:   #0b1f3a;
+    --text-secondary: #4a5568;
+    --text-muted:     #9ca3af;
+    --bg:         #f0f4f9;
+    --surface:    #ffffff;
+    --border:     rgba(11, 31, 58, 0.10);
+    --border-md:  rgba(11, 31, 58, 0.18);
+    --radius-sm:  6px;
+    --radius-md:  10px;
+    --radius-lg:  16px;
+    --shadow-sm:  0 1px 4px rgba(11, 31, 58, 0.07);
+    --shadow-md:  0 4px 16px rgba(11, 31, 58, 0.10);
+    --shadow-lg:  0 8px 32px rgba(11, 31, 58, 0.13);
+    --font:       'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --font-mono:  'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+    --transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.epcg-wf {
+    --wf-navy:      #0b1f3a;
+    --wf-blue:      #0076c8;
+    --wf-blue-lt:   #e6f2fb;
+    --wf-teal:      #00c2a8;
+    --wf-green:     #10b981;
+    --wf-green-lt:  #d1fae5;
+    --wf-amber:     #f59e0b;
+    --wf-amber-lt:  #fef3c7;
+    --wf-red:       #ef4444;
+    --wf-red-lt:    #fee2e2;
+    --wf-purple:    #8b5cf6;
+    --wf-purple-lt: #ede9fe;
+    --wf-slate:     #64748b;
+    --wf-text:      #0b1f3a;
+    --wf-text-2:    #4a5568;
+    --wf-muted:     #9ca3af;
+    --wf-surface:   #ffffff;
+    --wf-border:    rgba(11, 31, 58, 0.10);
+    --wf-border-md: rgba(11, 31, 58, 0.16);
+    --wf-radius:    12px;
+    --wf-radius-sm: 8px;
+
+    color: var(--wf-text);
+}
+
+/* [hidden] lives in the UA stylesheet, so any author rule that sets display on
+   the same element beats it. Restate it at author origin — the conditional
+   Part A fields rely on it. */
+.epcg-wf [hidden] { display: none !important; }
+
+
+/* ═══ STAGE PILLS ═══════════════════════════════════════════════════════ */
+
+.wf-pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+.wf-pill.slate  { background: #f1f5f9;          color: #475569; }
+.wf-pill.blue   { background: var(--wf-blue-lt); color: #0369a1; }
+.wf-pill.purple { background: var(--wf-purple-lt); color: #6d28d9; }
+.wf-pill.amber  { background: var(--wf-amber-lt); color: #b45309; }
+.wf-pill.teal   { background: #d5f5f0;          color: #0f766e; }
+.wf-pill.green  { background: var(--wf-green-lt); color: #047857; }
+.wf-pill.red    { background: var(--wf-red-lt);  color: #b91c1c; }
+.wf-pill.navy   { background: #e0e7f5;          color: #1e3a8a; }
+
+
+/* ═══ PROGRESS TRACKER ══════════════════════════════════════════════════ */
+
+/* Six steps joined by a line; each step's state is a class on its <li>. The
+   line is drawn by each step's ::before back to the previous dot, so the
+   first step has none and a done step colours the segment leading into it. */
+.wf-track {
+    display: flex;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.wf-track li {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 64px;
+    text-align: center;
+}
+
+.wf-track li + li::before {
+    content: "";
+    position: absolute;
+    top: 11px;
+    right: 50%;
+    width: 100%;
+    height: 2px;
+    background: var(--wf-border-md);
+}
+
+.wf-track li.is-done + li::before { background: var(--wf-green); }
+
+.wf-track-dot {
+    position: relative;
+    z-index: 1;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: #fff;
+    border: 2px solid var(--wf-border-md);
+    color: #fff;
+}
+
+.wf-track-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--wf-muted);
+    line-height: 1.2;
+}
+
+.wf-track .is-done .wf-track-dot     { background: var(--wf-green); border-color: var(--wf-green); }
+.wf-track .is-current .wf-track-dot  { border-color: var(--wf-blue); box-shadow: 0 0 0 4px var(--wf-blue-lt); }
+.wf-track .is-current .wf-track-dot::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--wf-blue);
+}
+.wf-track .is-returned .wf-track-dot { background: var(--wf-amber); border-color: var(--wf-amber); }
+.wf-track .is-rejected .wf-track-dot { background: var(--wf-red); border-color: var(--wf-red); }
+
+.wf-track .is-done .wf-track-label     { color: var(--wf-text-2); }
+.wf-track .is-current .wf-track-label  { color: var(--wf-blue); font-weight: 700; }
+.wf-track .is-returned .wf-track-label { color: #b45309; font-weight: 700; }
+.wf-track .is-rejected .wf-track-label { color: #b91c1c; font-weight: 700; }
+
+/* In a table cell: smaller dots, labels kept but tight. */
+.wf-track.compact { margin-top: 8px; min-width: 400px; }
+.wf-track.compact li { min-width: 48px; gap: 4px; }
+.wf-track.compact li + li::before { top: 7px; }
+.wf-track.compact .wf-track-dot { width: 16px; height: 16px; font-size: 8px; border-width: 2px; }
+.wf-track.compact .is-current .wf-track-dot { box-shadow: 0 0 0 3px var(--wf-blue-lt); }
+.wf-track.compact .is-current .wf-track-dot::after { width: 6px; height: 6px; }
+.wf-track.compact .wf-track-label { font-size: 9.5px; }
+
+.wf-track-card {
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius);
+    padding: 16px 12px 12px;
+    margin-bottom: 18px;
+    overflow-x: auto;
+}
+
+
+/* ═══ QUEUE TABS ════════════════════════════════════════════════════════ */
+
+.wf-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.wf-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: var(--wf-radius-sm);
+    border: 1px solid var(--wf-border-md);
+    background: var(--wf-surface);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wf-text-2);
+    text-decoration: none;
+    transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+
+.wf-tab:hover { border-color: var(--wf-blue); color: var(--wf-blue); text-decoration: none; }
+
+.wf-tab.active {
+    background: var(--wf-blue);
+    border-color: var(--wf-blue);
+    color: #fff;
+}
+
+.wf-tab-count {
+    min-width: 20px;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.wf-tab.active .wf-tab-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
+
+@media (max-width: 600px) {
+    .wf-tab { flex: 1 1 calc(50% - 6px); justify-content: center; }
+}
+
+
+/* ═══ FILTER BAR ════════════════════════════════════════════════════════ */
+
+.wf-filters {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius);
+    padding: 14px 16px;
+    margin-bottom: 18px;
+}
+
+.wf-field { display: flex; flex-direction: column; gap: 5px; min-width: 150px; }
+
+.wf-field-label,
+.wf-f-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--wf-muted);
+}
+
+.wf-f-label em { color: var(--wf-red); font-style: normal; }
+
+.wf-input {
+    background: #fff;
+    border: 1px solid var(--wf-border-md);
+    border-radius: var(--wf-radius-sm);
+    padding: 8px 11px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--wf-text);
+    width: 100%;
+    transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.wf-input:focus {
+    outline: none;
+    border-color: var(--wf-blue);
+    box-shadow: 0 0 0 3px var(--wf-blue-lt);
+}
+
+.wf-input:disabled,
+.wf-input[readonly] { background: #f8fafc; color: var(--wf-text-2); }
+
+textarea.wf-input { resize: vertical; min-height: 56px; }
+
+.wf-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wf-text-2);
+    cursor: pointer;
+    user-select: none;
+    padding-bottom: 8px;
+}
+
+.wf-spacer { flex: 1 1 auto; }
+
+.wf-btn {
+    background: #fff;
+    border: 1px solid var(--wf-border-md);
+    border-radius: var(--wf-radius-sm);
+    padding: 8px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--wf-text-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+
+.wf-btn:hover:not(:disabled) {
+    background: #f8fafc;
+    border-color: var(--wf-blue);
+    color: var(--wf-blue);
+    text-decoration: none;
+}
+
+/* The SAP button ships disabled because no connector exists yet. It must look
+   unavailable rather than broken, and keep its cursor so the explanatory
+   title attribute is still reachable on hover. */
+.wf-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: #f8fafc;
+}
+
+.wf-btn-primary {
+    background: var(--wf-blue);
+    border-color: var(--wf-blue);
+    color: #fff;
+}
+
+.wf-btn-primary:hover:not(:disabled) {
+    background: #0064ab;
+    border-color: #0064ab;
+    color: #fff;
+}
+
+
+/* ═══ TABLES ════════════════════════════════════════════════════════════ */
+
+.wf-tbl-wrap {
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius);
+    overflow: auto;
+}
+
+.wf-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+
+.wf-tbl thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f1f5f9;
+    color: var(--wf-text-2);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 10px 12px;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--wf-border-md);
+}
+
+.wf-tbl thead th em { color: var(--wf-red); font-style: normal; }
+
+.wf-tbl td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--wf-border);
+    color: var(--wf-text-2);
+}
+
+.wf-tbl th.num, .wf-tbl td.num { text-align: right; }
+
+.wf-row { cursor: pointer; }
+.wf-row:hover td { background: #f8fafc; }
+
+.wf-sub { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; }
+
+.wf-link {
+    color: var(--wf-blue);
+    font-weight: 600;
+    text-decoration: none;
+    margin-left: 10px;
+}
+.wf-link:hover { text-decoration: underline; }
+
+.wf-empty {
+    text-align: center;
+    padding: 44px 16px !important;
+    color: var(--wf-muted);
+}
+.wf-empty i { font-size: 30px; opacity: 0.35; display: block; margin-bottom: 10px; }
+.wf-empty p { margin: 0; font-size: 13px; }
+
+
+/* ═══ EDITABLE GRID ═════════════════════════════════════════════════════ */
+
+.wf-tbl-edit td { padding: 5px 6px; vertical-align: middle; }
+
+.wf-sr {
+    text-align: center;
+    font-weight: 700;
+    color: var(--wf-muted);
+    font-size: 11.5px;
+}
+
+.wf-cell {
+    width: 100%;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    font-family: inherit;
+    background: transparent;
+    color: var(--wf-text);
+}
+
+/* The site-wide input[type="number"] rule (components.css) outranks .wf-cell
+   and its large padding hid the value in a narrow column. */
+.wf-tbl-edit input.wf-cell-num {
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    font-size: 12.5px;
+    line-height: normal;
+    min-width: 70px;
+    text-align: right;
+}
+
+.wf-cell:hover { border-color: var(--wf-border-md); }
+
+.wf-cell:focus {
+    outline: none;
+    background: #fff;
+    border-color: var(--wf-blue);
+    box-shadow: 0 0 0 3px var(--wf-blue-lt);
+}
+
+.wf-rowact { text-align: center; }
+
+.wf-del {
+    background: transparent;
+    border: none;
+    color: var(--wf-muted);
+    font-size: 19px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 7px;
+    border-radius: 6px;
+    transition: background .16s ease, color .16s ease;
+}
+
+.wf-del:hover:not(:disabled) { background: var(--wf-red-lt); color: var(--wf-red); }
+.wf-del:disabled { opacity: 0.3; cursor: not-allowed; }
+
+
+/* ═══ FORM CARDS ════════════════════════════════════════════════════════ */
+
+.wf-card {
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius);
+    margin-bottom: 16px;
+    overflow: hidden;
+}
+
+.wf-card-hd {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--wf-border);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--wf-navy);
+    background: #fbfdff;
+}
+
+.wf-card-hd > i { color: var(--wf-blue); }
+.wf-card-act { margin-left: auto; }
+
+.wf-card-body { padding: 16px; }
+.wf-card-body-flush { padding: 0; }
+.wf-card-body-flush .wf-tbl-wrap { border: none; border-radius: 0; }
+
+.wf-grid-2,
+.wf-grid-3 { display: grid; gap: 14px; }
+.wf-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wf-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.wf-f { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.wf-span-2 { grid-column: 1 / -1; }
+
+.wf-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 10px 13px;
+    background: var(--wf-blue-lt);
+    border: 1px solid rgba(0, 118, 200, 0.2);
+    border-radius: var(--wf-radius-sm);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #1e3a5f;
+}
+
+.wf-note i { margin-top: 2px; color: var(--wf-blue); flex-shrink: 0; }
+
+
+/* ═══ STICKY ACTION BAR ═════════════════════════════════════════════════ */
+
+.wf-actionbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius);
+    padding: 12px 16px;
+    margin-top: 18px;
+    box-shadow: 0 -4px 18px rgba(11, 31, 58, 0.07);
+}
+
+
+/* ═══ RESPONSIVE ════════════════════════════════════════════════════════ */
+
+@media (max-width: 900px) {
+    .wf-grid-2, .wf-grid-3 { grid-template-columns: 1fr; }
+    .wf-field { min-width: 0; flex: 1 1 140px; }
+    .wf-actionbar { position: static; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   MODULE HOME — submodule launcher
+
+   Card grid matching logistics_performance/home.html, so the two modules
+   open the same way. Colour is carried on the card and picked up by the
+   icon tile, which is why each variant sets only a colour pair.
+═══════════════════════════════════════════════════════════════════════ */
+
+.wf-home {
+    background: #f0f4f9;
+    min-height: 100vh;
+    padding: 28px 24px 60px;
+}
+
+.wf-home-header { margin-bottom: 26px; }
+
+.wf-home-header h1 {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--wf-navy);
+    letter-spacing: -0.5px;
+    margin: 0 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.wf-home-header p { font-size: 14px; color: var(--wf-text-2); margin: 0; }
+
+.wf-home-stats { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+
+.wf-home-stat {
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius-sm);
+    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 120px;
+}
+
+.wf-home-stat-val {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--wf-navy);
+    line-height: 1.1;
+}
+
+.wf-home-stat-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--wf-muted);
+}
+
+.wf-home-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 16px;
+}
+
+.wf-home-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius);
+    padding: 22px;
+    text-decoration: none;
+    color: var(--wf-text);
+    position: relative;
+    overflow: hidden;
+    transition: transform .18s cubic-bezier(.4, 0, .2, 1),
+                box-shadow .18s ease, border-color .18s ease;
+}
+
+/* The accent bar reads as the card's colour without tinting the text, which
+   has to stay legible. */
+.wf-home-card::after {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 3px;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity .18s ease;
+}
+
+.wf-home-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 24px rgba(11, 31, 58, 0.12);
+    border-color: var(--wf-border-md);
+    text-decoration: none;
+}
+
+.wf-home-card:hover::after { opacity: 1; }
+
+.wf-home-card.blue   { color: var(--wf-blue); }
+.wf-home-card.teal   { color: var(--wf-teal); }
+.wf-home-card.amber  { color: var(--wf-amber); }
+.wf-home-card.purple { color: var(--wf-purple); }
+.wf-home-card.green  { color: var(--wf-green); }
+.wf-home-card.red    { color: var(--wf-red); }
+.wf-home-card.navy   { color: var(--wf-navy); }
+
+.wf-home-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 19px;
+    flex-shrink: 0;
+    transition: transform .18s ease;
+    background: #eef2f7;
+}
+
+.wf-home-card.blue   .wf-home-icon { background: var(--wf-blue-lt); }
+.wf-home-card.teal   .wf-home-icon { background: #d5f5f0; }
+.wf-home-card.amber  .wf-home-icon { background: var(--wf-amber-lt); }
+.wf-home-card.purple .wf-home-icon { background: var(--wf-purple-lt); }
+.wf-home-card.green  .wf-home-icon { background: var(--wf-green-lt); }
+.wf-home-card.red    .wf-home-icon { background: var(--wf-red-lt); }
+.wf-home-card.navy   .wf-home-icon { background: #e6ebf2; }
+
+.wf-home-card:hover .wf-home-icon { transform: scale(1.08); }
+
+.wf-home-body { min-width: 0; }
+
+.wf-home-body h2 {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0 0 5px;
+    color: var(--wf-navy);
+}
+
+.wf-home-body p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--wf-text-2);
+}
+
+@media (max-width: 640px) {
+    .wf-home { padding: 20px 16px 40px; }
+    .wf-home-grid { grid-template-columns: 1fr; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   DETAIL — callouts, documents and the decision bar
+═══════════════════════════════════════════════════════════════════════ */
+
+/* A rectification remark is the first thing Purchase has to read, so it is
+   loud and sits above the forms. */
+.wf-callout {
+    border-radius: var(--wf-radius);
+    padding: 14px 18px;
+    margin-bottom: 16px;
+    border: 1px solid transparent;
+}
+
+.wf-callout.amber {
+    background: var(--wf-amber-lt);
+    border-color: rgba(245, 158, 11, 0.4);
+    color: #7a5314;
+}
+
+.wf-callout-hd {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.wf-callout p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.55; }
+.wf-callout small { font-size: 11.5px; opacity: 0.75; }
+
+.wf-btn-danger {
+    background: #fff;
+    border-color: rgba(239, 68, 68, 0.45);
+    color: var(--wf-red);
+}
+.wf-btn-danger:hover:not(:disabled) {
+    background: var(--wf-red-lt);
+    border-color: var(--wf-red);
+    color: #b91c1c;
+}
+
+.wf-btn-success {
+    background: var(--wf-green);
+    border-color: var(--wf-green);
+    color: #fff;
+}
+.wf-btn-success:hover:not(:disabled) {
+    background: #0e9f6e;
+    border-color: #0e9f6e;
+    color: #fff;
+}
+
+
+/* ── the three mandatory PDFs ── */
+
+.wf-doc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+}
+
+.wf-doc {
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius-sm);
+    padding: 14px;
+    background: #fbfdff;
+}
+
+/* A missing mandatory document is a blocker, so the card says so before the
+   user reaches the submit button and is told no. */
+.wf-doc.missing { border-style: dashed; border-color: rgba(239, 68, 68, 0.4); }
+.wf-doc.has     { border-color: rgba(16, 185, 129, 0.35); background: #f7fdfb; }
+
+.wf-doc-hd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--wf-navy);
+    margin-bottom: 10px;
+}
+
+.wf-doc.missing .wf-doc-hd > i { color: var(--wf-red); }
+.wf-doc.has     .wf-doc-hd > i { color: var(--wf-green); }
+
+.wf-doc-body { display: flex; flex-direction: column; gap: 6px; }
+.wf-doc-body > .wf-doc-add { align-self: flex-start; }
+
+.wf-doc-file {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--wf-border);
+}
+.wf-doc-file:last-of-type { border-bottom: 0; padding-bottom: 0; }
+
+.wf-doc-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wf-blue);
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wf-doc-name:hover { text-decoration: underline; }
+
+.wf-doc-body small { font-size: 11px; color: var(--wf-muted); }
+
+.wf-doc-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.wf-doc-actions .wf-btn { padding: 5px 10px; font-size: 11.5px; }
+
+.wf-superseded { margin-top: 14px; font-size: 12px; }
+.wf-superseded summary { cursor: pointer; color: var(--wf-muted); font-weight: 600; }
+.wf-superseded ul { margin: 8px 0 0; padding-left: 18px; }
+.wf-superseded li { margin-bottom: 5px; }
+.wf-superseded small { display: block; color: var(--wf-muted); font-size: 11px; }
+
+
+/* ── parallel approval ── */
+
+.wf-decision-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+.wf-decision {
+    border: 1px solid var(--wf-border);
+    border-left: 3px solid var(--wf-muted);
+    border-radius: var(--wf-radius-sm);
+    padding: 14px;
+    background: #fbfdff;
+}
+
+.wf-decision.approved      { border-left-color: var(--wf-green); }
+.wf-decision.rejected      { border-left-color: var(--wf-red); }
+.wf-decision.rectification { border-left-color: var(--wf-amber); }
+.wf-decision.pending       { border-left-color: var(--wf-muted); }
+
+.wf-decision-hd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--wf-navy);
+    margin-bottom: 9px;
+}
+
+.wf-decision-body { display: flex; flex-direction: column; gap: 6px; }
+.wf-decision-body p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; }
+.wf-decision-body small { font-size: 11px; color: var(--wf-muted); }
+
+.wf-decision-form {
+    border-top: 1px solid var(--wf-border);
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wf-decision-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+@media (max-width: 640px) {
+    .wf-doc-grid, .wf-decision-grid { grid-template-columns: 1fr; }
+    .wf-decision-actions .wf-btn { flex: 1 1 auto; justify-content: center; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   STAGE 4 — PART I
+═══════════════════════════════════════════════════════════════════════ */
+
+.wf-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.wf-callout.green {
+    background: var(--wf-green-lt);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #065f46;
+}
+
+/* The calculated panel is visually distinct from the inputs above it, because
+   nothing in it can be typed — it is the engine's output, not a form. */
+.wf-calc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+}
+
+.wf-calc {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 13px;
+    border: 1px solid var(--wf-border);
+    border-radius: var(--wf-radius-sm);
+    background: #fbfdff;
+}
+
+.wf-calc span {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--wf-muted);
+}
+
+.wf-calc b {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--wf-navy);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.wf-calc.strong { background: var(--wf-blue-lt); border-color: rgba(0, 118, 200, 0.25); }
+.wf-calc.strong b { color: #0369a1; }
+
+/* Duty saved and the obligation are the two figures the licence turns on. */
+.wf-calc.total {
+    background: var(--wf-green-lt);
+    border-color: rgba(16, 185, 129, 0.35);
+}
+.wf-calc.total b { color: #047857; font-size: 15px; }
+
+.wf-f small { font-size: 11px; line-height: 1.45; }
+.wf-f small.wf-f-warn { color: #b45309; }
+
+@media (max-width: 1100px) { .wf-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px)  { .wf-grid-4 { grid-template-columns: 1fr; } }
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   HOME — work queue cards and UI corrections
+═══════════════════════════════════════════════════════════════════════ */
+
+.wf-waiting {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 16px;
+    padding: 11px 16px;
+    border-radius: var(--wf-radius-sm);
+    font-size: 13.5px;
+    background: var(--wf-amber-lt);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    color: #7a5314;
+}
+
+.wf-waiting strong { font-size: 16px; }
+.wf-waiting.clear {
+    background: var(--wf-green-lt);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: #065f46;
+}
+
+/* A card with work waiting reads differently from one that is merely
+   available, so the queue is scannable without reading every description. */
+.wf-home-card.has-work { border-color: var(--wf-border-md); background: #fffdf7; }
+
+.wf-home-body h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.wf-home-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 99px;
+    background: currentColor;
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+/* The badge inherits the card's colour through currentColor, but the number
+   itself has to stay white against it. */
+.wf-home-card .wf-home-count { color: #fff; }
+
+.wf-home-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: currentColor;
+    opacity: 0.85;
+}
+
+.wf-home-cta i { font-size: 10px; transition: transform .18s ease; }
+.wf-home-card:hover .wf-home-cta i { transform: translateX(3px); }
+
+.wf-home .alert-banner { margin-top: 14px; }
+
+
+/* ── collapsible cards ───────────────────────────────────────────────────
+   <summary> loses its disclosure marker the moment it is given display:flex,
+   which .wf-card-hd does. Restored explicitly, with a chevron that turns, so
+   a collapsed section is obviously openable rather than looking like a dead
+   header. */
+
+.wf-card > summary.wf-card-hd {
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.wf-card > summary.wf-card-hd::-webkit-details-marker { display: none; }
+
+.wf-card > summary.wf-card-hd::after {
+    content: '\f078';                       /* chevron-down */
+    font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free';
+    font-weight: 900;
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--wf-muted);
+    transition: transform .18s ease;
+}
+
+/* The tools slot already occupies margin-left:auto, so when one is present the
+   chevron sits after it rather than fighting it for the space. */
+.wf-card > summary.wf-card-hd .wf-card-act,
+.wf-card > summary.wf-card-hd .wf-panel-tools { margin-left: auto; }
+.wf-card > summary.wf-card-hd .wf-card-act ~ ::after { margin-left: 10px; }
+
+.wf-card[open] > summary.wf-card-hd::after { transform: rotate(180deg); }
+
+.wf-card > summary.wf-card-hd:hover { background: #f4f9ff; }
+
+
+/* ── spacing corrections ───────────────────────────────────────────────── */
+
+/* An empty grid cell used purely as a spacer must not collapse the row on a
+   narrow screen, where the grid is a single column and the gap becomes a
+   visible hole. */
+@media (max-width: 900px) { .wf-f:empty { display: none; } }
+
+/* The sticky action bar sat flush against the last card. */
+.wf-actionbar { margin-bottom: 4px; }
+
+/* Long supplier addresses and machine descriptions were widening the table
+   past the viewport instead of wrapping. */
+.wf-tbl td { word-break: break-word; }
+.wf-tbl td.num, .wf-tbl th.num { word-break: normal; white-space: nowrap; }
+
+/* Read-only detail values sat tight under their label. */
+.wf-f > div { font-size: 13px; line-height: 1.5; }
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   NEUTRALISING THE GLOBAL FORM AND LABEL RULES
+
+   css/components.css is loaded on every page by base.html and styles the bare
+   elements:
+
+       form  { display: flex; flex-direction: column; gap: var(--spacing-6); }
+       label { display: flex; align-items: center;   gap: var(--spacing-2); }
+
+   Both silently reshape anything here that happens to be a <form> or a
+   <label>. The filter bar set display:flex but not flex-direction, so it
+   inherited `column` and, with align-items:flex-end, rendered as a
+   right-aligned stack instead of a row. The form <label> fields inherited
+   align-items:center and centred their own contents.
+
+   Other modules dodge this by building filter bars out of <div>s. A real
+   <form> is worth keeping — it gives Enter-to-submit and works without
+   JavaScript — so the rules are overridden explicitly instead, with enough
+   specificity to beat a bare element selector.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Page-level forms are layout containers for cards, not stacks of fields. */
+.epcg-wf form {
+    display: block;
+    gap: 0;
+}
+
+/* The filter bar is a row, and says so. */
+.epcg-wf form.wf-filters {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+/* The decision bar genuinely is a column. */
+.epcg-wf form.wf-decision-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* <label class="wf-f"> would otherwise centre its label and input, because the
+   bare `label` rule sets align-items:center and .wf-f only overrode
+   flex-direction. */
+.epcg-wf .wf-f,
+.epcg-wf .wf-field {
+    align-items: stretch;
+}
+
+/* The bare `label` rule also forces flex on .wf-check, which wants its text and
+   box on one line — that part is fine — but the inherited gap is too wide. */
+.epcg-wf .wf-check { gap: 7px; }
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   MODULE HOME BACK LINK
+
+   The shared .lp-back is white-on-translucent, built for the dark .lm-header.
+   The module home has no such header — it sits on the light page background —
+   so reusing that class would have produced the same invisible-text problem
+   the header tokens caused. This is its light-background counterpart.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.wf-home-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px 6px 8px;
+    margin-bottom: 16px;
+    border-radius: 99px;
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border-md);
+    color: var(--wf-text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    width: fit-content;
+    transition: background .2s, border-color .2s, color .2s,
+                transform .2s cubic-bezier(.4, 0, .2, 1);
+}
+
+.wf-home-back:hover {
+    background: var(--wf-blue-lt);
+    border-color: var(--wf-blue);
+    color: var(--wf-blue);
+    text-decoration: none;
+    transform: translateX(-4px);
+}
+
+.wf-home-back-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #eef2f7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    flex-shrink: 0;
+    transition: background .2s, transform .2s;
+}
+
+.wf-home-back:hover .wf-home-back-icon {
+    background: rgba(0, 118, 200, 0.14);
+    transform: translateX(-2px);
+}
+
+/* A required document still missing when Approve & Submit was pressed. */
+.wf-doc.wf-doc-flash {
+    animation: wf-doc-flash 0.6s ease-in-out 3;
+    border-color: var(--wf-red);
+}
+@keyframes wf-doc-flash {
+    50% { box-shadow: 0 0 0 4px var(--wf-red-lt); }
+}
+
+/* ── Searchable dropdown (searchable_select.js) ───────────────────────── */
+.ss-wrap { position: relative; width: 100%; }
+.ss-input {
+    cursor: pointer;
+    padding-right: 30px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--wf-slate) 50%),
+                      linear-gradient(135deg, var(--wf-slate) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+}
+.ss-list {
+    display: none;
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 240px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    background: var(--wf-surface);
+    border: 1px solid var(--wf-border-md);
+    border-radius: var(--wf-radius-sm);
+    box-shadow: 0 8px 24px rgba(11, 31, 58, 0.12);
+}
+.ss-wrap.open .ss-list { display: block; }
+.ss-opt, .ss-empty {
+    padding: 7px 10px;
+    font-size: 13px;
+    border-radius: 6px;
+    color: var(--wf-text);
+}
+.ss-opt { cursor: pointer; }
+.ss-opt:hover, .ss-opt.is-active { background: var(--wf-blue-lt); }
+.ss-opt.is-selected { font-weight: 600; color: var(--wf-blue); }
+.ss-empty { color: var(--wf-muted); }
+
+/* ── Part B purchase-order grid ───────────────────────────────────────── */
+.wf-po-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wf-po-actions .wf-btn { text-decoration: none; }
+
+.wf-po-status {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 4px;
+}
+.wf-po-status small { color: var(--wf-muted); font-size: 11.5px; }
+
+/* Wide enough that nine columns stay usable; the wrap scrolls sideways. */
+.wf-tbl-po { min-width: 1420px; }
+.wf-tbl-po td { vertical-align: top; }
+.wf-cell-ta { resize: vertical; min-height: 34px; line-height: 1.35; }
+.wf-tbl-po .ss-input { padding-right: 30px; }
+
+/* A started PO still missing a required value. */
+.wf-po-row.wf-po-incomplete td:first-child { box-shadow: inset 3px 0 0 var(--wf-amber); }
+.wf-po-row.wf-po-incomplete td { background: #fffbeb; }
+.wf-po-row.wf-doc-flash td { animation: wf-po-flash 0.6s ease-in-out 3; }
+@keyframes wf-po-flash { 50% { background: var(--wf-amber-lt); } }
+
+.wf-po-warn {
+    margin: 0 16px 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--wf-amber);
+    border-radius: var(--wf-radius-sm);
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 12.5px;
+}
+.wf-po-warn-hd { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.wf-po-warn-hd .wf-del { margin-left: auto; font-size: 17px; }
+.wf-po-warn ul { margin: 6px 0 0; padding-left: 20px; max-height: 160px; overflow-y: auto; }
+
+.wf-pre { white-space: pre-line; }
+
+@media (max-width: 900px) {
+    .wf-po-card .wf-card-hd { flex-wrap: wrap; }
+    .wf-po-actions { width: 100%; margin-left: 0; }
+}
+
+/* ── PO upload preview ─────────────────────────────────────────────────── */
+.wf-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    background: rgba(11, 31, 58, 0.45);
+}
+.wf-modal-overlay[hidden] { display: none; }
+body.wf-modal-open { overflow: hidden; }
+.wf-modal {
+    display: flex;
+    flex-direction: column;
+    width: min(1180px, 100%);
+    max-height: calc(100vh - 48px);
+    background: var(--wf-surface);
+    border-radius: var(--wf-radius);
+    box-shadow: var(--shadow-lg);
+    color: var(--wf-text);
+    overflow: hidden;
+}
+.wf-modal-hd {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--wf-border);
+    background: var(--wf-blue-lt);
+}
+.wf-modal-hd h3 { margin: 0; font-size: 16px; color: var(--wf-navy); }
+.wf-modal-hd p  { margin: 2px 0 0; font-size: 12.5px; color: var(--wf-text-2); }
+.wf-modal-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--wf-blue);
+    color: #fff;
+}
+.wf-modal-x {
+    margin-left: auto;
+    border: 0;
+    background: none;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--wf-slate);
+    cursor: pointer;
+}
+.wf-modal-body { padding: 16px 18px; overflow-y: auto; }
+.wf-modal-body .wf-po-warn { margin: 0 0 14px; }
+.wf-modal-ft {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--wf-border);
+    background: #f8fafc;
+}
+.wf-modal-info { margin-right: auto; font-size: 12.5px; color: var(--wf-text-2); }
+
+.wf-prev-stats {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.wf-prev-stat {
+    padding: 10px 12px;
+    border: 1px solid var(--wf-border);
+    border-left: 4px solid var(--wf-slate);
+    border-radius: var(--wf-radius-sm);
+}
+.wf-prev-stat b { display: block; font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.wf-prev-stat span { font-size: 11.5px; color: var(--wf-text-2); }
+.wf-prev-stat.ready    { border-left-color: var(--wf-green); }
+.wf-prev-stat.repeat   { border-left-color: var(--wf-blue); }
+.wf-prev-stat.exists   { border-left-color: var(--wf-amber); }
+.wf-prev-stat.rejected { border-left-color: var(--wf-red); }
+
+.wf-prev-h { margin: 6px 0 8px; font-size: 13px; color: var(--wf-navy); }
+.wf-prev-h-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+}
+.wf-prev-h-row h4 { margin: 0; font-size: 13px; }
+.wf-prev-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.wf-prev-filter button {
+    padding: 4px 10px;
+    border: 1px solid var(--wf-border-md);
+    border-radius: 999px;
+    background: #fff;
+    font-size: 11.5px;
+    color: var(--wf-text-2);
+    cursor: pointer;
+}
+.wf-prev-filter button[aria-pressed="true"] {
+    border-color: var(--wf-navy);
+    background: var(--wf-navy);
+    color: #fff;
+}
+.wf-prev-rows { max-height: 46vh; overflow: auto; }
+.wf-prev-rows thead th { position: sticky; top: 0; z-index: 1; }
+.wf-prev-rows tr.is-rejected td { background: #fef2f2; }
+.wf-prev-rows tr.is-exists td   { background: #fffbeb; }
+.wf-prev-rows tr.is-repeat td,
+.wf-prev-rows tr.is-skipped td  { color: var(--wf-slate); }
+.wf-prev-reason { min-width: 220px; font-size: 12px; }
+.wf-prev-reason .wf-prev-note { display: block; color: #b45309; }
+.wf-prev-empty { padding: 14px; text-align: center; color: var(--wf-muted); }
+
+@media (max-width: 900px) {
+    .wf-prev-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+    .wf-modal-overlay { padding: 8px; }
+    .wf-modal { max-height: calc(100vh - 16px); }
+    .wf-prev-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wf-modal-ft { flex-wrap: wrap; }
+    .wf-modal-info { width: 100%; }
+    .wf-prev-filter { margin-left: 0; }
+}

@@ -1,0 +1,438 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+The review queue for discovered vendors. Approving is irreversible in the sense
+that matters — it creates a login and emails credentials — so the approve
+button confirms, and rejection asks for a reason.
+{% endcomment %}
+
+{% block title %}Staged Vendors — VendorLink{% endblock %}
+{% block extra_css %}{% include "vendorlink/_vl_head.html" %}
+<style>
+#stagedVendors {
+    --sv-ink: #172033;
+    --sv-muted: #667085;
+    --sv-line: #e4e8f0;
+    --sv-soft: #f7f8fc;
+    --sv-primary: #4f46e5;
+    --sv-primary-dark: #3730a3;
+    --vl-accent: var(--sv-primary);
+    --vl-ink: var(--sv-ink);
+    --vl-ink-2: #344054;
+    --vl-ink-3: var(--sv-muted);
+    --vl-border: var(--sv-line);
+    --vl-100: var(--sv-soft);
+    color: var(--sv-ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    padding-bottom: 32px;
+}
+#stagedVendors .vl-wrap { max-width: 1440px; }
+#stagedVendors .vl-title {
+    color: var(--sv-ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: clamp(25px, 2.4vw, 32px);
+    font-weight: 700;
+    letter-spacing: -.04em;
+    line-height: 1.2;
+}
+#stagedVendors .vl-subtitle { max-width: 75ch; color: var(--sv-muted); font-size: 14px; line-height: 1.65; }
+#stagedVendors .vl-pagehead { align-items: center; margin-bottom: 20px; }
+#stagedVendors .vl-pagehead__actions { gap: 10px; }
+#stagedVendors .vl-btn { min-height: 40px; height: auto; padding: 9px 15px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+#stagedVendors .vl-btn--primary { background: var(--sv-primary); border-color: var(--sv-primary); box-shadow: 0 3px 8px rgba(79,70,229,.16); }
+#stagedVendors .vl-btn--primary:hover { background: var(--sv-primary-dark); border-color: var(--sv-primary-dark); }
+#stagedVendors .vl-filterbar { gap: 9px; margin: 0 0 16px; }
+#stagedVendors .vl-filterbar .vl-input { flex: 1 1 340px; min-width: 0; height: 44px; padding: 0 14px; border-color: #d5dbea; border-radius: 10px; font-size: 13px; }
+#stagedVendors .vl-filterbar .vl-btn { min-width: 82px; }
+#stagedVendors .vl-banner { margin-bottom: 14px; border-radius: 10px; font-size: 12px; }
+#stagedVendors .vl-card,
+#stagedVendors .vl-tablewrap { border-color: var(--sv-line); border-radius: 13px; box-shadow: 0 4px 18px rgba(25,35,60,.045); }
+#stagedVendors .vl-railed { grid-template-columns: 190px minmax(0, 1fr); gap: 16px; }
+#stagedVendors .vl-railed > aside { padding: 10px !important; }
+#stagedVendors .vl-rail { gap: 4px; }
+#stagedVendors .vl-rail a { min-height: 38px; padding: 8px 10px; border-radius: 8px; font-size: 12px; }
+#stagedVendors .vl-tablewrap { overflow-x: auto; }
+#stagedVendors .vl-table { min-width: 1050px; font-size: 12px; }
+#stagedVendors .vl-table th { padding: 12px 13px; background: #f8f9fc; color: #667085; font-size: 10px; letter-spacing: .07em; }
+#stagedVendors .vl-table td { padding: 13px; color: #344054; line-height: 1.5; }
+#stagedVendors .vl-table tbody tr:hover td { background: #fafbff; }
+.sv-check { width: 40px; text-align: center; }
+.sv-check input { width: 16px; height: 16px; cursor: pointer; accent-color: var(--sv-primary); }
+.sv-name { color: var(--sv-ink); font-size: 13px; font-weight: 700; line-height: 1.4; }
+.sv-request { display: grid; gap: 3px; min-width: 150px; }
+.sv-request a { display: grid; gap: 3px; color: var(--sv-primary); font-size: 11px; font-weight: 700; line-height: 1.4; text-decoration: none; }
+.sv-request a:hover { text-decoration: underline; }
+.sv-request__title { color: var(--sv-muted); font-size: 11px; font-weight: 500; line-height: 1.45; }
+.sv-sub { margin-top: 4px; color: var(--sv-muted); font-size: 11px; line-height: 1.5; }
+.sv-sub a { color: var(--sv-primary); text-decoration: none; }
+.sv-sub a:hover { text-decoration: underline; }
+.sv-tags { display: flex; flex-wrap: wrap; gap: 5px; min-width: 190px; }
+.sv-tag { display: inline-flex; align-items: center; padding: 4px 8px; border: 1px solid #e0e7ff; border-radius: 999px;
+          background: #f5f7ff; color: #3730a3; font-size: 10px; font-weight: 600; line-height: 1.35; }
+.sv-chip { display: inline-flex; justify-content: center; min-width: 38px; padding: 4px 9px; border-radius: 999px;
+           font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-green { background: #dcfce7; color: #14532d; }
+.sv-amber { background: #fef3c7; color: #78350f; }
+.sv-red   { background: #fee2e2; color: #991b1b; }
+.sv-warn  { margin-top: 4px; color: #92400e; font-size: 11px; line-height: 1.45; }
+
+.sv-bulk {
+    position: sticky; bottom: 12px; z-index: 4;
+    display: flex; align-items: center; gap: var(--vl-3);
+    padding: 12px 16px; margin-top: 14px;
+    background: rgba(255,255,255,.96); border: 1px solid var(--sv-line);
+    border-radius: 12px; box-shadow: 0 8px 24px rgba(16,24,40,.10);
+    backdrop-filter: blur(10px);
+}
+.sv-bulk__n { color: var(--sv-ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; margin-right: auto; }
+.sv-bulk[hidden] { display: none; }
+
+.sv-modal { position: fixed; inset: 0; z-index: 1400; display: flex; align-items: center;
+            justify-content: center; padding: 24px; background: rgba(15,23,42,.52);
+            backdrop-filter: blur(3px); }
+.sv-modal[hidden] { display: none; }
+.sv-modal__box { width: min(460px, 100%); padding: 24px; border: 1px solid var(--vl-border);
+                 border-radius: 14px; background: var(--vl-surface);
+                 box-shadow: 0 24px 64px rgba(15,23,42,.24); }
+.sv-modal__title { color: var(--vl-ink); font-size: 18px; font-weight: 700;
+                   line-height: 1.35; margin: 0 0 8px; }
+.sv-modal__description { color: var(--vl-ink-2); font-size: 13px; line-height: 1.6;
+                         margin: 0 0 16px; }
+.sv-modal textarea { display: block; width: 100%; min-height: 112px; resize: vertical;
+                    padding: 11px 12px; border: 1px solid var(--vl-border-strong);
+                    border-radius: 8px; color: var(--vl-ink); background: var(--vl-surface);
+                    font: inherit; line-height: 1.5; }
+.sv-modal textarea:focus { outline: 3px solid rgba(67,56,202,.16); border-color: var(--vl-accent); }
+.sv-modal__foot { display: flex; justify-content: flex-end; gap: var(--vl-2); margin-top: 18px; }
+@media (max-width: 480px) {
+    .sv-modal { align-items: flex-end; padding: 12px; }
+    .sv-modal__box { padding: 20px; border-radius: 14px 14px 10px 10px; }
+    .sv-modal__foot .vl-btn { flex: 1; }
+}
+@media (max-width: 760px) {
+    #stagedVendors .vl-wrap { padding-inline: 14px; }
+    #stagedVendors .vl-pagehead { align-items: flex-start; }
+    #stagedVendors .vl-railed { grid-template-columns: minmax(0, 1fr); }
+    #stagedVendors .vl-rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #stagedVendors .vl-rail a { gap: 5px; padding-inline: 7px; font-size: 11px; }
+    .sv-bulk { flex-wrap: wrap; }
+    .sv-bulk__n { flex-basis: 100%; }
+    .sv-bulk .vl-btn { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #stagedVendors .vl-btn,
+    #stagedVendors .vl-table tbody tr td,
+    .sv-modal { transition: none; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="vl" id="stagedVendors">
+<div class="vl-wrap">
+
+    <div class="vl-pagehead">
+        <div>
+            <h1 class="vl-title">Staged Vendors</h1>
+            <p class="vl-subtitle">Discovered vendors waiting on a decision. Approving adds them to the Vendor master and emails portal credentials; rejecting sends nothing.</p>
+        </div>
+        <div class="vl-pagehead__actions">
+            <a class="vl-btn vl-btn--primary" href="{% url 'vendorlink:discover' %}">Find vendors</a>
+        </div>
+    </div>
+
+    {% for message in messages %}
+    <div class="vl-banner vl-banner--{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}warn{% else %}info{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    <form method="get" class="vl-filterbar">
+        <input type="hidden" name="status" value="{{ status_filter }}">
+        <input class="vl-input" type="search" name="q" value="{{ q }}" placeholder="Company, email, country or contact">
+        <button class="vl-btn" type="submit">Search</button>
+        {% if q %}<a class="vl-btn vl-btn--ghost" href="?status={{ status_filter }}">Clear</a>{% endif %}
+    </form>
+
+    <div class="vl-railed">
+        <aside class="vl-card" style="padding:var(--vl-3);">
+            <nav class="vl-rail" aria-label="Filter by status">
+                <a class="{% if status_filter == 'new' %}is-active{% endif %}"
+                   href="?status=new{% if q %}&q={{ q|urlencode }}{% endif %}">
+                    New <span class="vl-rail__n">{{ counts.new }}</span>
+                </a>
+                <a class="{% if status_filter == 'approved' %}is-active{% endif %}"
+                   href="?status=approved{% if q %}&q={{ q|urlencode }}{% endif %}">
+                    Approved <span class="vl-rail__n">{{ counts.approved }}</span>
+                </a>
+                <a class="{% if status_filter == 'rejected' %}is-active{% endif %}"
+                   href="?status=rejected{% if q %}&q={{ q|urlencode }}{% endif %}">
+                    Rejected <span class="vl-rail__n">{{ counts.rejected }}</span>
+                </a>
+                <a class="{% if status_filter == 'all' %}is-active{% endif %}"
+                   href="?status=all{% if q %}&q={{ q|urlencode }}{% endif %}">
+                    All <span class="vl-rail__n">{{ counts.all }}</span>
+                </a>
+            </nav>
+        </aside>
+
+        <div>
+        {% if not rows %}
+        <div class="vl-card">
+            <div class="vl-empty">
+                <div class="vl-empty__title">Nothing here</div>
+                <div class="vl-empty__hint">
+                    {% if q %}No staged vendor matches “{{ q }}”.
+                    {% elif status_filter == 'new' %}No vendors are waiting for review. Run a search to find some.
+                    {% else %}No vendors with this status yet.{% endif %}
+                </div>
+                <div class="vl-empty__cta"><a class="vl-btn vl-btn--primary" href="{% url 'vendorlink:discover' %}">Find vendors</a></div>
+            </div>
+        </div>
+        {% else %}
+        <form method="post" action="{% url 'vendorlink:staged_vendor_action' %}" id="svForm"
+              data-busy-loader="Approving vendors…"
+              data-busy-note="Creating portal accounts and sending credentials.">
+            {% csrf_token %}
+            <input type="hidden" name="action" id="svAction" value="">
+            <input type="hidden" name="reason" id="svReason" value="">
+
+            <div class="vl-tablewrap">
+                <table class="vl-table">
+                    <thead>
+                        <tr>
+                            <th class="sv-check">
+                                {% if status_filter == 'new' %}
+                                <input type="checkbox" id="svAll" aria-label="Select all vendors">
+                                {% endif %}
+                            </th>
+                            <th>Company</th>
+                            <th>Source request</th>
+                            <th>Contact</th>
+                            <th>Country</th>
+                            <th>Services &amp; certifications</th>
+                            <th class="num">Confidence</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                        <tr>
+                            <td class="sv-check">
+                                {% if row.status == 'new' %}
+                                <input type="checkbox" name="pks" value="{{ row.pk }}" class="sv-row"
+                                       aria-label="Select {{ row.company_name }}">
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="sv-name">{{ row.company_name }}</div>
+                                {% if row.website %}
+                                <div class="sv-sub"><a href="{{ row.website }}" target="_blank" rel="noopener noreferrer">{{ row.website }}</a></div>
+                                {% endif %}
+                                {% if row.ai_rationale %}<div class="sv-sub">{{ row.ai_rationale }}</div>{% endif %}
+                                {% if row.vendor_id %}
+                                <div class="sv-sub"><a href="{% url 'vendorlink:vendor_detail' row.vendor_id %}">View in Vendor Master</a></div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if row.request %}
+                                <div class="sv-request">
+                                    <a href="{% url 'vendorlink:request_detail' row.request_id %}">
+                                        {{ row.request.reference_id }}
+                                        <span class="sv-request__title">{{ row.request.subject }}</span>
+                                    </a>
+                                </div>
+                                {% else %}
+                                <span class="sv-sub">No linked request</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if row.contact_person %}<div>{{ row.contact_person }}</div>{% endif %}
+                                {% if row.email %}<div class="sv-sub">{{ row.email }}</div>
+                                {% else %}<div class="sv-warn">No email — cannot be given portal access</div>{% endif %}
+                                {% if row.contact_number %}<div class="sv-sub">{{ row.contact_number }}</div>{% endif %}
+                            </td>
+                            <td>
+                                {{ row.country|default:"—" }}
+                                {% if row.continent_label %}<div class="sv-sub">{{ row.continent_label }}</div>{% endif %}
+                            </td>
+                            <td>
+                                <div class="sv-tags">
+                                    {% for service in row.services_list %}<span class="sv-tag">{{ service }}</span>{% endfor %}
+                                    {% for cert in row.certifications_list %}<span class="sv-tag">{{ cert }}</span>{% endfor %}
+                                </div>
+                                {% if not row.services_list and not row.certifications_list %}<span class="sv-sub">—</span>{% endif %}
+                            </td>
+                            <td class="num">
+                                <span class="sv-chip sv-{{ row.confidence_band }}">{{ row.ai_confidence_score }}</span>
+                            </td>
+                            <td>
+                                {% if row.status == 'approved' %}
+                                <span class="vl-chip vl-chip--approved">Approved</span>
+                                {% elif row.status == 'rejected' %}
+                                <span class="vl-chip vl-chip--rejected">Rejected</span>
+                                {% else %}
+                                <span class="vl-chip vl-chip--pending">New</span>
+                                {% endif %}
+                                {% if row.reviewed_by %}
+                                <div class="sv-sub">{{ row.reviewed_by.get_full_name|default:row.reviewed_by.username }}</div>
+                                {% endif %}
+                                {% if row.rejection_reason %}<div class="sv-sub">{{ row.rejection_reason|truncatechars:70 }}</div>{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if status_filter == 'new' or counts.new %}
+            <div class="sv-bulk" id="svBulk" hidden>
+                <span class="sv-bulk__n" id="svCount">0 selected</span>
+                <button type="button" class="vl-btn vl-btn--ghost" id="svClear">Clear</button>
+                <button type="button" class="vl-btn vl-btn--danger" id="svReject">Reject</button>
+                <button type="button" class="vl-btn vl-btn--primary" id="svApprove">Approve &amp; send credentials</button>
+            </div>
+            {% endif %}
+        </form>
+        {% endif %}
+        </div>
+    </div>
+
+</div>
+<div class="sv-modal" id="svRejectModal" aria-hidden="true" hidden>
+    <div class="sv-modal__box" role="dialog" aria-modal="true" aria-labelledby="svRejectTitle"
+         aria-describedby="svRejectDescription" tabindex="-1">
+        <div class="sv-modal__title" id="svRejectTitle">Reject selected vendors</div>
+        <p class="sv-modal__description" id="svRejectDescription">They stay in the queue as rejected. No email is sent.</p>
+        <textarea class="vl-input" id="svReasonInput" placeholder="Why are these being rejected? (optional)"></textarea>
+        <div class="sv-modal__foot">
+            <button type="button" class="vl-btn" id="svRejectCancel">Cancel</button>
+            <button type="button" class="vl-btn vl-btn--danger" id="svRejectConfirm">Reject</button>
+        </div>
+    </div>
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendorlink/js/vl-busy.js' %}"></script>
+<script>
+(function () {
+    'use strict';
+    var form = document.getElementById('svForm');
+    if (!form) { return; }
+    var all = document.getElementById('svAll');
+    var bulk = document.getElementById('svBulk');
+    var count = document.getElementById('svCount');
+    var clear = document.getElementById('svClear');
+    var approve = document.getElementById('svApprove');
+    var reject = document.getElementById('svReject');
+    var action = document.getElementById('svAction');
+    var reason = document.getElementById('svReason');
+    var modal = document.getElementById('svRejectModal');
+    var reasonInput = document.getElementById('svReasonInput');
+    var rejectCancel = document.getElementById('svRejectCancel');
+    var rejectConfirm = document.getElementById('svRejectConfirm');
+    var returnFocus = null;
+    var boxes = Array.prototype.slice.call(form.querySelectorAll('.sv-row'));
+
+    function picked() { return boxes.filter(function (b) { return b.checked; }); }
+
+    function closeRejectModal() {
+        modal.hidden = true;
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        if (returnFocus && typeof returnFocus.focus === 'function') {
+            returnFocus.focus();
+        }
+        returnFocus = null;
+    }
+
+    function sync() {
+        var n = picked().length;
+        if (count) { count.textContent = n + ' selected'; }
+        if (bulk) { bulk.hidden = n === 0; }
+        if (all) {
+            all.checked = n > 0 && n === boxes.length;
+            all.indeterminate = n > 0 && n < boxes.length;
+        }
+    }
+    boxes.forEach(function (b) { b.addEventListener('change', sync); });
+    if (all) {
+        all.addEventListener('change', function () {
+            boxes.forEach(function (b) { b.checked = all.checked; });
+            sync();
+        });
+    }
+    if (clear) {
+        clear.addEventListener('click', function () {
+            boxes.forEach(function (b) { b.checked = false; });
+            sync();
+        });
+    }
+
+    if (approve) {
+        approve.addEventListener('click', function () {
+            var n = picked().length;
+            if (!n) { return; }
+            // Confirmed because it is the irreversible half: it creates logins
+            // and emails credentials to real companies.
+            var ok = window.confirm(
+                'Approve ' + n + ' vendor' + (n === 1 ? '' : 's') + '?\n\n' +
+                'They will be added to the Vendor Master and emailed portal login credentials.');
+            if (!ok) { return; }
+            action.value = 'approve';
+            approve.disabled = true;
+            form.submit();
+        });
+    }
+
+    if (reject && modal) {
+        reject.addEventListener('click', function () {
+            if (!picked().length) { return; }
+            returnFocus = reject;
+            reasonInput.value = '';
+            modal.hidden = false;
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.style.overflow = 'hidden';
+            reasonInput.focus();
+        });
+        rejectCancel.addEventListener('click', function () {
+            closeRejectModal();
+        });
+        rejectConfirm.addEventListener('click', function () {
+            action.value = 'reject';
+            reason.value = reasonInput.value;
+            // Rejection sends nothing, so the busy overlay would be noise.
+            form.removeAttribute('data-busy-loader');
+            modal.hidden = true;
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.style.overflow = '';
+            form.submit();
+        });
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) { closeRejectModal(); }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (modal.hidden) { return; }
+            if (e.key === 'Escape') {
+                closeRejectModal();
+                return;
+            }
+            if (e.key !== 'Tab') { return; }
+            var focusable = [reasonInput, rejectCancel, rejectConfirm];
+            if (e.shiftKey && document.activeElement === focusable[0]) {
+                e.preventDefault();
+                focusable[focusable.length - 1].focus();
+            } else if (!e.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
+                e.preventDefault();
+                focusable[0].focus();
+            }
+        });
+    }
+
+    sync();
+}());
+</script>
+{% endblock %}

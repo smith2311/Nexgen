@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}EPCG Requests{% endblock %}
+{% block page_title %}EPCG Requests{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/workflow.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page epcg-wf">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+
+      <a href="{% url 'epcg:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-diagram-project"></i> EPCG Requests</h1>
+          <p>
+            Production &rarr; Purchase &rarr; Import &amp; GST &rarr; Part I filing
+            {% if primary_role %}
+              &mdash; you are signed in as <strong>{{ primary_role|title }}</strong>
+            {% endif %}
+          </p>
+        </div>
+        <div class="epcg-actions">
+          {% comment %}
+ The legacy single-screen application is still live and still the
+             only place Parts II-IV can be entered, so it keeps a way in.
+          {% endcomment %}
+          <a class="btn" href="{% url 'epcg:applications' %}">
+            <i class="fas fa-table-list"></i> License Applications
+          </a>
+          {% if can_create %}
+          <a class="btn btn-primary" href="{% url 'epcg:request_new' %}">
+            <i class="fas fa-plus"></i> New Request
+          </a>
+          {% endif %}
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /.lm-header -->
+
+  <div class="lm-inner">
+
+    {% if messages %}
+      {% for msg in messages %}
+      <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+        <i class="fas fa-circle-info"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    <!-- ═══ TABS ═══ -->
+    <nav class="wf-tabs" aria-label="Request queues">
+      {% for t in tabs %}
+      <a href="{{ t.url }}" class="wf-tab{% if t.key == tab %} active{% endif %}"
+         {% if t.key == tab %}aria-current="page"{% endif %}>
+        <i class="fas {{ t.icon }}"></i> {{ t.label }}
+        <span class="wf-tab-count">{{ t.count }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+
+    <!-- ═══ FILTERS ═══ -->
+    <form method="get" class="wf-filters">
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <div class="wf-field">
+        <span class="wf-field-label">Search</span>
+        <input type="search" name="q" value="{{ search }}" class="wf-input"
+               placeholder="Request, indent or PO no.">
+      </div>
+      <div class="wf-field">
+        <span class="wf-field-label">Stage</span>
+        <select name="stage" class="wf-input">
+          <option value="">All stages</option>
+          {% for value, label in stages %}
+          <option value="{{ value }}" {% if value == selected_stage %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="wf-field">
+        <span class="wf-field-label">From</span>
+        <input type="date" name="date_from" value="{{ date_from }}" class="wf-input">
+      </div>
+      <div class="wf-field">
+        <span class="wf-field-label">To</span>
+        <input type="date" name="date_to" value="{{ date_to }}" class="wf-input">
+      </div>
+      <label class="wf-check">
+        <input type="checkbox" name="mine" value="1" {% if mine %}checked{% endif %}>
+        My requests only
+      </label>
+      <div class="wf-spacer"></div>
+      <button type="submit" class="wf-btn"><i class="fas fa-filter"></i> Apply</button>
+      <a href="{% url 'epcg:requests' %}" class="wf-btn"><i class="fas fa-rotate-left"></i> Reset</a>
+    </form>
+
+    <!-- ═══ TABLE ═══ -->
+    <div class="wf-tbl-wrap">
+      <table class="wf-tbl">
+        <thead>
+          <tr>
+            <th>Request #</th>
+            <th>Entity</th>
+            <th>Indent #</th>
+            <th>Created By</th>
+            <th>Purchase Assignee</th>
+            <th>Current Stage</th>
+            <th>Sub-status</th>
+            <th class="num">Age</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in requests %}
+          <tr class="wf-row" onclick="window.location='{% url 'epcg:detail' r.pk %}'">
+            <td><strong>{{ r.request_no }}</strong></td>
+            <td>{{ r.company.company_name|default:"—" }}</td>
+            <td>{{ r.indent_no|default:"—" }}</td>
+            <td>{{ r.created_by|default:"—" }}</td>
+            <td>{{ r.purchase_assignee_name|default:r.purchase_assignee_email|default:"—" }}</td>
+            <td class="wf-stage-cell">
+              <span class="wf-pill {{ r.stage_css }}">{{ r.stage_label }}</span>
+              {% include "epcg_license/_progress.html" with steps=r.progress_steps compact=True %}
+            </td>
+            <td class="wf-sub">{{ r.sub_status|default:"—" }}</td>
+            {% comment %}
+ Age is the natural "how long has this been sitting" column; timesince
+               reads better than a date for a queue people work top-down.
+            {% endcomment %}
+            <td class="num">{{ r.created_at|timesince }}</td>
+            <td class="num" onclick="event.stopPropagation()">
+              <a class="wf-link" href="{% url 'epcg:detail' r.pk %}">Open</a>
+              {% if r.stage == 'draft' %}
+              <a class="wf-link" href="{% url 'epcg:request_edit' r.pk %}">Edit</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="9" class="wf-empty">
+              <i class="fas fa-inbox"></i>
+              <p>
+                {% if tab == 'pending' %}
+                  Nothing is waiting on you right now.
+                {% else %}
+                  No EPCG requests match these filters.
+                {% endif %}
+                {% if can_create %}
+                  <a href="{% url 'epcg:request_new' %}">Create the first one</a>.
+                {% endif %}
+              </p>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</div>
+{% endblock %}

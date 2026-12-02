@@ -1,0 +1,162 @@
+{% extends "real_estate/_shell.html" %}
+{% load static %}
+
+{% block title %}User Master — Real Estate{% endblock %}
+
+{% block extra_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/real_estate/user_master.css' %}">
+{% endblock %}
+
+{% block re_title %}User Master{% endblock %}
+{% block re_subtitle %}Who can open Real Estate, and who administers it{% endblock %}
+
+{% block re_content %}
+<script>
+const UM_CONFIG = {
+  me: {{ me }},
+  urls: {
+    list:   "{% url 'real_estate:user_list' %}",
+    search: "{% url 'real_estate:user_search' %}",
+    assign: "{% url 'real_estate:user_assign' %}",
+    remove: "{% url 'real_estate:user_remove' 0 %}",
+  },
+};
+</script>
+
+<div class="um-auto fi fi-1">
+  <div class="um-auto-hd"><i class="fas fa-circle-info"></i> What the role can do</div>
+  <div class="um-auto-grid">
+    <div><span class="badge badge-purple">Admin</span>
+      Sees every section — Dashboard, Real Estate Master, Payment Tracker — and
+      can create, edit, delete, import and export everything, and manage users here.</div>
+  </div>
+  <p class="um-auto-note"><i class="fas fa-circle-info"></i>
+    Superusers are always Admins and cannot be changed here. You cannot change
+    your own role, so the module is never left without an Admin.</p>
+</div>
+
+<div class="filter-bar fi fi-1">
+  <div class="search-wrap">
+    <i class="fas fa-search"></i>
+    <input type="text" id="listSearch" aria-label="Search users"
+           placeholder="Search name, email or username…">
+  </div>
+  <div class="um-stats">
+    <span><b id="statTotal">—</b> users</span>
+    <span><b id="statAdmin">—</b> admins</span>
+  </div>
+</div>
+
+<div class="actions-bar fi fi-2">
+  <div class="actions-left">
+    <button class="btn btn-navy btn-sm" onclick="openAdd()">
+      <i class="fas fa-user-plus"></i> Add Admin
+    </button>
+    <button class="btn btn-ghost btn-sm" onclick="loadList()">
+      <i class="fas fa-sync-alt"></i> Refresh
+    </button>
+  </div>
+  <div class="record-count" id="recordCountBadge">Loading…</div>
+</div>
+
+<div class="tbl-wrap fi fi-3">
+  <div class="tbl-head">
+    <div>Name</div>
+    <div>Email</div>
+    <div>Role</div>
+    <div>Last sign-in</div>
+    <div>Actions</div>
+  </div>
+  <div id="tblBody">
+    <div class="loading-overlay"><span class="loading-spinner"></span> Loading…</div>
+  </div>
+  <div class="pagi">
+    <div class="pagi-info" id="pagiInfo">—</div>
+    <div class="pagi-btns" id="pagiBtns"></div>
+  </div>
+</div>
+
+
+<!-- ═══ ADD MODAL ═══ -->
+<div class="lmodal-overlay" id="editModalOverlay">
+  <form class="lmodal" id="umForm" style="max-width:540px" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)"><i class="fas fa-user-plus"></i></div>
+      <div>
+        <h3 style="color:var(--blue)">Add Admin</h3>
+        <p style="color:var(--navy)">Give a user full access to Real Estate</p>
+      </div>
+      <button type="button" onclick="closeEditModal()" class="um-modal-x" aria-label="Close">×</button>
+    </div>
+
+    <div class="lmodal-body">
+      <div class="form-field" id="userPickField">
+        <label class="form-label" for="userSearch">User <span class="req">*</span></label>
+        <div class="um-pick">
+          <input type="text" id="userSearch" class="form-input" autocomplete="off"
+                 placeholder="Type a name or email…" role="combobox"
+                 aria-expanded="false" aria-controls="userResults" aria-autocomplete="list">
+          <ul class="um-results" id="userResults" role="listbox" hidden></ul>
+        </div>
+        <span class="form-hint">Only people who have signed in to the platform at least once are listed.</span>
+        <span class="form-error" data-err="user"></span>
+      </div>
+
+      <div class="um-picked" id="userPicked" hidden></div>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeEditModal()">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" onclick="submitEditModal(this)">
+        <i class="fas fa-save"></i> Save
+      </button>
+    </div>
+  </form>
+</div>
+
+
+<!-- ═══ REMOVE MODAL ═══ -->
+<div class="lmodal-overlay" id="deleteModalOverlay">
+  <div class="lmodal">
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-user-minus"></i></div>
+      <div>
+        <h3>Remove User</h3>
+        <p>Takes away access to Real Estate</p>
+      </div>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner warn" style="margin-bottom:0">
+        <i class="fas fa-exclamation-triangle" style="color:var(--amber)"></i>
+        <span>The platform account itself is not deleted, and the records they created stay.</span>
+      </div>
+      <div class="lmodal-record">
+        <div class="um-record-hdr">User</div>
+        <div id="deleteModalRows"></div>
+      </div>
+    </div>
+    <div class="lmodal-footer">
+      <button class="btn btn-ghost" onclick="closeDeleteModal()">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+      <button class="btn btn-red" onclick="confirmDelete(this)">
+        <i class="fas fa-user-minus"></i> Remove
+      </button>
+    </div>
+  </div>
+</div>
+
+{# The shared user_master component toasts into #lmToast. #}
+<div class="lm-toast" id="lmToast">
+  <i class="fas fa-check-circle"></i>
+  <span class="toast-msg">Done</span>
+</div>
+{% endblock %}
+
+{% block re_js %}
+<script src="{% static 'js/real_estate/re_user_master.js' %}"></script>
+{% endblock %}

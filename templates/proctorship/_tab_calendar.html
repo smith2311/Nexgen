@@ -1,0 +1,77 @@
+{# Calendar tab — a month of every proctor's availability; for the team, a day opens the "Who's available" list. #}
+{# A requester sees one number a day — available and tentative together — no names, no click-through.       #}
+<section class="px-card">
+    <div class="px-month-head">
+        <a class="px-icon-btn" href="?tab=calendar&month={{ month.prev|date:'Y-m' }}&country={{ country }}{% if team %}&proctor={{ proctor_id }}{% endif %}" aria-label="Previous month"><i class="fas fa-chevron-left"></i></a>
+        <h2>{{ month.first|date:"F Y" }}</h2>
+        <a class="px-icon-btn" href="?tab=calendar&month={{ month.next|date:'Y-m' }}&country={{ country }}{% if team %}&proctor={{ proctor_id }}{% endif %}" aria-label="Next month"><i class="fas fa-chevron-right"></i></a>
+        <a class="px-btn px-btn-ghost px-btn-sm" href="?tab=calendar&country={{ country }}{% if team %}&proctor={{ proctor_id }}{% endif %}">Today</a>
+        <span class="px-grow"></span>
+        <form method="get" class="px-filters px-filters-inline">
+            <input type="hidden" name="tab" value="calendar">
+            <input type="hidden" name="month" value="{{ month.first|date:'Y-m' }}">
+            <select name="country" class="px-select" data-autosubmit aria-label="Country">
+                <option value="">All countries</option>
+                {% for code, label in countries %}<option value="{{ code }}" {% if code == country %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            {% if team %}<select name="proctor" class="px-select" data-autosubmit aria-label="Proctor">
+                <option value="">All proctors</option>
+                {% for p in proctor_options %}<option value="{{ p.id }}" {% if p.id|stringformat:'s' == proctor_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+            </select>{% endif %}
+        </form>
+    </div>
+
+    <div class="px-cal">
+        <div class="px-cal-dow">Mon</div><div class="px-cal-dow">Tue</div><div class="px-cal-dow">Wed</div><div class="px-cal-dow">Thu</div><div class="px-cal-dow">Fri</div><div class="px-cal-dow">Sat</div><div class="px-cal-dow">Sun</div>
+        {% for week in month.weeks %}{% for day in week %}
+        {% if not team %}
+        <div class="px-cal-day px-cal-plain{% if not day.in_month %} is-out{% endif %}{% if day.weekend %} is-weekend{% endif %}{% if day.today %} is-today{% endif %}"
+             title="{{ day.date|date:'l j F' }}&#10;{{ day.open }} proctor{{ day.open|pluralize }} available or tentative{% for h in day.holidays %}&#10;Holiday: {{ h }}{% endfor %}{% for c in day.congresses %}&#10;Congress: {{ c }}{% endfor %}">
+            <div class="px-cal-top">
+                <span class="px-cal-num">{{ day.date.day }}</span>
+                {% if day.holidays %}<span class="px-cal-hol"><i class="fas fa-umbrella-beach"></i>{% if day.holidays|length > 1 %}{{ day.holidays|length }}{% endif %}</span>{% endif %}
+            </div>
+            {% if month.total %}<span class="px-cal-free"><b>{{ day.open }}</b> <span class="px-cal-free-label">available / tentative</span></span>{% endif %}
+            {% for c in day.congresses|slice:":1" %}<span class="px-cal-congress">{{ c }}</span>{% endfor %}
+        </div>
+        {% else %}
+        <a class="px-cal-day{% if not day.in_month %} is-out{% endif %}{% if day.weekend %} is-weekend{% endif %}{% if day.today %} is-today{% endif %}"
+           href="?tab=availability&from={{ day.date|date:'Y-m-d' }}&to={{ day.date|date:'Y-m-d' }}&country={{ country }}&proctor={{ proctor_id }}"
+           title="{{ day.date|date:'l j F' }}&#10;{{ day.open }} available or tentative: {{ day.available }} available, {{ day.tentative }} tentative, {{ day.unmarked }} not marked (counted as tentative)&#10;{{ day.unavailable }} unavailable{% for h in day.holidays %}&#10;Holiday: {{ h }}{% endfor %}{% for c in day.congresses %}&#10;Congress: {{ c }}{% endfor %}">
+            <div class="px-cal-top">
+                <span class="px-cal-num">{{ day.date.day }}</span>
+                {% if day.holidays %}<span class="px-cal-hol"><i class="fas fa-umbrella-beach"></i>{% if day.holidays|length > 1 %}{{ day.holidays|length }}{% endif %}</span>{% endif %}
+            </div>
+            {# Available + tentative, a day not marked counting as tentative — the requester's number too. #}
+            {% if month.total and day.open %}<span class="px-cal-free"><b>{{ day.open }}</b> <span class="px-cal-free-label">available or tentative</span></span>{% endif %}
+            {% for c in day.congresses|slice:":1" %}<span class="px-cal-congress">{{ c }}</span>{% endfor %}
+            {% if month.total %}
+            <div class="px-cal-bar">
+                <i class="s-available" style="width: {% widthratio day.available month.total 100 %}%"></i><i class="s-tentative" style="width: {% widthratio day.tentative month.total 100 %}%"></i><i class="s-unavailable" style="width: {% widthratio day.unavailable month.total 100 %}%"></i>
+            </div>
+            {% endif %}
+        </a>
+        {% endif %}
+        {% endfor %}{% endfor %}
+    </div>
+
+    {% if not team %}
+    <div class="px-legend px-legend-foot">
+        <span>Each day: how many proctors are available or tentative — days they haven't marked count as tentative</span>
+        <span><i class="fas fa-umbrella-beach"></i>Public holiday for some</span>
+        <span><i class="px-sw s-congress"></i>Congress</span>
+    </div>
+    {% else %}
+    <div class="px-legend px-legend-foot">
+        <span><i class="px-sw s-available"></i>Available</span>
+        <span><i class="px-sw s-tentative"></i>Tentative</span>
+        <span><i class="px-sw s-unavailable"></i>Unavailable</span>
+        <span><i class="fas fa-umbrella-beach"></i>Public holiday for some</span>
+        <span><i class="px-sw s-congress"></i>Congress</span>
+        <span>The number: proctors available or tentative — days not marked count as tentative</span>
+        <span>Click a day to see who</span>
+    </div>
+    {% endif %}
+
+    {% if not month.total %}<p class="px-empty">No active proctors{% if country or proctor_id %} match this filter{% elif team %} yet. <a href="?tab=proctors">Add your proctors</a> to see their availability here{% else %} yet{% endif %}.</p>{% endif %}
+</section>

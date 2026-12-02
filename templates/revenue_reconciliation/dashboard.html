@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% load static %}
+{% load revenue_tags %}
+
+{% block title %}Sales Revenue Reconciliation{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'revenue_reconciliation/dashboard.css' %}?v=20261128">
+<link rel="stylesheet" href="{% static 'revenue_reconciliation/workspace.css' %}?v=20261128">
+{% endblock %}
+
+{% block content %}
+<div class="revenue-workspace">
+    <a class="revenue-back" href="{% url 'landing_page' %}">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> All applications
+    </a>
+
+    <header class="module-title">
+        <div class="module-icon"><i class="ti ti-receipt-tax" aria-hidden="true"></i></div>
+        <div>
+            <h1>Sales Revenue Reconciliation</h1>
+            <p>Register vs GL vs Trial Balance</p>
+        </div>
+    </header>
+
+    {% if messages %}
+    <div class="revenue-messages" role="status">
+        {% for message in messages %}<div class="revenue-alert revenue-alert-{% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <section class="revenue-intro" aria-labelledby="revenue-overview-title">
+        <div>
+            <span class="revenue-eyebrow">WORKSPACE OVERVIEW</span>
+            <h2 id="revenue-overview-title">Three sources. One revenue picture.</h2>
+            <p>Compare sales activity, ledger postings, and account balances for the same reporting period. Upload the three reports and see what matches, what differs, and by how much.</p>
+            <a class="revenue-checklist-link" href="#new-reconciliation">Start a reconciliation <i class="fas fa-arrow-down" aria-hidden="true"></i></a>
+        </div>
+        <div class="revenue-source-flow" aria-label="Sales Register, General Ledger, and Trial Balance">
+            <span><i class="fas fa-file-invoice" aria-hidden="true"></i> Register</span>
+            <i class="fas fa-arrows-left-right" aria-hidden="true"></i>
+            <span><i class="fas fa-book" aria-hidden="true"></i> GL</span>
+            <i class="fas fa-arrows-left-right" aria-hidden="true"></i>
+            <span><i class="fas fa-scale-balanced" aria-hidden="true"></i> Trial Balance</span>
+        </div>
+    </section>
+
+    <section class="revenue-panel revenue-run-form" id="new-reconciliation" aria-labelledby="revenue-new-title">
+        <div class="revenue-section-heading">
+            <h2 id="revenue-new-title">Start a reconciliation</h2>
+            <span>Same company, same period, same currency in all three reports</span>
+        </div>
+
+        {% if form.non_field_errors %}
+        <div class="revenue-alert revenue-alert-bad" role="alert">
+            <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+            <div>{% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}</div>
+        </div>
+        {% endif %}
+
+        <form method="post" action="{% url 'revenue_reconciliation:run_create' %}" enctype="multipart/form-data" id="revenueRunForm" data-max-mb="{{ limits.mb }}" novalidate>
+            {% csrf_token %}
+            <div class="revenue-drops">
+                <div class="revenue-drop-wrap">
+                    <label class="revenue-drop{% if form.register_file.errors %} has-error{% endif %}" data-drop>
+                        <span class="revenue-step">01</span>
+                        <i class="fas fa-file-invoice" aria-hidden="true"></i>
+                        <strong>Sales Register</strong>
+                        <small data-file-name>Choose an .xlsx or .csv file</small>
+                        <input type="file" name="register_file" accept=".xlsx,.xlsm,.csv" required>
+                    </label>
+                    {% for error in form.register_file.errors %}<p class="revenue-field-error">{{ error }}</p>{% endfor %}
+                    <a class="revenue-template-link" href="{% url 'revenue_reconciliation:template' 'register' %}"><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Example file</a>
+                </div>
+                <div class="revenue-drop-wrap">
+                    <label class="revenue-drop{% if form.gl_file.errors %} has-error{% endif %}" data-drop>
+                        <span class="revenue-step">02</span>
+                        <i class="fas fa-book" aria-hidden="true"></i>
+                        <strong>General Ledger</strong>
+                        <small data-file-name>Choose an .xlsx or .csv file</small>
+                        <input type="file" name="gl_file" accept=".xlsx,.xlsm,.csv" required>
+                    </label>
+                    {% for error in form.gl_file.errors %}<p class="revenue-field-error">{{ error }}</p>{% endfor %}
+                    <a class="revenue-template-link" href="{% url 'revenue_reconciliation:template' 'gl' %}"><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Example file</a>
+                </div>
+                <div class="revenue-drop-wrap">
+                    <label class="revenue-drop{% if form.tb_file.errors %} has-error{% endif %}" data-drop>
+                        <span class="revenue-step">03</span>
+                        <i class="fas fa-scale-balanced" aria-hidden="true"></i>
+                        <strong>Trial Balance</strong>
+                        <small data-file-name>Choose an .xlsx or .csv file</small>
+                        <input type="file" name="tb_file" accept=".xlsx,.xlsm,.csv" required>
+                    </label>
+                    {% for error in form.tb_file.errors %}<p class="revenue-field-error">{{ error }}</p>{% endfor %}
+                    <a class="revenue-template-link" href="{% url 'revenue_reconciliation:template' 'tb' %}"><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Example file</a>
+                </div>
+            </div>
+            <p class="revenue-hint">Up to {{ limits.mb }} MB and {{ limits.rows }} rows per file. For bigger reports, reconcile one month at a time.</p>
+
+            <details class="revenue-options"{% if form.errors and not form.non_field_errors %} open{% endif %}>
+                <summary>Options: name, period, tolerance, accounts</summary>
+                <div class="revenue-options-grid">
+                    <div class="revenue-field revenue-field-wide"><label for="{{ form.title.id_for_label }}">Name this reconciliation</label>{{ form.title }}{% for e in form.title.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                    <div class="revenue-field"><label for="{{ form.company.id_for_label }}">Company</label>{{ form.company }}{% for e in form.company.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                    <div class="revenue-field"><label for="{{ form.period_from.id_for_label }}">Period from</label>{{ form.period_from }}{% for e in form.period_from.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                    <div class="revenue-field"><label for="{{ form.period_to.id_for_label }}">Period to</label>{{ form.period_to }}{% for e in form.period_to.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                    <div class="revenue-field"><label for="{{ form.tolerance.id_for_label }}">Tolerance</label>{{ form.tolerance }}<small>{{ form.tolerance.help_text }}</small>{% for e in form.tolerance.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                    <div class="revenue-field"><label for="{{ form.currency.id_for_label }}">Currency</label>{{ form.currency }}{% for e in form.currency.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                    <div class="revenue-field revenue-field-wide"><label for="{{ form.account_prefix.id_for_label }}">Revenue account prefix</label>{{ form.account_prefix }}<small>{{ form.account_prefix.help_text }}</small>{% for e in form.account_prefix.errors %}<p class="revenue-field-error">{{ e }}</p>{% endfor %}</div>
+                </div>
+            </details>
+
+            <div class="revenue-form-actions">
+                <button type="submit" class="revenue-button" id="revenueRunBtn"><i class="fas fa-scale-balanced" aria-hidden="true"></i> Reconcile</button>
+                <span class="revenue-hint" id="revenueRunNote" hidden>Reading the files and comparing them. This can take a minute for large reports.</span>
+            </div>
+        </form>
+    </section>
+
+    <section class="revenue-panel revenue-runs" aria-labelledby="revenue-runs-title">
+        <div class="revenue-section-heading">
+            <h2 id="revenue-runs-title">Recent reconciliations</h2>
+            <span>{% if sees_everyone %}Everyone's, newest first{% else %}Yours, newest first{% endif %}</span>
+        </div>
+        {% if runs %}
+        <div class="revenue-table-scroll">
+            <table class="revenue-table">
+                <thead><tr>
+                    <th scope="col">Reconciliation</th>
+                    {% if sees_everyone %}<th scope="col">Prepared by</th>{% endif %}
+                    <th scope="col">Prepared on</th>
+                    <th scope="col" class="num">Register</th>
+                    <th scope="col" class="num">General Ledger</th>
+                    <th scope="col" class="num">Trial Balance</th>
+                    <th scope="col">Result</th>
+                    <th scope="col"><span class="visually-hidden">Open</span></th>
+                </tr></thead>
+                <tbody>
+                {% for run in runs %}
+                <tr>
+                    <th scope="row"><a href="{% url 'revenue_reconciliation:run_detail' run.pk %}">{{ run.display_title }}</a><small>{{ run.period_label }}{% if run.company %} &middot; {{ run.company }}{% endif %}</small></th>
+                    {% if sees_everyone %}<td>{% if run.created_by %}{{ run.created_by.get_full_name|default:run.created_by.username }}{% else %}&mdash;{% endif %}</td>{% endif %}
+                    <td>{{ run.created_at|date:"d M Y, H:i" }}</td>
+                    <td class="num">{{ run.summary.register_total|money }}</td>
+                    <td class="num">{{ run.summary.gl_total|money }}</td>
+                    <td class="num">{{ run.summary.tb_total|money }}</td>
+                    <td>
+                        {% if run.summary.verdict == 'RECONCILED' %}<span class="revenue-badge ok">Reconciled</span>
+                        {% elif run.summary.verdict == 'TOTALS_AGREE' %}<span class="revenue-badge warn">Totals agree &middot; {{ run.summary.unmatched }} to review</span>
+                        {% else %}<span class="revenue-badge bad">Differences &middot; {{ run.summary.unmatched }} to review</span>{% endif %}
+                    </td>
+                    <td><a class="revenue-link-button" href="{% url 'revenue_reconciliation:run_detail' run.pk %}">Open <i class="fas fa-arrow-right" aria-hidden="true"></i></a></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="revenue-empty-row">
+            <div class="revenue-empty-icon"><i class="ti ti-receipt-tax" aria-hidden="true"></i></div>
+            <p><strong>No reconciliations yet.</strong> Upload your three reports above and the result will appear here.</p>
+        </div>
+        {% endif %}
+    </section>
+
+    <section aria-labelledby="revenue-sources-title">
+        <div class="revenue-section-heading">
+            <h2 id="revenue-sources-title">How the three sources are used</h2>
+            <span>Prepare these three reports</span>
+        </div>
+        <div class="revenue-sources">
+            <article class="revenue-source-card">
+                <div class="revenue-card-top"><span class="revenue-step">01</span><i class="fas fa-file-invoice" aria-hidden="true"></i></div>
+                <h3>Sales Register</h3>
+                <p>The document-level view of sales invoices and credit notes for your selected period.</p>
+                <ul><li>Invoice and credit-note references</li><li>Document dates and customers</li><li>Net sales amounts; credit notes count as negative</li></ul>
+            </article>
+            <article class="revenue-source-card">
+                <div class="revenue-card-top"><span class="revenue-step">02</span><i class="fas fa-book" aria-hidden="true"></i></div>
+                <h3>General Ledger</h3>
+                <p>The accounting entries posted to your revenue accounts, including adjustments.</p>
+                <ul><li>Account and document references</li><li>Posting dates and descriptions</li><li>Revenue is credits minus debits</li></ul>
+            </article>
+            <article class="revenue-source-card">
+                <div class="revenue-card-top"><span class="revenue-step">03</span><i class="fas fa-scale-balanced" aria-hidden="true"></i></div>
+                <h3>Trial Balance</h3>
+                <p>The account-level view used to compare ledger totals and reported balances.</p>
+                <ul><li>Account codes and descriptions</li><li>Period debit and credit movement</li><li>Compared account by account with the ledger</li></ul>
+            </article>
+        </div>
+    </section>
+
+    <div class="revenue-bottom-grid">
+        <section class="revenue-panel" id="source-checklist" aria-labelledby="revenue-checklist-title">
+            <h2 id="revenue-checklist-title">Before you reconcile</h2>
+            <p>Keep the scope consistent across all three reports.</p>
+            <details open>
+                <summary>Use the same company and reporting period</summary>
+                <p>Check the entity and date range on each export. Keep document dates and posting dates available for review. If you give a period under Options, rows dated outside it are left out and counted.</p>
+            </details>
+            <details>
+                <summary>Check currency and account coverage</summary>
+                <p>All three reports must be in the same currency. The ledger file should hold the revenue accounts; the Trial Balance is cut down to the same accounts automatically.</p>
+            </details>
+            <details>
+                <summary>Keep references and adjustments visible</summary>
+                <p>Retain invoice references, credit notes, and journal descriptions to help explain differences. Total and blank rows in an export are skipped.</p>
+            </details>
+        </section>
+        <section class="revenue-panel" aria-labelledby="revenue-guide-title">
+            <h2 id="revenue-guide-title">Column guide</h2>
+            <p>Header names are matched flexibly, and the header row can sit below a report title.</p>
+            {% for source in column_guide %}
+            <div class="revenue-guide">
+                <h3><i class="fas {{ source.icon }}" aria-hidden="true"></i> {{ source.label }}</h3>
+                <p><span class="revenue-guide-label">Needed</span> {{ source.required|join:", " }}</p>
+                <p><span class="revenue-guide-label optional">Optional</span> {{ source.optional|join:", " }}</p>
+            </div>
+            {% endfor %}
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'revenue_reconciliation/dashboard.js' %}?v=20261128"></script>
+{% endblock %}

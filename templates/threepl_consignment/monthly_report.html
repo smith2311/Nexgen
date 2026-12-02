@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>3PL monthly report — {{ month_label }}</title>
+<style>
+    @page {
+        size: a4 landscape;
+        margin: 1.4cm 1.2cm 1.6cm 1.2cm;
+        @frame footer { -pdf-frame-content: footer; bottom: 0.6cm; margin-left: 1.2cm; margin-right: 1.2cm; height: 0.8cm; }
+    }
+    body { font-family: Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #212529; }
+    h1 { font-size: 17pt; color: #0056b3; margin: 0 0 2pt 0; }
+    h2 { font-size: 12pt; color: #003670; margin: 14pt 0 4pt 0; padding-bottom: 3pt; border-bottom: 1.5pt solid #0056b3; }
+    h3 { font-size: 9pt; color: #495057; margin: 8pt 0 3pt 0; text-transform: uppercase; }
+    .meta { color: #6c757d; font-size: 8pt; margin-bottom: 10pt; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 4pt; }
+    th { background-color: #0056b3; color: #ffffff; font-weight: bold; text-align: left; padding: 3pt 4pt; font-size: 7.5pt; }
+    td { padding: 3pt 4pt; border-bottom: 0.5pt solid #dee2e6; vertical-align: top; }
+    .num { text-align: right; }
+    .neg { color: #b02a37; font-weight: bold; }
+    .total td { font-weight: bold; background-color: #e7f0fa; border-top: 1pt solid #0056b3; }
+    .check { color: #1e7e34; font-size: 8pt; margin: 2pt 0 6pt 0; }
+    .mono { font-family: Courier, monospace; font-size: 7.5pt; }
+    .muted { color: #868e96; }
+    .equation { background-color: #f8f9fa; padding: 4pt 6pt; margin: 2pt 0 4pt 0; font-size: 9pt; }
+    .none { color: #868e96; font-style: italic; padding: 2pt 0 4pt 0; }
+    .privacy { color: #664d03; background-color: #fff8e1; padding: 4pt 6pt; font-size: 7.5pt; margin-bottom: 8pt; }
+</style>
+</head>
+<body>
+
+<h1>3PL Consignment — {{ month_label }}</h1>
+<div class="meta">
+    {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {{ scope }} ·
+    generated {{ generated_at|date:"d.m.Y H:i" }}{% if generated_by %} by {{ generated_by }}{% endif %} · quantities only, no values
+</div>
+<div class="privacy">Contains patient / case references from surgery entries. Internal use only — do not forward outside Meril.</div>
+
+<h2>Reconciliation by hospital</h2>
+<table>
+    <thead>
+        <tr>
+            <th width="34%">Hospital</th><th width="14%">Country</th>
+            <th class="num" width="10%">Opening</th><th class="num" width="10%">+ Added</th><th class="num" width="10%">− Used</th>
+            <th class="num" width="12%">− Returned / moved</th><th class="num" width="10%">= Closing</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for s in sections %}
+        <tr>
+            <td>{{ s.row.hospital }}</td><td>{{ s.country }}</td>
+            <td class="num">{{ s.row.opening }}</td><td class="num">{{ s.row.added }}</td>
+            <td class="num">{{ s.row.used }}</td><td class="num">{{ s.row.out }}</td>
+            <td class="num{% if s.row.closing < 0 %} neg{% endif %}">{{ s.row.closing }}</td>
+        </tr>
+    {% empty %}
+        <tr><td colspan="7" class="none">No 3PL stock movement in this month.</td></tr>
+    {% endfor %}
+    {% if sections %}
+        <tr class="total">
+            <td colspan="2">All hospitals</td>
+            <td class="num">{{ totals.opening }}</td><td class="num">{{ totals.added }}</td>
+            <td class="num">{{ totals.used }}</td><td class="num">{{ totals.out }}</td>
+            <td class="num">{{ totals.closing }}</td>
+        </tr>
+    {% endif %}
+    </tbody>
+</table>
+<div class="check">Every row satisfies opening + added − used − returned/moved = closing. A negative closing figure is a gap to investigate, never rounded away.</div>
+
+{% for s in sections %}
+<h2>{{ s.row.hospital }} <span class="muted">· {{ s.country }}</span></h2>
+<div class="equation">
+    Opening <b>{{ s.row.opening }}</b> + added <b>{{ s.row.added }}</b> − used <b>{{ s.row.used }}</b>
+    − returned/moved <b>{{ s.row.out }}</b> = closing <b{% if s.row.closing < 0 %} class="neg"{% endif %}>{{ s.row.closing }}</b>
+</div>
+
+<h3>Added this month</h3>
+{% if s.added %}
+<table>
+    <thead><tr><th width="10%">Date</th><th width="11%">Delivery note</th><th width="33%">Product</th><th width="14%">GTIN</th><th width="11%">Lot</th><th width="15%">Serial</th><th class="num" width="6%">Qty</th></tr></thead>
+    <tbody>
+    {% for m in s.added %}
+        <tr><td>{{ m.when|date:"d.m.Y" }}</td><td>{{ m.ref }}</td><td>{{ m.item_description }}</td>
+            <td class="mono">{{ m.item_code }}</td><td>{{ m.lot }}</td><td class="mono">{{ m.serial|default:"—" }}</td>
+            <td class="num">{{ m.qty }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}<div class="none">Nothing shipped in this month.</div>{% endif %}
+
+<h3>Used in surgery</h3>
+{% if s.uses %}
+<table>
+    <thead><tr><th width="9%">Surgery date</th><th width="22%">Product</th><th width="8%">Lot</th><th width="12%">Serial</th><th class="num" width="5%">Qty</th>
+        <th width="12%">Patient / case ref</th><th width="21%">Label scan (GTIN · lot · serial · expiry)</th><th width="11%">Recorded by</th></tr></thead>
+    <tbody>
+    {% for u in s.uses %}
+        <tr><td>{{ u.move.when|date:"d.m.Y" }}</td><td>{{ u.move.item_description }}</td><td>{{ u.move.lot }}</td>
+            <td class="mono">{{ u.move.serial|default:"—" }}</td><td class="num">{{ u.move.qty }}</td>
+            <td>{{ u.entry.patient_reference|default:"—" }}</td>
+            <td class="mono">{% if u.label %}{{ u.label.item_code }} · {{ u.label.lot }} · {{ u.label.serial_number|default:"—" }} · {{ u.label.expiry_date|default:"—" }}{% else %}<span class="muted">not scanned</span>{% endif %}</td>
+            <td>{% if u.entry.recorded_by %}{{ u.entry.recorded_by.get_full_name|default:u.entry.recorded_by.username }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}<div class="none">No surgery use recorded in this month.</div>{% endif %}
+
+{% if s.out %}
+<h3>Returned or shipped on</h3>
+<table>
+    <thead><tr><th width="10%">Date</th><th width="12%">Reference</th><th width="40%">Product</th><th width="12%">Lot</th><th width="18%">Serial</th><th class="num" width="8%">Qty</th></tr></thead>
+    <tbody>
+    {% for m in s.out %}
+        <tr><td>{{ m.when|date:"d.m.Y" }}</td><td>{{ m.ref }}</td><td>{{ m.item_description }}</td><td>{{ m.lot }}</td>
+            <td class="mono">{{ m.serial|default:"—" }}</td><td class="num">{{ m.qty }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+
+<h3>Stock left on {{ end|date:"d.m.Y" }}</h3>
+{% if s.remaining %}
+<table>
+    <thead><tr><th width="32%">Product</th><th width="14%">GTIN</th><th width="10%">Lot</th><th width="9%">Expiry</th><th class="num" width="7%">On hand</th><th width="28%">Serials on hand</th></tr></thead>
+    <tbody>
+    {% for r in s.remaining %}
+        <tr><td>{{ r.lot.item_description }}</td><td class="mono">{{ r.lot.item_code }}</td><td>{{ r.lot.lot }}</td>
+            <td>{{ r.expiry|date:"d.m.Y"|default:"—" }}</td>
+            <td class="num{% if r.lot.on_hand < 0 %} neg{% endif %}">{{ r.lot.on_hand }}</td>
+            <td class="mono">{{ r.serials|join:", "|default:"—" }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}<div class="none">Nothing left on hand.</div>{% endif %}
+{% endfor %}
+
+<div id="footer" class="meta">3PL Consignment · {{ month_label }} · page <pdf:pagenumber> of <pdf:pagecount></div>
+</body>
+</html>

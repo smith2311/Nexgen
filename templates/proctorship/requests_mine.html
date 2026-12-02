@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+A requester's own proctorship requests (views_requests.my_requests) — the sales reps and clinical specialists
+who fill the request form. Their requests and where each stands, and their drafts; no admin actions.
+{% endcomment %}
+
+{% block title %}Proctorship requests{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'proctorship/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/requests.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="px-page">
+    <header class="px-hero rq-hero">
+        <div class="px-hero-row">
+            <h1>Proctorship requests</h1>
+            {% if test_recipient %}<span class="px-test" title="Every proctorship email goes to {{ test_recipient }} instead">Test mode</span>{% endif %}
+            <a href="{% url 'proctorship:guide' %}#follow" class="px-back" title="How this works, step by step"><i class="fas fa-book-open"></i> Guide</a>
+            <a href="{% url 'proctorship:dashboard' %}" class="px-back"><i class="fas fa-arrow-left"></i> Proctorship</a>
+        </div>
+        <p class="rq-hero-sub">Ask for a proctor for a Myval series visit, and follow where your requests stand.</p>
+    </header>
+
+    {% if messages %}
+    <div class="px-messages">
+        {% for message in messages %}
+        <div class="px-msg px-msg-{{ message.tags|default:'info' }}">{{ message }}<button type="button" class="px-msg-x" aria-label="Dismiss">&times;</button></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="px-toolbar">
+        <nav class="px-seg" aria-label="Show">
+            <a href="?show=requests" class="{% if show == 'requests' %}is-on{% endif %}">My requests <b>{{ rows|length }}</b></a>
+            <a href="?show=drafts" class="{% if show == 'drafts' %}is-on{% endif %}">My drafts <b>{{ drafts|length }}</b></a>
+        </nav>
+        <span class="px-grow"></span>
+        <a class="px-btn" href="{% url 'proctorship:request_new' %}"><i class="fas fa-plus"></i> New request</a>
+    </div>
+
+    {% if show == "drafts" %}
+    <form id="rqTabRowForm" method="post" hidden>{% csrf_token %}</form>
+    <section class="px-card px-table-wrap">
+        <table class="px-table px-requests px-stack">
+            <thead><tr><th>Draft</th><th>Visit</th><th>Last saved</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+            <tbody>
+            {% for d in drafts %}
+            <tr>
+                <td class="px-cell-main"><a href="{% url 'proctorship:request_new' %}?draft={{ d.pk }}" class="px-name">{{ d.title }}</a><small>{{ d.data.country|default:"No country yet" }}</small></td>
+                <td data-label="Visit">{% if d.first_date %}{{ d.first_date|date:"D j M Y" }}{% else %}<span class="px-muted">No dates yet</span>{% endif %}</td>
+                <td class="px-nowrap" data-label="Last saved">{{ d.updated_at|date:"j M, H:i" }}</td>
+                <td class="px-actions">
+                    <a class="px-btn px-btn-ghost px-btn-sm" href="{% url 'proctorship:request_new' %}?draft={{ d.pk }}"><i class="fas fa-pen"></i> Continue</a>
+                    <button type="submit" form="rqTabRowForm" formaction="{% url 'proctorship:draft_delete' d.pk %}" class="px-icon-btn px-danger"
+                            aria-label="Delete the draft {{ d.title }}" title="Delete draft"
+                            data-confirm="Delete this draft?" data-confirm-text="{{ d.title }} goes for good. Nothing was sent, so nobody is told."
+                            data-confirm-go="Delete draft"><i class="fas fa-trash-alt"></i></button>
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="px-empty"><p>No drafts. When you leave a request before it's finished, you can keep it here.</p></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% else %}
+    <section class="px-card px-table-wrap">
+        <table class="px-table px-requests px-stack">
+            <thead><tr><th>Request</th><th>Visit</th><th>Status</th><th>Where it stands</th></tr></thead>
+            <tbody>
+            {% for row in rows %}{% with req=row.req %}
+            <tr data-href="{% url 'proctorship:my_request' req.pk %}"{% if req.red_flag and req.is_open %} class="is-flagged"{% endif %}>
+                <td class="px-nowrap px-cell-main"><a href="{% url 'proctorship:my_request' req.pk %}" class="px-name">{{ req.reference }}</a><small>{% if row.as_cs %}You're the clinical specialist{% else %}Sent {{ req.created_at|date:"j M" }}{% endif %}</small></td>
+                <td><span class="px-name">{{ req.hospital }}</span><small>{{ req.city }}, {{ req.country }} · {{ req.dates_label }}</small></td>
+                <td class="px-cell-side"><span class="px-pill r-{{ req.status }}">{{ req.get_status_display }}</span>{% if req.red_flag and req.is_open %}<br><span class="rq-flag"><i class="fas fa-flag"></i> {{ req.flag_label }}</span>{% endif %}</td>
+                <td class="px-cell-note">{{ row.where }}</td>
+            </tr>
+            {% endwith %}{% empty %}
+            <tr><td colspan="4" class="px-empty">
+                <p>You haven't sent a request yet.</p>
+                <a class="px-btn" href="{% url 'proctorship:request_new' %}"><i class="fas fa-plus"></i> New request</a>
+            </td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'proctorship/js/dashboard.js' %}"></script>
+{% endblock %}

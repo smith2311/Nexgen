@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Real Estate Management{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/real_estate/real_estate.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="re-wrap">
+
+  <div class="re-home-header">
+    <div class="re-home-title">
+      <h1><i class="fas fa-building"></i> Real Estate Management</h1>
+      <p>Property portfolio, lease commitments and rent payment tracking across
+         every Meril subsidiary.</p>
+    </div>
+    <div class="re-home-stats" id="reHomeStats">
+      <div class="re-hstat"><b>—</b><span>Properties</span></div>
+      <div class="re-hstat"><b>—</b><span>Countries</span></div>
+      <div class="re-hstat"><b>—</b><span>Pending</span></div>
+    </div>
+  </div>
+
+  <div class="re-section-hdr">
+    <h2><i class="fas fa-layer-group"></i> Sections</h2>
+  </div>
+
+  <div class="re-grid">
+    <a class="re-card re-tone-blue" href="{% url 'real_estate:dashboard' %}">
+      <span class="re-card-icon"><i class="fas fa-gauge-high"></i></span>
+      <span class="re-card-body">
+        <h3>Dashboard</h3>
+        <p>Portfolio, lease expiry profile, payment exposure and management
+           alerts in one executive view.</p>
+      </span>
+    </a>
+
+    <a class="re-card re-tone-teal" href="{% url 'real_estate:master' %}">
+      <span class="re-card-icon"><i class="fas fa-city"></i></span>
+      <span class="re-card-body">
+        <h3>Real Estate Master</h3>
+        <p>Every leased and owned property — landlord, area, lease end date,
+           rent and payment method.</p>
+      </span>
+    </a>
+
+    <a class="re-card re-tone-purple" href="{% url 'real_estate:payments' %}">
+      <span class="re-card-icon"><i class="fas fa-file-invoice-dollar"></i></span>
+      <span class="re-card-body">
+        <h3>Payment Tracker</h3>
+        <p>Rent invoices with due dates, tax, totals and status. Bulk import
+           from Excel.</p>
+      </span>
+    </a>
+
+    {% if re_can.manage_users %}
+    <a class="re-card re-tone-amber" href="{% url 'real_estate:user_master' %}">
+      <span class="re-card-icon"><i class="fas fa-users-gear"></i></span>
+      <span class="re-card-body">
+        <h3>User Master</h3>
+        <p>Who can open Real Estate. Admins see every section and can add,
+           edit and delete everything.</p>
+      </span>
+    </a>
+    {% endif %}
+  </div>
+
+</div>
+
+<div class="re-toast" id="reToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/real_estate/re_common.js' %}"></script>
+<script>
+  // The three header counters come from the dashboard endpoint rather than the
+  // view, so this page needs no aggregation of its own.
+  (function () {
+    'use strict';
+    var U = window.REUtil;
+    U.api("{% url 'real_estate:dashboard_api' %}").then(function (d) {
+      var k = d.kpis;
+      U.$('reHomeStats').innerHTML =
+        '<div class="re-hstat"><b>' + U.int(k.total_properties) + '</b><span>Properties</span></div>' +
+        '<div class="re-hstat"><b>' + U.int(k.countries) + '</b><span>Countries</span></div>' +
+        '<div class="re-hstat"><b>' + U.int(k.pending_payments) + '</b><span>Pending</span></div>';
+    }).catch(function () {
+      // A failed counter must not blank the page — the section cards below are
+      // the point of this screen and work regardless.
+      U.$('reHomeStats').innerHTML = '';
+    });
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,881 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+How to use Proctorship — the in-app guide (views_admin.guide). One section at a time, picked from the list on
+the left (guide.js; without JavaScript every section shows). The dashboard's Guide button opens the section
+for the tab it was pressed on. The Proctorship team sees every section; a requester (sales rep, clinical
+specialist) only the ones about sending and following a request — `team` tells them apart.
+{% endcomment %}
+
+{% block title %}Guide · Proctorship{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'proctorship/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/requests.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/guide.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="px-page gd-page">
+    <header class="px-hero gd-hero">
+        <div class="px-hero-row">
+            <h1>How to use Proctorship</h1>
+            <a href="{% url 'proctorship:dashboard' %}" class="px-back"><i class="fas fa-arrow-left"></i> Proctorship</a>
+        </div>
+        <p class="gd-hero-sub">{% if team %}Proctors' availability, and every request from the form to a confirmed visit — who does what, step by step.{% else %}The calendar, how to ask for a proctor, and following your request — who does what, step by step.{% endif %}</p>
+    </header>
+
+    <div class="gd-layout" id="gdLayout">
+        <nav class="gd-nav" aria-label="Guide sections">
+            <p class="gd-nav-group">The whole picture</p>
+            <a href="#start"><i class="fas fa-flag"></i><span>How it works</span></a>
+            <a href="#roles"><i class="fas fa-users"></i><span>Who does what</span></a>
+            <p class="gd-nav-group">Requests</p>
+            <a href="#send"><i class="fas fa-paper-plane"></i><span>Send a request</span></a>
+            <a href="#follow"><i class="fas fa-route"></i><span>Follow a request</span></a>
+            {% if team %}<a href="#approve"><i class="fas fa-user-check"></i><span>Approve and run requests</span></a>{% endif %}
+            <a href="#asked"><i class="fas fa-envelope-open-text"></i><span>When a proctor is asked</span></a>
+            <p class="gd-nav-group">Availability</p>
+            {% if team %}
+            <a href="#proctors"><i class="fas fa-user-md"></i><span>Proctors</span></a>
+            <a href="#proctor-link"><i class="fas fa-mobile-alt"></i><span>What proctors see</span></a>
+            {% endif %}
+            <a href="#calendar"><i class="far fa-calendar-alt"></i><span>Calendar</span></a>
+            {% if team %}
+            <a href="#availability"><i class="fas fa-stream"></i><span>Who's available</span></a>
+            <a href="#holidays"><i class="fas fa-umbrella-beach"></i><span>Holidays &amp; congresses</span></a>
+            <p class="gd-nav-group">Set-up</p>
+            <a href="#settings"><i class="fas fa-sliders-h"></i><span>Settings</span></a>
+            {% endif %}
+            <p class="gd-nav-group">Help</p>
+            <a href="#faq"><i class="far fa-question-circle"></i><span>Common questions</span></a>
+        </nav>
+
+        <div class="gd-main">
+        {# ── How it works ── #}
+        <section class="px-card gd-section" id="start" data-section>
+            <h2>How it works</h2>
+            <p class="gd-lead">Proctorship does two jobs. It keeps every proctor's availability in one place, and it runs each
+                request for a proctor — from the request form to a confirmed visit, and the feedback afterwards.</p>
+
+            <ol class="gd-flow gd-flow-6">
+                <li><b>Proctors keep their calendar</b><span>Each proctor has a personal link to their own calendar and marks the days they can and can't travel.</span>{% if team %}<a href="#proctor-link">What proctors see</a>{% endif %}</li>
+                <li><b>A requester sends a request</b><span>A sales rep or clinical specialist fills in the form and picks up to three proctors, in order — or none, and the team chooses.</span><a href="#send">Send a request</a></li>
+                <li><b>Vishesh approves it</b><span>Nobody is contacted before that. He can reorder, replace or add proctors, or reject it with a comment.</span><a href="{% if team %}#approve{% else %}#follow{% endif %}">{% if team %}Approve and run requests{% else %}Follow a request{% endif %}</a></li>
+                <li><b>Proctors are asked</b><span>One, two or three at the same time — Vishesh chooses. Each answers Available, Not available or Tentative by the same time the next working day; the first Available is confirmed.</span><a href="#asked">When a proctor is asked</a></li>
+                <li><b>The visit is confirmed</b><span>One confirmation email to everyone involved, and one to Meril's travel desk to book the flights and hotel; the proctor's days are booked.</span><a href="#follow">Follow a request</a></li>
+                <li><b>After the case</b><span>The clinical specialist sends the programme's Case Feedback and the proctor their feedback; both show on the request, as PDFs too.</span>{% if team %}<a href="#approve">After the visit</a>{% endif %}</li>
+            </ol>
+
+            {% if team %}
+            <h3>The top of the dashboard</h3>
+            <p>The blue header shows how many proctors have shared their availability. The coloured bar splits your proctors by
+                how far they've got:</p>
+            <dl class="gd-key">
+                <dt><i class="gd-sw g-responded"></i>Responded</dt><dd>They've marked at least one day.</dd>
+                <dt><i class="gd-sw g-opened"></i>Opened, nothing marked</dt><dd>They opened their link but haven't marked a day yet.</dd>
+                <dt><i class="gd-sw g-sent"></i>Link sent</dt><dd>Their link was emailed, and they haven't opened it.</dd>
+                <dt><i class="gd-sw g-not_sent gd-sw-line"></i>Not sent yet</dt><dd>Nobody has emailed them their link.</dd>
+            </dl>
+            <p>Click any of those labels to see exactly those proctors on the <span class="gd-ui">Proctors</span> tab. The number on
+                the <span class="gd-ui">Requests</span> tab counts the requests waiting on the approver.</p>
+            {% endif %}
+
+            <div class="gd-tip"><b>Test mode</b> — while the yellow <span class="px-test">Test mode</span> badge shows, every
+                proctorship email — to proctors, requesters, the team and the approver — goes to the test inboxes
+                instead{% if test_recipient %} ({{ test_recipient }}){% endif %}, saying at the top who it was meant for. Nobody
+                outside the test is contacted, so everything can be tried out safely. With test mode on but no test inbox
+                set, nothing is sent at all — a red <span class="px-test is-blocked">Test mode — nothing is sent</span>
+                badge says so until an inbox is added in Settings.</div>
+            <a class="gd-next" href="#roles">Next: Who does what <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {# ── Who does what ── #}
+        <section class="px-card gd-section" id="roles" data-section>
+            <h2>Who does what</h2>
+            <p class="gd-lead">Six kinds of people take part in a request. Here is what each one does, and the emails each one gets.</p>
+
+            <div class="gd-roles">
+                <article class="gd-role">
+                    <h3><i class="fas fa-user-edit"></i> Requester</h3>
+                    <p class="gd-role-who">A sales rep or clinical specialist with the Requester role.</p>
+                    <p><b>Does:</b> fills in the request form and picks the proctors to ask, in order; for an urgent case, emails
+                        {{ approver.name }}; follows the request under
+                        <span class="gd-ui">Proctorship</span> → <span class="gd-ui">My requests</span>; sees the Calendar — one
+                        number a day, no names.</p>
+                    <p><b>Gets:</b> "received"; approved or not approved; "still looking" if nobody could come; and the one
+                        confirmation email, in copy, once a proctor confirms — never the proctors' answers. If the confirmed proctor
+                        drops out, a "cancel or hold the travel bookings" email. The request's PDF is on its page, to download.</p>
+                </article>
+                <article class="gd-role">
+                    <h3><i class="fas fa-user-check"></i> Approver — {{ approver.first|capfirst }}</h3>
+                    <p class="gd-role-who">An admin, whose email is under Settings → Request settings → Approvers.</p>
+                    <p><b>Does:</b> approves every request before any proctor is contacted — as it is, reordered, with proctors
+                        replaced or added, and how many are asked at the same time — or rejects it with a comment; follows up a
+                        tentative proctor, or asks one more without withdrawing them; confirms answers given by phone, WhatsApp or
+                        in person; adds proctors when the list runs out; cancels a confirmed proctor who can't attend after all, and
+                        chooses whom to ask next.</p>
+                    <p><b>Gets:</b> every request to approve (urgent ones and cases under a week away flagged red), each proctor
+                        who can't come or didn't answer, each tentative answer, "no proctor found", the confirmation, and the feedback
+                        PDFs after the visit. Emails to proctors come from his address, so their replies reach him.</p>
+                </article>
+                <article class="gd-role">
+                    <h3><i class="fas fa-user-md"></i> Proctor</h3>
+                    <p class="gd-role-who">No account: everything goes through their personal links.</p>
+                    <p><b>Does:</b> keeps their calendar up to date; answers a request with Available, Not available or Tentative
+                        before the deadline; after the visit, sends their feedback.</p>
+                    <p><b>Gets:</b> their calendar link; each request put to them, copied to their Meril points of contact; the
+                        confirmation with their page — the details of the visit, and the case documents once Meril has them; a
+                        thank-you when they're no longer needed, or a "cancelled" note; the proctor feedback form after the visit.
+                        If they can't support a confirmed visit after all, they reply to the confirmation email.</p>
+                </article>
+                <article class="gd-role">
+                    <h3><i class="fas fa-user-nurse"></i> Clinical specialist</h3>
+                    <p class="gd-role-who">Named on the request form.</p>
+                    <p><b>Gets:</b> the confirmation; then, {{ follow_up_timing }}, the programme's Case Feedback
+                        form — to complete within 48 hours. What they send goes to the proctorship team.</p>
+                </article>
+                <article class="gd-role">
+                    <h3><i class="fas fa-briefcase"></i> Sales rep and country managers</h3>
+                    <p class="gd-role-who">The form's "Meril point of contact"; the country managers of the hospital's and the
+                        proctor's countries; and the proctor's own Meril contacts.</p>
+                    <p><b>Gets:</b> the one confirmation email, in copy — who is coming — and, if that proctor drops out, the one
+                        "cancel or hold the travel bookings" email. The proctor's Meril contacts are also copied on each request put to the proctor. The
+                        requester and the proctor's Meril contacts arrange the proctor's travel with them.</p>
+                </article>
+                <article class="gd-role">
+                    <h3><i class="fas fa-users-cog"></i> Proctorship team and admins</h3>
+                    <p class="gd-role-who">Everyone with the Team or Admin role.</p>
+                    <p><b>Does:</b> keeps the proctor list and their links, watches availability, keeps holidays and congresses,
+                        runs the requests, and keeps the settings and lists on the Masters tab. A request a team member sent
+                        themselves is approved by an admin; admins also give people their roles.</p>
+                </article>
+            </div>
+
+            <h3>The three roles — who can open what</h3>
+            <dl class="gd-key gd-key-wide">
+                <dt>Admin</dt><dd>Everything in Proctorship: every tab, every request and all the settings — including approving or
+                    rejecting any request, and giving people their roles. Deleting for good is for superusers only: a request,
+                    with everything on it, from its page (<b>Delete for good</b>, next to Cancel); and an inactive proctor, from
+                    their <b>⋯</b> menu on the Proctors tab — never one who was asked on a request, whose history stays: they stay deactivated.
+                    Nobody is emailed: cancel a request first to tell the people on it.</dd>
+                <dt>Team</dt><dd>Everything an admin can, except approving or rejecting a request they sent themselves: an admin
+                    decides that one.</dd>
+                <dt>Requester</dt><dd>The <b>Calendar</b> — one number a day, no names — the request form, their own requests and
+                    those naming them as the clinical specialist. On their own requests they add documents, notes and the CT link,
+                    and add or change the clinical specialist. Nothing from other people's requests or other countries, and they
+                    can't add to any list: a new name they type is used on their request and approved by the team.</dd>
+                <dt>Contact details</dt><dd>A proctor's phone and email show to admins only — never to requesters, and no phone
+                    number is in any email. The one exception is the confirmation: it goes to the proctor with everyone involved in
+                    copy, so the Meril team can reply to all about the travel.</dd>
+                <dt>Proctors</dt><dd>No role: their own calendar and the requests put to them, each through its own link — nothing else.</dd>
+            </dl>
+            <div class="gd-tip">An admin gives people their role on <b>Masters → People and roles</b>. Someone needs to have signed
+                in to NexGen once before they can be found there.</div>
+            <a class="gd-next" href="#send">Next: Send a request <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {# ── Send a request ── #}
+        <section class="px-card gd-section" id="send" data-section>
+            <h2>Send a request</h2>
+            <p class="gd-lead">The request form takes five steps. Nothing is sent until the last one, and the form can be saved as
+                a draft at any point.</p>
+
+            <h3>Open the form</h3>
+            <ol class="gd-steps">
+                {% if team %}<li>Open the <span class="gd-ui">Requests</span> tab and click
+                    <span class="gd-ui gd-ui-primary"><i class="fas fa-plus"></i> New request</span>.</li>
+                {% else %}<li>In the sidebar, click <span class="gd-ui">Proctorship</span>, then
+                    <span class="gd-ui gd-ui-primary"><i class="fas fa-plus"></i> New request</span> at the top.</li>{% endif %}
+                <li>The steps run along the top — <span class="gd-ui">Visit</span> <span class="gd-ui">Cases</span>
+                    <span class="gd-ui">Site preparation</span> <span class="gd-ui">Proctors</span> <span class="gd-ui">Send</span>.
+                    <span class="gd-ui gd-ui-primary">Next</span> checks each step and shows what's missing next to its field;
+                    click a step's name to go back to it.</li>
+            </ol>
+
+            <h3>1 · Visit</h3>
+            <ol class="gd-steps">
+                <li>The <b>hospital</b> — start typing and pick it from the suggestions; its city and country fill in where the
+                    list has them, and stay editable. The country is chosen from its list only: it sets the hospital's time zone,
+                    public holidays and country managers. Not on the list? Write the hospital's full name; it's used on the request
+                    straight away and the team reviews it before it joins the list.</li>
+                <li>The <b>requesting physicians</b> and the <b>Meril points of contact</b> — the sales reps who own the logistics;
+                    <b>Add</b> for more than one. A contact from the list fills in their email, and they're kept informed too.</li>
+                <li>The <b>first case day</b> and how long the visit lasts, and the <b>Myval series</b>. The date of the request is
+                    today's, on your own clock, and can't be changed.</li>
+                <li><b>Urgent?</b> When the first case is under a week away, the form asks the <b>reason for the short notice</b>
+                    (required) and shows the <b>Urgent</b> box. Tick it, then email {{ approver.name }}{% if approver.email %} at
+                    <a href="mailto:{{ approver.email }}">{{ approver.email }}</a>{% endif %} — by email only, so everything stays
+                    written down. An urgent request goes through the usual approval, flagged red so it's approved first.</li>
+            </ol>
+
+            <h3>2 · Cases</h3>
+            <p>How many cases are planned (1 to 8): a card opens for each one, and each needs at least its valve type before you go
+                on — then, if you know them, the pathology, procedure, access and complexity. On a visit of several days, each card
+                picks its day.</p>
+
+            <h3>3 · Site preparation</h3>
+            <ol class="gd-steps">
+                <li><b>Myval series cases done to date at this hospital</b> — the site's experience, not the operator's — and of
+                    those, how many were proctored. <b>New site</b> is set from it — 5 cases or fewer is a new site — and
+                    <b>New operator</b> is always asked; either one brings up the TAVI volumes and the orientation session.</li>
+                <li><b>CT (DICOM) for the proctor?</b> Answer <b>Yes</b> and give the <b>link</b> to the CT (PACS or a file
+                    transfer — a CT is too big to attach) and, if the link asks for them, its <b>password</b> and the
+                    <b>patient's date of birth</b>. <b>No</b> or <b>Pending</b> asks for the reason and the plan.</li>
+                <li><b>3mensio report?</b> Answer <b>Yes</b> to attach it (PDF, images or a zip).</li>
+                <li><b>Other documents</b> — any other files the proctor should see before the case; choose them together or
+                    one after another. Up to {{ upload_max_mb }} MB in all; more can be added from the request's page later.</li>
+                <li>The language for proctoring (type the first letters to find it), the clinical specialist (required) — start typing to
+                    pick them from the suggestions, their email fills in; or write a new name with their email — and any notes for
+                    the proctor. A new clinical specialist or
+                    point of contact gives their email this once: they join the list, offered on the next request.</li>
+            </ol>
+            <div class="gd-tip"><i class="fas fa-lock"></i> <b>Patient data stays private.</b> The files, the CT link, its password
+                and the date of birth are seen only by the Proctorship team and — once confirmed — the proctor, on their own page.
+                They never go into an email or the PDF. The password and date of birth aren't kept in a draft, and are deleted
+                after the case.</div>
+
+            <h3>4 · Proctors</h3>
+            <ol class="gd-steps">
+                <li>Every active proctor is listed A to Z, with their availability for the visit dates, their country and hospital,
+                    their expertise and any public holiday or congress on those days. <b>Find a proctor</b> searches the list.</li>
+                <li>Anyone <b>unavailable</b> on a visit day, or already booked for another visit, is greyed out with
+                    <b>(not available)</b> and can't be ticked. <b>Tentative</b> proctors can be — they just haven't confirmed those days.</li>
+                <li>Say <b>how the proctor was identified</b> — who put the name forward, not who accepted (required, even
+                    with none ticked).</li>
+                <li>Tick <b>up to three</b>, in the order to ask them — or none, and the proctorship team chooses.
+                    <i class="fas fa-arrow-up"></i> <i class="fas fa-arrow-down"></i> change the order and
+                    <i class="fas fa-times"></i> takes one off.</li>
+                <li>Already reached one directly, and they accepted? Tick <b>This proctor has already accepted</b> next to their
+                    name (one at most) and say why they were contacted directly, not through the platform. The approver sees the
+                    reason; once the request is approved they're confirmed straight away, with no availability request.</li>
+                <li><span class="rq-tag t-warn">No email yet</span> means that proctor can't be emailed yet — the approver would call them.</li>
+            </ol>
+
+            <h3>5 · Send</h3>
+            <ol class="gd-steps">
+                <li>Read the request through. <b>What happens when you send it</b> spells out who is asked, in which order.</li>
+                <li>Click <span class="gd-ui gd-ui-primary"><i class="fas fa-paper-plane"></i> Send for approval</span>. You get a
+                    "received" email with the request as a PDF, and {{ approver.first }} gets it to approve.</li>
+            </ol>
+            <div class="gd-tip"><span class="gd-ui"><i class="far fa-save"></i> Save draft</span> keeps the form as it is, to
+                finish later from <b>My drafts</b>{% if team %} on the Requests tab{% endif %}. Leaving a half-filled form asks
+                whether to keep it. Attached files aren't kept in a draft — attach them again when you send it.</div>
+            <a class="gd-next" href="#follow">Next: Follow a request <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {# ── Follow a request ── #}
+        <section class="px-card gd-section" id="follow" data-section>
+            <h2>Follow a request</h2>
+            <p class="gd-lead">Where a request stands, at a glance — and an email at every step, so nobody has to keep checking.</p>
+
+            <h3>Where to look</h3>
+            <ol class="gd-steps">
+                {% if team %}<li>Open the <span class="gd-ui">Requests</span> tab. Each row says where the request stands —
+                    who is being asked and how long they have left.</li>
+                {% else %}<li>In the sidebar, click <span class="gd-ui">Proctorship</span>, then <span class="gd-ui">My requests</span>. Each of your requests says where
+                    it stands — who is being asked and how long they have left.</li>{% endif %}
+                <li>Click a request to see the proctors in the order asked, each one's answer, everything that was sent and the
+                    attached files. <span class="gd-ui"><i class="fas fa-file-pdf"></i> PDF</span> downloads the request as it was sent.</li>
+                <li>Something came in later — a CT, a 3mensio analysis, a note? Under <b>Imaging and language</b>, use <b>Add
+                    information</b>: write a note, choose the files, or both, and click <span class="gd-ui gd-ui-primary"><i class="fas fa-plus"></i> Add</span>.
+                    The proctors holding the request — the confirmed one, or those being asked — are emailed and the approver too; files reach a proctor once they confirm.
+                    The procedure, dates or proctor aren't changed this way — contact the approver for that.</li>
+            </ol>
+
+            <h3>What each status means</h3>
+            <dl class="gd-key">
+                <dt><span class="px-pill r-awaiting_approval">Awaiting approval</span></dt><dd>Sent; {{ approver.first }} hasn't approved it yet. No proctor has been contacted.</dd>
+                <dt><span class="px-pill r-offering">Asking proctors</span></dt><dd>Approved. One, two or three proctors are asked at the same time; each has until the same time the next working day, and the first to answer Available is confirmed.</dd>
+                <dt><span class="px-pill r-tentative">Tentative — follow up</span></dt><dd>Every proctor being asked answered tentative. {{ approver.first|capfirst }} follows up — and can ask one more proctor without withdrawing them.</dd>
+                <dt><span class="px-pill r-confirmed">Confirmed</span></dt><dd>A proctor is coming. Meril arranges their travel with them.</dd>
+                <dt><span class="px-pill r-no_proctor">No proctor found</span></dt><dd>Everyone on the list said no or didn't answer. {{ approver.first|capfirst }} adds more proctors, or records one he found himself.
+                    He hears it then — or 3 days after approval at the latest, while proctors are still being asked — and the requester is told once that the search goes on.</dd>
+                <dt><span class="px-pill r-replacing">Waiting for proctor</span></dt><dd>The confirmed proctor can no longer attend. {{ approver.first|capfirst }} chooses whom to ask next; hold any travel bookings for the proctor who dropped out.</dd>
+                <dt><span class="px-pill r-rejected">Rejected</span></dt><dd>Not approved — the email says why. No proctor was contacted.</dd>
+                <dt><span class="px-pill r-cancelled">Cancelled</span></dt><dd>Called off. Any proctor who was asked is told.</dd>
+                <dt><span class="px-pill r-expired">Expired - no proctor</span></dt><dd>The first case day went by with nobody confirmed: the request closes by itself, anyone still being asked is withdrawn, and no more emails go out.</dd>
+            </dl>
+            <p>A red <span class="rq-flag"><i class="fas fa-flag"></i> Urgent</span> or <span class="rq-flag"><i class="fas fa-flag"></i> Case in 5 days</span>
+                tag marks a request that's urgent, or whose first case is under a week away.</p>
+
+            <h3>The emails the requester gets</h3>
+            <dl class="gd-key gd-key-wide">
+                <dt>Received</dt><dd>Straight away. The request's PDF is on its page, to download.</dd>
+                <dt>Approved</dt><dd>Who will be asked, in which order.</dd>
+                <dt>Confirmed</dt><dd>One email to everyone involved: who is coming. Nobody's address or phone number is in it.</dd>
+                <dt>Not approved</dt><dd>Why, from the approver.</dd>
+                <dt>Proctor can no longer attend</dt><dd>The confirmed proctor dropped out: hold any travel bookings; a replacement is being found.</dd>
+            </dl>
+            {% if not team %}<div class="gd-tip">On your request's page you can <b>add information</b> — documents, a note, the CT
+                link — and <b>add or change the clinical specialist</b> (if none is named, you're reminded by email before the
+                case). For anything else — the dates, the cases, cancelling — contact {{ approver.name }}{% if approver.email %}
+                — <a href="mailto:{{ approver.email }}">{{ approver.email }}</a>{% endif %}: the proctorship team can change every field.</div>{% endif %}
+            <a class="gd-next" href="{% if team %}#approve{% else %}#asked{% endif %}">Next: {% if team %}Approve and run requests{% else %}When a proctor is asked{% endif %} <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {% if team %}
+        {# ── Approve and run requests ── #}
+        <section class="px-card gd-section" id="approve" data-section>
+            <h2>Approve and run requests</h2>
+            <p class="gd-lead">The approver's part, on the <span class="gd-ui">Requests</span> tab. A request's page always says
+                where it stands and offers the next thing to do in its <b>Where it stands</b> box.</p>
+            <div class="gd-tip"><i class="fas fa-user-shield"></i> A request <b>you sent yourself</b> is approved or rejected by an
+                admin{% if not is_admin %} — its page says so instead of offering the buttons{% endif %}. Everything else on it,
+                like adding files or cancelling it, works as usual.</div>
+
+            <h3>The Requests tab</h3>
+            <p>The buttons at the top narrow the list: <span class="gd-ui">Open</span> <span class="gd-ui">Needs you</span>
+                <span class="gd-ui">Confirmed</span> <span class="gd-ui">Closed</span> <span class="gd-ui">All</span>
+                <span class="gd-ui">My drafts</span>. <b>Needs you</b> is the approver's list: waiting for approval, tentative, or
+                nobody left to ask. A red line and flag mark urgent requests and cases under a week away. Click a row to open it.</p>
+
+            <h3>1 · Approve, change or reject</h3>
+            <ol class="gd-steps">
+                <li>Next to <span class="gd-ui gd-ui-primary"><i class="fas fa-check"></i> Approve and start asking</span>, choose how
+                    many proctors are asked <b>at the same time</b> — 1, 2 or 3 — then approve: the proctors as the requester chose
+                    them. The first ones are emailed at once, and the requester is told.</li>
+                <li><span class="gd-ui"><i class="fas fa-exchange-alt"></i> Change proctors…</span> — tick to add, untick to replace,
+                    <i class="fas fa-arrow-up"></i> <i class="fas fa-arrow-down"></i> to reorder, choose how many at a time; then
+                    <span class="gd-ui gd-ui-primary">Approve and ask</span>. Anyone unavailable on the dates can't be chosen. A
+                    request sent with no proctor is approved this way.</li>
+                <li><span class="gd-ui">Reject…</span> — write why; the requester is emailed your comment and no proctor is contacted.</li>
+                <li>For an <b>urgent</b> request, <span class="gd-ui"><i class="fas fa-user-check"></i> Record one I found…</span> confirms
+                    a proctor you arranged yourself straight away — the confirmation email goes out.</li>
+            </ol>
+
+            <h3>2 · While proctors are asked</h3>
+            <p>The box shows who is being asked, and the list of proctors each one's answer and deadline. Each proctor being asked,
+                or tentative, has their own buttons:</p>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="gd-ui gd-ui-primary"><i class="fas fa-check"></i> Available — confirm</span></dt><dd>For an answer
+                    you got by phone, WhatsApp or in person: the visit is confirmed, the proctor gets the confirmation email straight
+                    away, and everyone else still being asked is thanked and released.</dd>
+                <dt><span class="gd-ui"><i class="fas fa-forward"></i> Skip — ask the next proctor</span></dt><dd>They're thanked by
+                    email and told they're no longer needed; the next proctor on the list is asked in their place.</dd>
+                <dt><span class="gd-ui"><i class="fas fa-redo"></i> Send again</span></dt><dd>Emails the request again, with a fresh deadline.</dd>
+            </dl>
+            <p>And for the request: <span class="gd-ui"><i class="fas fa-user-plus"></i> Ask one more</span> asks the next proctor on
+                the list too, at the same time, without withdrawing anyone (up to three at once);
+                <span class="gd-ui"><i class="fas fa-list-ol"></i> Add proctors</span> puts more at the end of the list.</p>
+            <div class="gd-tip"><b>The deadline.</b> A proctor has until the same local time on the next working day, in their own
+                time zone: a request sent on Friday, Saturday or Sunday runs to Monday. Public holidays don't extend it. Without an
+                answer by then the next proctor is asked automatically, and a late answer is refused with "This request has moved on".
+                Once one proctor confirms, an answer from another is thanked instead.</div>
+
+            <h3>3 · A tentative answer</h3>
+            <p>A tentative proctor <b>stays in play</b>: nobody is asked in their place. Their row shows the reason (approval from
+                their head of department, more time, or another reason) and when they expect to confirm. Follow up with them, then:</p>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="gd-ui gd-ui-primary"><i class="fas fa-check"></i> Available — confirm</span></dt><dd>Confirms the visit; the confirmation email goes out.</dd>
+                <dt><span class="gd-ui"><i class="fas fa-forward"></i> Skip — ask the next proctor</span></dt><dd>They're thanked and
+                    told they're no longer needed; the next proctor is asked.</dd>
+                <dt><span class="gd-ui"><i class="fas fa-user-plus"></i> Ask one more</span></dt><dd>Asks the next proctor as well,
+                    <b>without withdrawing</b> the tentative one. Whoever answers Available first is confirmed — the tentative proctor
+                    can still confirm from their own link — and the other is thanked and released.</dd>
+            </dl>
+
+            <h3>4 · Nobody left to ask</h3>
+            <p>You are emailed — the requester isn't: they hear of proctors only at confirmation. <span class="gd-ui gd-ui-primary"><i class="fas fa-user-plus"></i> Add proctors</span>
+                asks the first one you add straight away; <span class="gd-ui"><i class="fas fa-user-check"></i> Record one I found…</span>
+                confirms one you arranged yourself.</p>
+
+            <h3>5 · Confirmed</h3>
+            <p>When a proctor answers <b>Available</b> (or you confirm it for them), the visit is confirmed at once. <b>One single
+                email</b>: to the proctor, with their page — the details of the visit, and the case documents as soon as Meril has
+                them — and in copy, where everyone can see, the requester, the sales rep, the clinical specialist, the country
+                managers of the hospital's and the proctor's countries, the proctor's Meril contacts and you, so the Meril team can
+                reply to all about the travel. It names who organises the travel and accommodation: the requester and the
+                proctor's Meril contacts. No phone number is in any email. The days are booked on the proctor's calendar, and every
+                other proctor still being asked or tentative is thanked and released.</p>
+            <p>At the same time, Meril's <b>travel desk</b> (Settings → Request settings) gets its own email to book the flights
+                and hotel: the PR number, the proctor and their MATS number, where they come from, the hospital, the case dates and
+                the start time on day 1 — never the case itself. The proctor's Meril contacts, the requester and both countries'
+                managers are in copy. If you change the dates, start time or hospital, cancel the visit or cancel the proctor,
+                the travel desk hears it too.</p>
+            <p>A proctor marked <b>Already accepted</b> on the form is confirmed this way as you approve the request — the
+                approval box and email show who, and why the requester reached them directly. To ask the proctors as usual
+                instead, change the proctors first.</p>
+
+            <h3>6 · The confirmed proctor can't attend</h3>
+            <p>The confirmation asks the proctor to reply if they can't support the visit, so their reply reaches you. On the
+                request, <span class="gd-ui"><i class="fas fa-user-times"></i> Cancel this proctor…</span> — write why, kept on the
+                request — and say whose decision it was. Their days are free again in their calendar, the request goes back to
+                <span class="px-pill r-replacing">Waiting for proctor</span>, the proctor is emailed (the requester and their
+                Meril contacts copied) — thanked for letting you know, or, when it was your decision, told the arrangements
+                changed — and everyone who had the confirmation is emailed straight away, with your reason, to cancel or hold
+                the travel bookings. Then
+                <span class="gd-ui gd-ui-primary"><i class="fas fa-list-ol"></i> Choose whom to ask…</span> — those released when
+                the visit was confirmed are already ticked; add anyone else, reorder, choose how many at a time — and the asking
+                starts again as usual. <span class="gd-ui"><i class="fas fa-user-check"></i> Record one I found…</span> confirms a
+                replacement you arranged yourself.</p>
+
+            <h3>Also on a request's page</h3>
+            <ul class="gd-list">
+                <li><span class="gd-ui"><i class="fas fa-pen"></i> Edit</span>, at the top, changes <b>any field</b> — at any stage,
+                    even after confirmation. Saving keeps a note of what changed on the request, and emails it to the requester —
+                    and to the proctors holding the request when it matters to them: dates, times, hospital, cases or documents.
+                    A new clinical specialist gets the confirmation, the one replaced is told they're no longer needed, and the
+                    case feedback request moves to the new one. The proctors themselves are changed with the buttons above.</li>
+                <li><b>The request PDF</b> — <b>Download</b> it from the request; it isn't emailed.</li>
+                <li><b>Files</b>, under Imaging and language: download them, attach more (the CT, the 3mensio report or other
+                    documents — a CT attached later turns the CT answer to Yes), or remove one.</li>
+                <li><b>Cancel this request</b>, at the bottom: write why — nobody else is asked, every link stops working, and each
+                    proctor still being asked, tentative or confirmed is emailed that it's off, with your reason; the confirmed one
+                    with the requester and their Meril contacts copied, who cancel the travel. Those who said no or didn't answer
+                    aren't emailed again.</li>
+                <li><b>After the visit</b>: {{ follow_up_timing }} (Masters → Request settings), once for the visit, the clinical
+                    specialist is emailed the programme's <b>Case Feedback</b> (preparation, each case's detail and outcome, adverse
+                    events — Major ones tagged and needing an IRF — what they saw of the proctor, and learnings) and the proctor the
+                    <b>Proctor Feedback</b> (outcome, the clinical specialist's input, learnings, suggestions) — a short email each.
+                    Both open filled in from the request. Fewer cases performed than planned asks what happened to each one not
+                    done, and images not shared ask why. With no clinical specialist named, theirs goes once one is added. What they send shows
+                    in this box with a <b>Download PDF</b>, and the PDF is emailed to the approvers — not back to the proctor or the
+                    clinical specialist. A form not back 3 days later is reminded once — the clinical specialist's with the
+                    requester copied. <b>Ask now</b> sends them early;
+                    <b>Email it again</b> resends one, to another address if needed.</li>
+            </ul>
+            <a class="gd-next" href="#asked">Next: When a proctor is asked <i class="fas fa-arrow-right"></i></a>
+        </section>
+        {% endif %}
+
+        {# ── When a proctor is asked ── #}
+        <section class="px-card gd-section" id="asked" data-section>
+            <h2>When a proctor is asked</h2>
+            <p class="gd-lead">What the proctor sees, from the request email to the confirmed visit.</p>
+
+            <h3>The email</h3>
+            <p>It comes from {{ approver.name }}, so their reply reaches him. It gives the hospital, each case date, the Myval series,
+                a summary of the cases — never anything that identifies the patient — and the exact deadline in their own time,
+                with three buttons: <span class="gd-choice c-a"><i class="fas fa-check"></i> Available</span>
+                <span class="gd-choice c-u"><i class="fas fa-times"></i> Not available</span>
+                <span class="gd-choice c-t"><i class="fas fa-question"></i> Tentative</span>.</p>
+
+            <h3>Answering</h3>
+            <ol class="gd-steps">
+                <li>A button opens their request page with that answer chosen; one tap on <b>Send</b> sends it. Opening the link
+                    alone never answers — so a mail scanner that opens links can't answer for them.</li>
+                <li><b>Not available</b> can say why. <b>Tentative</b> asks what they need before confirming — approval from their
+                    head of department, more time, or something else — and, if they know it, the date they can confirm by, which
+                    can't be after the first case day. A tentative proctor can still confirm, or say no, from the same link. Still
+                    tentative the morning after their own date, the approvers are emailed once to follow up.</li>
+                <li>An answer after the deadline is refused: the page says the request has moved on, and who to contact. If
+                    another proctor confirmed first, the page thanks them instead.</li>
+            </ol>
+
+            <h3>Once confirmed</h3>
+            <ul class="gd-list">
+                <li>Their page shows the details of the visit and, as soon as Meril has them, the <b>case documents</b> — the 3mensio
+                    report, other documents, and the CT link with its password and the patient's date of birth when given. Only this
+                    page has them.</li>
+                <li>The visit's days show as <b>Booked</b> on their calendar and can't be changed there.</li>
+                <li>If the visit is cancelled, or someone else is confirmed while they were still being asked or tentative, they're
+                    emailed — with thanks.</li>
+                <li>After the visit, they get the feedback form.</li>
+            </ul>
+            <a class="gd-next" href="{% if team %}#proctors{% else %}#calendar{% endif %}">Next: {% if team %}Proctors{% else %}Calendar{% endif %} <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {% if team %}
+        {# ── Proctors ── #}
+        <section class="px-card gd-section" id="proctors" data-section>
+            <h2>Proctors</h2>
+            <p class="gd-lead">Your list of proctors and their personal links. Each row shows where that proctor stands.</p>
+
+            <dl class="gd-key">
+                <dt><span class="px-pill g-not_sent">Not sent yet</span></dt><dd>No link has been emailed to them.</dd>
+                <dt><span class="px-pill g-sent">Link sent</span></dt><dd>Emailed, not opened yet — with the date it was sent.</dd>
+                <dt><span class="px-pill g-opened">Opened</span></dt><dd>They opened their calendar but haven't marked a day.</dd>
+                <dt><span class="px-pill g-responded">Responded</span></dt><dd>They've marked days — how many from today on, and when they last changed them.</dd>
+                <dt><span class="px-pill g-inactive">Inactive</span></dt><dd>Switched off: their link doesn't work and they're left out of the availability views.</dd>
+            </dl>
+
+            <h3>Add one proctor</h3>
+            <ol class="gd-steps">
+                <li>Open the <span class="gd-ui">Proctors</span> tab.</li>
+                <li>Click <span class="gd-ui gd-ui-primary"><i class="fas fa-plus"></i> Add proctor</span> (top right).</li>
+                <li>Fill in their <b>Name</b> and choose their <b>Country</b> — it decides which public holidays they see.
+                    Add their <b>Email</b> when you have it; everything else is optional.</li>
+                <li>Click <span class="gd-ui gd-ui-primary">Save</span>. They appear in the list as <span class="px-pill g-not_sent">Not sent yet</span>.</li>
+            </ol>
+
+            <h3>Add many from Excel</h3>
+            <ol class="gd-steps">
+                <li>On the <span class="gd-ui">Proctors</span> tab, click <span class="gd-ui"><i class="fas fa-file-upload"></i> Import</span>.</li>
+                <li>Click <b>Download the template</b> to get a sheet with the right columns. Each row needs a <b>Name</b> and a
+                    <b>Country</b>; the rest (email, phone, hospital, languages, expertise as Yes / No…) is optional.</li>
+                <li>Choose your filled-in <b>.xlsx</b> or <b>.csv</b> file.</li>
+                <li>Click <span class="gd-ui gd-ui-primary">Import</span>. Anyone already on the list is updated, not added twice —
+                    matched by email, or by name while they have no email. A later sheet with the emails fills them in.</li>
+            </ol>
+            <div class="gd-tip"><span class="px-noemail">No email yet</span> beside a name means nothing can be emailed to that
+                proctor — not their link, not a request. Add it with <b>Edit details</b>. Until then they can still be chosen on a
+                request: its page says to call them, and you record their answer.</div>
+
+            <h3>Send their links</h3>
+            <ol class="gd-steps">
+                <li><b>One proctor:</b> click <span class="gd-ui"><i class="fas fa-paper-plane"></i> Send</span> on their row, then
+                    <span class="gd-ui gd-ui-primary">Send</span>.</li>
+                <li><b>Several at once:</b> tick the boxes on their rows (the box in the list's header ticks everyone shown), then click
+                    <span class="gd-ui gd-ui-primary"><i class="fas fa-paper-plane"></i> Send links</span> in the blue bar that appears.
+                    More than 10 go out in the background, over a few minutes: reload to see each status.</li>
+                <li><b>Share it yourself:</b> click <span class="gd-ui"><i class="fas fa-link"></i> Copy link</span> and paste it into a
+                    message. The status changes once they open it.</li>
+            </ol>
+            <p>The first link email carries the short video on how to mark their availability, attached and as a link; it is also
+                on their calendar page, under <b>How it works</b>.</p>
+            <p>Every 3 months — the first Monday of January, April, July and October — each proctor who has their link is emailed
+                to check their calendar is up to date, with the same link and the date they last updated it.</p>
+
+            <h3>Find someone</h3>
+            <p>Type in <span class="gd-ui"><i class="fas fa-search"></i> Search proctors</span> — it matches name, email, hospital,
+                city, country, specialty and MATS number. The buttons beside it narrow the list:
+                <span class="gd-ui">All</span> <span class="gd-ui">Not sent</span> <span class="gd-ui">Waiting</span>
+                <span class="gd-ui">Responded</span> (and <span class="gd-ui">Inactive</span>, when anyone is switched off).
+                <b>Waiting</b> means the link went out but nothing is marked yet.</p>
+
+            <h3>More for each proctor <span class="gd-ui"><i class="fas fa-ellipsis-h"></i></span></h3>
+            <dl class="gd-key gd-key-wide">
+                <dt>Open their calendar</dt><dd>See their calendar as they do, and mark days for them — say, after a phone call.
+                    A yellow bar reminds you; your changes are saved under your name.</dd>
+                <dt>Next 30 days</dt><dd>Their availability for the coming month on <b>Who's available</b>.</dd>
+                <dt>Edit details</dt><dd>Change their name, email, country and the rest. <b>Meril contacts</b> takes the names of
+                    their Meril points of contact, as on the Meril team list: they're told when this proctor is confirmed.
+                    <b>MATS number</b> is their number with Meril's travel desk, on its booking email ("to be confirmed" until it's
+                    given); an upload's MATS number column fills it in.</dd>
+                <dt>Email history</dt><dd>Every link email: when, to which address, and whether it went out.</dd>
+                <dt>New link…</dt><dd>If a link was forwarded or lost. The old link stops working at once, their marked days
+                    stay, and you can email the new link straight away.</dd>
+                <dt>Deactivate</dt><dd>For someone who no longer proctors. Their link stops working and they leave the
+                    availability views; their days are kept, and <span class="gd-ui">Re-activate</span> brings them back.</dd>
+            </dl>
+            <div class="gd-tip"><i class="fas fa-comment-dots"></i> A speech bubble beside a name means that proctor left a note for
+                Meril, like "weekdays only". Click it to read the note. <b>Not updated for 30+ days</b> under a status means
+                their calendar may be out of date — worth a reminder.</div>
+            <a class="gd-next" href="#proctor-link">Next: What proctors see <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {# ── What proctors see ── #}
+        <section class="px-card gd-section" id="proctor-link" data-section>
+            <h2>What proctors see</h2>
+            <p class="gd-lead">A proctor's link opens their own calendar — no login or password. It covers this month and the next
+                {{ months_ahead }}, and works on a phone as well as a computer.</p>
+
+            <h3>How a proctor marks their days</h3>
+            <ol class="gd-steps">
+                <li>Tap the days they want to mark. On a computer they can also drag across days, or Shift-click to pick a run of
+                    days; on a phone, after two taps, <b>Select all … days from … to …</b> fills the days between.</li>
+                <li>In the bar that rises from the bottom, choose
+                    <span class="gd-choice c-a"><i class="fas fa-check"></i> Available</span>,
+                    <span class="gd-choice c-t"><i class="fas fa-question"></i> Tentative</span> or
+                    <span class="gd-choice c-u"><i class="fas fa-times"></i> Unavailable</span>.</li>
+                <li>That's it — every change saves by itself, with <b>Saved</b> at the top and an <b>Undo</b> for a few seconds.</li>
+                <li>Every tap is saved as it's made. When they're finished they tap <span class="gd-ui gd-ui-primary">Close</span> and see a summary of what they marked.</li>
+            </ol>
+
+            <h3>Good to know</h3>
+            <ul class="gd-list">
+                <li><b>Days they don't mark count as tentative.</b> They only need to mark what they know.</li>
+                <li><b>Their country's public holidays</b> show striped, and <b>congresses</b> show in purple — as reminders only.
+                    They can still mark those days.</li>
+                <li>Below the calendar, <b>Your marked days</b> lists the dates they've marked available and unavailable.</li>
+                <li><b>Add a note for Meril</b> lets them tell you something, like "I can only travel within Germany". You see it as
+                    the speech bubble on the Proctors tab.</li>
+                <li>The link <b>doesn't expire</b> — they can come back whenever plans change. Days already past can't be changed.</li>
+                <li><b>Last updated on …</b> under their summary shows when they last changed their calendar.</li>
+                <li>Once they're <b>confirmed for a visit</b>, its days show in blue as <b>Booked</b> and are locked: to change
+                    them they contact Meril.</li>
+            </ul>
+            <div class="gd-tip">To see exactly what a proctor sees, open the <span class="gd-ui">Proctors</span> tab, click
+                <span class="gd-ui"><i class="fas fa-ellipsis-h"></i></span> on their row, then <b>Open their calendar</b>.</div>
+            <a class="gd-next" href="#calendar">Next: Calendar <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {% endif %}
+
+        {# ── Calendar — every role; a requester's shows one number a day, no names (Vishesh's review) ── #}
+        <section class="px-card gd-section" id="calendar" data-section>
+            <h2>Calendar</h2>
+            {% if not team %}
+            <p class="gd-lead">How many proctors could come, day by day — to pick dates that work before you send a request.</p>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="gd-free"><b>12</b> available / tentative</span></dt><dd>How many proctors are available or
+                    tentative that day. Days a proctor hasn't marked count as tentative, so the number is everyone not marked
+                    unavailable or booked.</dd>
+                <dt><i class="fas fa-umbrella-beach gd-muted"></i> 2</dt><dd>A public holiday in some proctors' countries.</dd>
+                <dt><span class="gd-congress">EuroPCR</span></dt><dd>A congress is on.</dd>
+            </dl>
+            <ol class="gd-steps">
+                <li>Open <span class="gd-ui">Proctorship</span> — it opens on the <span class="gd-ui">Calendar</span>, this month.</li>
+                <li>Move between months with <span class="gd-ui"><i class="fas fa-chevron-left"></i></span>
+                    <span class="gd-ui"><i class="fas fa-chevron-right"></i></span>; narrow it to one country with <span class="gd-ui">All countries</span>.</li>
+                <li>Names don't show here: you choose the proctors themselves at the proctor step of the request form.</li>
+            </ol>
+            <a class="gd-next" href="#faq">Next: Common questions <i class="fas fa-arrow-right"></i></a>
+        </section>
+        {% else %}
+            <p class="gd-lead">A month of everyone's availability at a glance.</p>
+
+            <h3>Reading a day</h3>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="gd-free"><b>12</b> available or tentative</span></dt><dd>How many proctors are available or tentative that day, added together — a day a proctor hasn't marked counts as tentative, as on a requester's calendar. The bar below splits them; hover a day for each count.</dd>
+                <dt><span class="gd-bar"><i class="s-available" style="width:55%"></i><i class="s-tentative" style="width:20%"></i><i class="s-unavailable" style="width:15%"></i></span></dt>
+                    <dd>The thin bar splits your proctors into <b>available</b> (green), <b>tentative</b> (amber) and
+                        <b>unavailable</b> (red); the grey rest haven't marked the day.</dd>
+                <dt><i class="fas fa-umbrella-beach gd-muted"></i> 2</dt><dd>A public holiday in some proctors' countries — the number says how many holidays fall that day.</dd>
+                <dt><span class="gd-congress">EuroPCR</span></dt><dd>A congress is on.</dd>
+            </dl>
+
+            <h3>Using it</h3>
+            <ol class="gd-steps">
+                <li>Open the <span class="gd-ui">Calendar</span> tab — it opens on this month.</li>
+                <li>Move between months with <span class="gd-ui"><i class="fas fa-chevron-left"></i></span>
+                    <span class="gd-ui"><i class="fas fa-chevron-right"></i></span>, or come back with <span class="gd-ui">Today</span>.</li>
+                <li>To narrow it down, choose a country in <span class="gd-ui">All countries</span> or one person in
+                    <span class="gd-ui">All proctors</span>.</li>
+                <li>Click a day to see who's free that day — each proctor's status, and for admins their phone and email.</li>
+            </ol>
+            <div class="gd-tip">Hover over a day (on a computer) for its full count: available, tentative, unavailable and not marked.
+                On a phone the days show just their bar — tap one for the details. A requester's calendar shows one number a day —
+                available and tentative together — and no names.</div>
+            <a class="gd-next" href="#availability">Next: Who's available <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {# ── Who's available — the team ── #}
+        <section class="px-card gd-section" id="availability" data-section>
+            <h2>Who's available</h2>
+            <p class="gd-lead">Everyone's availability over the dates you choose, one row per proctor — the most available first.</p>
+
+            <h3>Choose the dates</h3>
+            <ol class="gd-steps">
+                <li>Open the <span class="gd-ui">Who's available</span> tab.</li>
+                <li>Set <b>From</b> and <b>To</b>, or click <span class="gd-ui">Today</span> <span class="gd-ui">Next 7 days</span>
+                    <span class="gd-ui">Next 30 days</span>. You can look at up to {{ max_days }} days at a time.</li>
+                <li>For more, click <b>More filters</b>: pick a <b>Country</b>, one <b>Proctor</b>, or tick <b>Weekdays only</b>
+                    (weekends still show, but don't count).</li>
+            </ol>
+
+            <h3>Narrow the list</h3>
+            <p>The buttons above the list count the proctors in each group — click one to show only them:</p>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="px-chip"><i class="px-sw s-available"></i>Available all days</span></dt><dd>Free on every day you chose.</dd>
+                <dt><span class="px-chip"><i class="px-sw s-tentative"></i>Tentative</span></dt><dd>Every day available or tentative, with some tentative.</dd>
+                <dt><span class="px-chip"><i class="px-sw s-partial"></i>Partly available</span></dt><dd>Available or tentative on some days, busy or not marked on the rest.</dd>
+                <dt><span class="px-chip"><i class="px-sw s-unavailable"></i>Unavailable</span></dt><dd>Busy on the days they marked, free on none.</dd>
+                <dt><span class="px-chip"><i class="px-sw s-none"></i>Not marked</span></dt><dd>Nothing marked for these dates yet.</dd>
+            </dl>
+
+            <h3>Read the timeline</h3>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="gd-line"><i class="s-available"></i><i class="s-available"></i><i class="s-tentative"></i><i class="s-unavailable"></i><i class="s-none"></i></span></dt>
+                    <dd>Each row is a proctor, each square a day: green available, amber tentative, red unavailable, grey not marked.
+                        Days with the same status join into one bar.</dd>
+                <dt><span class="gd-line"><i class="s-holiday"></i></span></dt><dd>Striped: a public holiday in that proctor's country.</dd>
+                <dt><span class="gd-line"><i class="s-booked"></i></span></dt><dd>Dark blue: booked for a confirmed visit — taken, whatever their calendar said.</dd>
+                <dt><span class="gd-congress-line">12</span></dt><dd>A purple line under a date: a congress is on.</dd>
+            </dl>
+            <ol class="gd-steps">
+                <li>Click a proctor's name to see just them for the same dates.</li>
+                <li>The <i class="fas fa-comment-dots"></i> bubble beside a name opens the note they left for Meril.</li>
+                <li>Click <span class="gd-ui"><i class="fas fa-file-excel"></i> Download Excel</span> to save exactly what you're looking at.</li>
+            </ol>
+            <div class="gd-tip"><b>One day only?</b> Choose the same date for From and To (or click <span class="gd-ui">Today</span>, or a day
+                on the Calendar). You get a list with each proctor's status, country and hospital — and, for admins, phone and email — and a
+                <b>30 days</b> link to their month ahead. On a phone the timeline scrolls sideways — the names stay put.</div>
+            <a class="gd-next" href="#holidays">Next: Holidays &amp; congresses <i class="fas fa-arrow-right"></i></a>
+        </section>
+        {% endif %}
+
+        {% if team %}
+
+        {# ── Holidays & congresses ── #}
+        <section class="px-card gd-section" id="holidays" data-section>
+            <h2>Holidays &amp; congresses</h2>
+            <p class="gd-lead">The dates shown on every proctor's calendar as reminders. Proctors can still mark these days.</p>
+
+            <h3>Public holidays</h3>
+            <p>They fill in by themselves for every country and year — each proctor sees their own country's holidays. You only
+                step in to change something.</p>
+            <ol class="gd-steps">
+                <li>Open <span class="gd-ui">Holidays &amp; congresses</span>; <span class="gd-ui">Public holidays</span> is selected.</li>
+                <li>Pick a year and a country to find the day.</li>
+                <li>On its row: <span class="gd-ui"><i class="fas fa-pen"></i></span> renames it,
+                    <span class="gd-ui"><i class="fas fa-eye-slash"></i></span> hides it from calendars (it stays on the list —
+                    <span class="gd-ui"><i class="fas fa-eye"></i></span> shows it again).</li>
+                <li>To add a day of your own — say a regional holiday — click <span class="gd-ui gd-ui-primary"><i class="fas fa-plus"></i> Add holiday</span>,
+                    enter the date and name, choose a country (or <b>All countries</b>), and click <span class="gd-ui gd-ui-primary">Save</span>.
+                    Days you added can also be deleted with <span class="gd-ui"><i class="fas fa-trash-alt"></i></span>.</li>
+            </ol>
+            <div class="gd-tip"><span class="gd-ui"><i class="fas fa-sync-alt"></i> Reload</span> fetches the year's public holidays again:
+                it adds any that are missing, and never brings back one you hid.</div>
+
+            <h3>Upload many holidays from Excel</h3>
+            <ol class="gd-steps">
+                <li>On <span class="gd-ui">Public holidays</span>, click <span class="gd-ui"><i class="fas fa-file-upload"></i> Upload</span>.</li>
+                <li>Click <b>Download the template</b>. Fill in one row per holiday: the <b>Country</b> (as on its Countries
+                    sheet, or <b>All countries</b>), the <b>Date</b> and the <b>Holiday</b>'s name.</li>
+                <li>Choose the file and click <span class="gd-ui gd-ui-primary"><i class="fas fa-file-upload"></i> Upload</span>. A country
+                    and day already on the list takes the new name — nothing is added twice — and any row that can't be read is
+                    listed with the reason.</li>
+            </ol>
+
+            <h3>Congresses</h3>
+            <ol class="gd-steps">
+                <li>Open <span class="gd-ui">Holidays &amp; congresses</span>, then <span class="gd-ui">Congresses</span>.</li>
+                <li>Click <span class="gd-ui gd-ui-primary"><i class="fas fa-plus"></i> Add congress</span>.</li>
+                <li>Enter the name and the <b>From</b> and <b>To</b> dates; city, country, website and notes are optional.</li>
+                <li>Click <span class="gd-ui gd-ui-primary">Save</span>. It shows in purple on every proctor's calendar and on yours.</li>
+            </ol>
+            <p>Change one with <span class="gd-ui"><i class="fas fa-pen"></i></span> or remove it with
+                <span class="gd-ui"><i class="fas fa-trash-alt"></i></span>. Congresses already over are greyed out.</p>
+
+            <h3>Upload many congresses from Excel</h3>
+            <ol class="gd-steps">
+                <li>On <span class="gd-ui">Congresses</span>, click <span class="gd-ui"><i class="fas fa-file-upload"></i> Upload</span>.</li>
+                <li>Click <b>Download the template</b>. Fill in one row per congress: its name, <b>First day</b> and <b>Last day</b>;
+                    city, country, website and notes if you have them. A row whose dates are still TBC is skipped until they're known.</li>
+                <li>Choose the file. Leave <b>Update the dates of congresses already on the list</b> ticked to bring changed
+                    dates up to date, then click <span class="gd-ui gd-ui-primary"><i class="fas fa-file-upload"></i> Upload</span>. A congress
+                    is matched by its name, so nothing is added twice.</li>
+            </ol>
+            <div class="gd-tip">Both uploads also take the programme's prefill workbook as it is — its Public_Holidays and
+                Congresses tabs.</div>
+            <a class="gd-next" href="#settings">Next: Settings <i class="fas fa-arrow-right"></i></a>
+        </section>
+
+        {# ── Settings ── #}
+        <section class="px-card gd-section" id="settings" data-section>
+            <h2>Settings</h2>
+            <p class="gd-lead">The <span class="gd-ui">Masters</span> tab keeps who gets what, how requests behave, and the lists
+                the request form offers. Pick what to change from the list on its left.</p>
+
+            <h3>Request settings</h3>
+            <dl class="gd-key gd-key-wide">
+                <dt>Time to answer</dt><dd>24 hours means the same time the next working day, in the proctor's time zone —
+                    Friday, Saturday and Sunday run to Monday.</dd>
+                <dt>Test mode and test inboxes</dt><dd>On: every proctorship email goes to the test inboxes instead — and with no
+                    inbox set, nothing is sent at all. Keep it on until go-live; switch it off to reach real people.</dd>
+                <dt>Approvers</dt><dd>Who approves every request, hears every answer, is in the confirmation email and gets the
+                    feedback PDFs ({{ approver.first }}). A requester with an urgent case emails them.</dd>
+                <dt>Travel desk</dt><dd>Who books a confirmed proctor's flights and hotel: they get their own email, logistics
+                    only, and hear when the visit changes or is cancelled. Left empty, no travel email goes out.</dd>
+                <dt>Proctors' emails come from</dt><dd>The sender of every email to a proctor, so their replies reach the right person.
+                    Emails to the Meril team come from the general address.</dd>
+            </dl>
+
+            <h3>Meril team</h3>
+            <p>The Meril people the form suggests, and who is told what. Tick what each person does:</p>
+            <dl class="gd-key gd-key-wide">
+                <dt>Point of contact</dt><dd>Suggested as the request's Meril point of contact — the sales rep.</dd>
+                <dt>Clinical specialist</dt><dd>Suggested as the request's clinical specialist.</dd>
+                <dt>Country manager</dt><dd>Told when a proctor is confirmed for a visit in a country they look after — the
+                    hospital's or the proctor's. Write those countries in <b>Looks after</b>, comma-separated.</dd>
+            </dl>
+            <p>The whole list can come from Excel: <span class="gd-ui">Masters</span> → <b>Meril team</b> →
+                <span class="gd-ui"><i class="fas fa-file-upload"></i> Upload</span> — <b>Download the template</b> first (Name, Email,
+                Country, and Yes for Point of contact, Clinical specialist, Country manager). <b>Hospitals</b> has the same Upload; a
+                Salesforce export (Account Name, Billing City, Billing Country) works as it is.</p>
+
+            <h3>Waiting for approval</h3>
+            <p>A new hospital, or a list answer typed with <b>+ Other</b>, on a request is used on that request straight
+                away, but joins the form's lists only once approved. A Meril person — point of contact or clinical specialist —
+                joins their list at once, offered on the next request, and is shown here too so a duplicate can be merged:
+                <span class="gd-ui">Masters</span> → <b>Waiting for approval</b>.
+                Each shows the requests that typed it and, when there is one, the entry on the list it most likely duplicates
+                ("CHU Liege" and "CHU Liège"):</p>
+            <dl class="gd-key gd-key-wide">
+                <dt><span class="gd-ui gd-ui-primary"><i class="fas fa-check"></i> Approve</span></dt><dd>It joins its list, offered on the form from now on.</dd>
+                <dt><span class="gd-ui"><i class="fas fa-compress-alt"></i> Merge into …</span></dt><dd>It's the one already on the
+                    list: the requests that typed it name that one instead.</dd>
+                <dt><span class="gd-ui"><i class="fas fa-times"></i> Remove</span></dt><dd>Not added; the requests keep it as typed.</dd>
+            </dl>
+
+            <h3>People and roles <small class="gd-note">admins only</small></h3>
+            <ol class="gd-steps">
+                <li>Open <span class="gd-ui">Masters</span> → <b>People and roles</b>.</li>
+                <li>To add someone, type their username or email in <b>Give someone a role</b> (suggestions appear as you type),
+                    choose <b>Admin</b>, <b>Team</b> or <b>Requester</b>, and click <span class="gd-ui gd-ui-primary"><i class="fas fa-user-plus"></i> Add</span>.</li>
+                <li>To change a role, pick it on their row and click <span class="gd-ui">Save</span>;
+                    <span class="gd-ui"><i class="fas fa-user-minus"></i></span> removes them from Proctorship.</li>
+            </ol>
+            <p>Superusers are always admins, and nobody can change their own role — another admin does.</p>
+
+            <h3>The lists</h3>
+            <p>The request form's lists (countries, Myval series, valve types, pathologies, procedures, prior valves, access routes,
+                complexity), a proctor's expertise and roles, the <b>proctor countries</b> — each with the time zone their
+                deadlines are counted in — and the hospitals the form suggests. A hidden entry stops being offered; requests that
+                used it keep it.</p>
+            <a class="gd-next" href="#faq">Next: Common questions <i class="fas fa-arrow-right"></i></a>
+        </section>
+        {% endif %}
+
+        {# ── Common questions ── #}
+        <section class="px-card gd-section" id="faq" data-section>
+            <h2>Common questions</h2>
+            <dl class="gd-faq">
+                <dt>Why can't I tick a proctor on the request form?</dt>
+                <dd>They marked one of the visit days unavailable, or they're booked for another visit then — the list says
+                    <b>(not available)</b>. Choose someone else or other dates, or ask {{ approver.first }}: once he has spoken to them,
+                    he can record them himself.</dd>
+                <dt>The case is urgent.</dt>
+                <dd>Tick <b>Urgent</b> in the first step of the form, send it, and email {{ approver.name }}{% if approver.email %}
+                    (<a href="mailto:{{ approver.email }}">{{ approver.email }}</a>){% endif %} — by email only, so it stays written
+                    down. It's approved like any other request, flagged red so it's dealt with first.</dd>
+                <dt>Can I change a request after sending it?</dt>
+                <dd>{% if team %}Yes — <b>Edit</b> at the top of a request changes any field, at any stage, even after
+                    confirmation; the proctors holding it and the requester are emailed what changed. The proctors change with
+                    <b>Change proctors…</b> before approval, and <b>Ask one more</b>, <b>Add proctors</b> and each proctor's buttons
+                    after. The requester can add documents, notes and the CT link, and add or change the clinical specialist —
+                    nothing else.{% else %}On your request's page you can add documents, a note or the CT link, and add or change the
+                    clinical specialist. For anything else, contact {{ approver.name }}{% if approver.email %}
+                    (<a href="mailto:{{ approver.email }}">{{ approver.email }}</a>){% endif %} — the proctorship team can change any
+                    field, the proctors, or cancel it.{% endif %}</dd>
+                <dt>Who sees the CT link, the password and the patient's date of birth?</dt>
+                <dd>Only the confirmed proctor, on their own page — the request's page just says they were given. They're never in
+                    an email or the PDF, and they're deleted after the case. There's no CT upload: a CT is too big to attach, so it
+                    comes as a link.</dd>
+                <dt>Nobody could come. What now?</dt>
+                <dd>{{ approver.first|capfirst }} and the requester are emailed. {% if team %}On the request, <b>Add proctors</b> asks more,
+                    or <b>Record one I found…</b> confirms one you arranged yourself.{% else %}He adds more proctors or finds one himself,
+                    and you get an email either way.{% endif %}</dd>
+                {% if team %}
+                <dt>A proctor answered by phone, WhatsApp or in person.</dt>
+                <dd>On the request, their row's <b>Available — confirm</b> confirms them; if they can't come, <b>Skip — ask the next
+                    proctor</b>. The emails go out as if they had answered themselves.</dd>
+                <dt>A proctor has no email yet.</dt>
+                <dd>They show <span class="px-noemail">No email yet</span>. If they're asked, the request page says so — reach them another
+                    way, then use their row's buttons. Add the email with <b>Edit details</b>, or in a later Excel import.</dd>
+                <dt>A proctor lost the email with their link.</dt>
+                <dd>On <span class="gd-ui">Proctors</span>, click <span class="gd-ui"><i class="fas fa-paper-plane"></i> Send</span> on their
+                    row to email it again — or <span class="gd-ui"><i class="fas fa-link"></i> Copy link</span> and send it yourself.
+                    It's the same link as before.</dd>
+                <dt>A proctor says their link doesn't work.</dt>
+                <dd>They may be using an old link that was replaced, or they were deactivated. Send them their current link (above),
+                    or click <span class="gd-ui">Re-activate</span> on their row if they show as <span class="px-pill g-inactive">Inactive</span>.</dd>
+                <dt>Someone forwarded their link to other people.</dt>
+                <dd>Click <span class="gd-ui"><i class="fas fa-ellipsis-h"></i></span> → <b>New link…</b> on their row. The forwarded link stops
+                    working at once; their marked days stay.</dd>
+                <dt>Can I mark days for a proctor?</dt>
+                <dd>Yes — <span class="gd-ui"><i class="fas fa-ellipsis-h"></i></span> → <b>Open their calendar</b>, then mark days just as
+                    they would. Your changes are saved under your name.</dd>
+                <dt>Do the links expire?</dt>
+                <dd>No. A link keeps working until you give that proctor a new one or deactivate them.</dd>
+                <dt>Why does a proctor show "Tentative" when they never marked anything?</dt>
+                <dd>On their own calendar, days they haven't marked count as tentative. On your Calendar and Who's available they
+                    show as <b>not marked</b>, so you can tell the difference.</dd>
+                <dt>Did my emails reach the proctors?</dt>
+                <dd>If the yellow <span class="px-test">Test mode</span> badge is showing, they went to the test inbox instead. Otherwise
+                    <span class="gd-ui"><i class="fas fa-ellipsis-h"></i></span> → <b>Email history</b> on a proctor's row shows each
+                    link email, and a request's page shows where each request email went — or why it failed.</dd>
+                {% endif %}
+            </dl>
+            <a class="gd-next" href="#start"><i class="fas fa-arrow-up"></i> Back to Getting started</a>
+        </section>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'proctorship/js/guide.js' %}"></script>
+{% endblock %}

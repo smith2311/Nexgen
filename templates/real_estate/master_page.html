@@ -1,0 +1,184 @@
+{% extends "real_estate/_shell.html" %}
+{% load static %}
+
+{% block title %}Real Estate Master{% endblock %}
+{% block re_title %}Real Estate Master{% endblock %}
+{% block re_subtitle %}
+  Every leased and owned property — live from the Real Estate register, plus
+  the properties uploaded here.
+{% endblock %}
+
+{% block re_actions %}
+  {# Live Data tab #}
+  <button class="btn" id="reLiveRefresh" data-pane-action="live">
+    <i class="fas fa-sync-alt"></i> Refresh
+  </button>
+
+  {# Excel exports — shown on both tabs; each follows its own tab's search, filters and sort (none set: all of it) #}
+  {% if re_can.export %}
+  <button class="btn" id="reLiveExport" title="Live Data as filtered on its tab">
+    <i class="fas fa-file-excel"></i> Export Live
+  </button>
+  <button class="btn" id="reExport" title="Uploaded Data as filtered on its tab">
+    <i class="fas fa-file-excel"></i> Export Uploaded
+  </button>
+  {% endif %}
+
+  {# Uploaded Data tab #}
+  {% if re_can.import %}
+  <button class="btn" id="reImport" data-pane-action="uploaded" hidden>
+    <i class="fas fa-file-import"></i> Bulk Import
+  </button>
+  {% endif %}
+  {% if re_can.create %}
+  <button class="btn btn-primary" id="reAdd" data-pane-action="uploaded" hidden>
+    <i class="fas fa-plus"></i> Add Property
+  </button>
+  {% endif %}
+{% endblock %}
+
+{% block re_content %}
+
+<!-- ═══ DATA SOURCE TABS ═══ -->
+<div class="re-view-tabs" role="tablist">
+  <button type="button" class="re-view-tab is-active" role="tab" data-pane="live"
+          aria-selected="true">
+    <i class="fas fa-tower-broadcast"></i> Live Data
+    <span class="re-view-count" id="reLiveTabCount">…</span>
+  </button>
+  <button type="button" class="re-view-tab" role="tab" data-pane="uploaded"
+          aria-selected="false">
+    <i class="fas fa-file-arrow-up"></i> Uploaded Data
+  </button>
+</div>
+
+<!-- ═══════════════════════ LIVE DATA ═══════════════════════ -->
+<section class="re-pane" id="rePaneLive" data-pane="live">
+
+  <div class="re-banner" id="reLiveError" hidden>
+    <i class="fas fa-circle-exclamation"></i><span id="reLiveErrorText"></span>
+  </div>
+
+  <div class="re-filter-bar">
+    <div class="re-search-wrap">
+      <i class="fas fa-search"></i>
+      <input type="text" class="re-input" id="lSearch"
+             placeholder="Search code, landlord, country, state, address…">
+    </div>
+    <div id="lFilters" class="re-filter-group"></div>
+    <button class="re-btn" id="reLiveClear"><i class="fas fa-rotate-left"></i> Clear</button>
+  </div>
+
+  <div class="re-actions-bar">
+    <span class="re-record-count" id="reLiveCount">—</span>
+    <div class="re-actions-right">
+      <span class="re-record-count" id="reLiveAsOf"></span>
+      <div class="re-multi" id="lColumns"></div>
+      <select class="re-select" id="lPageSize" aria-label="Rows per page"></select>
+    </div>
+  </div>
+
+  <div class="re-tbl-wrap">
+    <div class="re-tbl-scroll">
+      <table class="re-tbl" id="reLiveTable">
+        <thead><tr id="reLiveHead"></tr></thead>
+        <tbody id="reLiveBody">
+          <tr><td class="re-loading" colspan="12"><span class="re-spinner"></span> Loading live data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="re-pagi">
+    <span class="re-record-count" id="reLivePagiInfo"></span>
+    <div class="re-pagi-btns" id="reLivePagiBtns"></div>
+  </div>
+</section>
+
+<!-- ═══════════════════════ UPLOADED DATA ═══════════════════════ -->
+<section class="re-pane" id="rePaneUploaded" data-pane="uploaded" hidden>
+
+<div class="re-banner" id="reError" hidden>
+  <i class="fas fa-circle-exclamation"></i><span id="reErrorText"></span>
+</div>
+
+<!-- ═══ FILTERS ═══ -->
+<div class="re-filter-bar">
+  <div class="re-search-wrap">
+    <i class="fas fa-search"></i>
+    <input type="text" class="re-input" id="fSearch"
+           placeholder="Search country, city, subsidiary, landlord…">
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Country</span>
+    <div class="re-multi" id="fCountry"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Property Type</span>
+    <div class="re-multi" id="fType"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Currency</span>
+    <div class="re-multi" id="fCurrency"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Payment Method</span>
+    <div class="re-multi" id="fMethod"></div>
+  </div>
+  <button class="re-btn" id="reClearFilters"><i class="fas fa-rotate-left"></i> Clear</button>
+</div>
+
+<!-- ═══ ACTIONS ═══ -->
+<div class="re-actions-bar">
+  <span class="re-record-count" id="reCount">—</span>
+  <div class="re-actions-right">
+    <div class="re-multi" id="fColumns"></div>
+    <select class="re-select" id="fPageSize" aria-label="Rows per page"></select>
+  </div>
+</div>
+
+<!-- ═══ TABLE ═══ -->
+<div class="re-tbl-wrap">
+  <div class="re-tbl-scroll">
+    <table class="re-tbl" id="reTable">
+      <thead><tr id="reHead"></tr></thead>
+      <tbody id="reBody">
+        <tr><td class="re-loading" colspan="13"><span class="re-spinner"></span> Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="re-pagi">
+  <span class="re-record-count" id="rePagiInfo"></span>
+  <div class="re-pagi-btns" id="rePagiBtns"></div>
+</div>
+</section>
+
+<div id="reModalHost"></div>
+
+{{ live_columns|json_script:"re-live-columns" }}
+<script>
+  const RE_URLS = {
+    list:     "{% url 'real_estate:master_list' %}",
+    create:   "{% url 'real_estate:master_create' %}",
+    detail:   "/real-estate/api/master/detail/0/",
+    update:   "/real-estate/api/master/update/0/",
+    remove:   "/real-estate/api/master/delete/0/",
+    template: "{% url 'real_estate:master_template' %}",
+    upload:   "{% url 'real_estate:master_upload' %}",
+    confirm:  "{% url 'real_estate:master_confirm' %}",
+    export:   "{% url 'real_estate:master_export' %}",
+    attach:   "/real-estate/api/attachments/property/0/upload/",
+    detach:   "/real-estate/api/attachments/0/delete/",
+    live:       "{% url 'real_estate:master_live' %}",
+    liveExport: "{% url 'real_estate:master_live_export' %}"
+  };
+</script>
+{% endblock %}
+
+{% block re_js %}
+<script src="{% static 'js/real_estate/re_upload.js' %}"></script>
+<script src="{% static 'js/real_estate/re_master.js' %}"></script>
+<script src="{% static 'js/real_estate/re_live.js' %}"></script>
+{% endblock %}

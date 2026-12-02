@@ -1,0 +1,679 @@
+{% extends "threepl_consignment/base.html" %}
+{% load static %}
+
+{% block title %}3PL Consignment{% endblock %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/datatables-2.0.8.min.css' %}">
+<link rel="stylesheet" href="{% static 'threepl_consignment/css/threepl.css' %}">
+{% endblock %}
+
+{% block hero_heading %}
+<h1><i class="fas fa-truck-loading"></i> 3PL Consignment</h1>
+<p>What the 3PL shipped to each hospital, and what was used, returned and invoiced</p>
+{% endblock %}
+
+{% block hero_tools %}
+<div class="hero-actions">
+    {# Every download in one place; the masters are set up once and then left alone. #}
+    <button type="button" class="hero-btn tpl-menu-btn" id="tplReportsBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="tplReportsMenu" title="Reports">
+        <i class="fas fa-file-download"></i> <span class="tpl-menu-label">Reports</span> <i class="fas fa-chevron-down tpl-menu-caret" aria-hidden="true"></i>
+    </button>
+    <button type="button" class="hero-btn tpl-menu-btn" id="tplMastersBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="tplMastersMenu" title="Masters">
+        <i class="fas fa-sliders-h"></i> <span class="tpl-menu-label">Masters</span> <i class="fas fa-chevron-down tpl-menu-caret" aria-hidden="true"></i>
+        <span class="tpl-menu-dot" id="tplMastersDot" hidden></span>
+    </button>
+</div>
+{% endblock %}
+
+{% block hero_actions %}
+{% comment %}
+The four things people come here to do, in the order stock moves: in from the 3PL,
+then out — used in surgery or handed back. Each carries the colour its numbers use.
+{% endcomment %}
+<div class="tpl-actions" role="group" aria-label="What do you want to do?">
+    <button type="button" class="tpl-action tpl-action-in" data-tpl="upload" title="A Shipments Report or a Usage sheet (.xlsx), with its documents">
+        <span class="tpl-action-ico"><i class="fas fa-file-upload"></i></span>
+        <span class="tpl-action-text"><strong>Upload report</strong><small>Excel, with its documents</small></span>
+    </button>
+    <button type="button" class="tpl-action tpl-action-in" data-tpl="manual">
+        <span class="tpl-action-ico"><i class="fas fa-file-signature"></i></span>
+        <span class="tpl-action-text"><strong>Generate consignment note</strong><small>Typed or scanned</small></span>
+    </button>
+    <button type="button" class="tpl-action tpl-action-use" data-tpl="record">
+        <span class="tpl-action-ico"><i class="fas fa-procedures"></i></span>
+        <span class="tpl-action-text"><strong>Record use</strong><small>Used in surgery</small></span>
+    </button>
+    <button type="button" class="tpl-action tpl-action-return" data-tpl="mark-return">
+        <span class="tpl-action-ico"><i class="fas fa-undo-alt"></i></span>
+        <span class="tpl-action-text"><strong>Mark returned</strong><small>From a hospital</small></span>
+    </button>
+</div>
+{% endblock %}
+
+{% block page_content %}
+{% comment %}
+The Masters menu sits out here, not in the header: the header is a stacking context of its own,
+so the pinned toolbar below would paint over anything it opened.
+{% endcomment %}
+<div class="tpl-menu" id="tplReportsMenu" role="menu" aria-labelledby="tplReportsBtn" hidden>
+    <a role="menuitem" id="tplInventoryXlsx" href="/3pl-consignment/api/reports/inventory/"><i class="fas fa-file-excel"></i><span><strong>Hospital inventory</strong><small>What each hospital holds today · Excel</small></span></a>
+    <a role="menuitem" id="tplAgeingXlsx" href="/3pl-consignment/api/reports/ageing/"><i class="fas fa-file-excel"></i><span><strong>Shipping ageing</strong><small>How long the stock has been out · Excel</small></span></a>
+    <a role="menuitem" id="tplUsageXlsx" href="/3pl-consignment/api/reports/usage/"><i class="fas fa-file-excel"></i><span><strong>Surgery use</strong><small><span data-month-label>This month</span> · Excel</small></span></a>
+    <a role="menuitem" id="tplMonthlyPdf" href="/3pl-consignment/api/reports/monthly/"><i class="fas fa-file-pdf"></i><span><strong>Monthly reconciliation</strong><small><span data-month-label>This month</span> · PDF</small></span></a>
+    <button type="button" role="menuitem" id="tplExport"><i class="fas fa-file-csv"></i><span><strong>Shipment lines</strong><small>As filtered on the Shipments tab · CSV</small></span></button>
+    <p class="tpl-menu-note">Reports follow the country and hospital chosen in the filters; the month comes from Use &amp; returns.</p>
+</div>
+<div class="tpl-menu" id="tplMastersMenu" role="menu" aria-labelledby="tplMastersBtn" hidden>
+    <button type="button" role="menuitem" data-tpl="open-salespeople"><i class="fas fa-user-tie"></i><span><strong>Salespeople</strong><small>Who covers which country and account</small></span></button>
+    <button type="button" role="menuitem" data-tpl="open-consignees"><i class="fas fa-globe-europe"></i><span><strong>Countries</strong><small>Map each consignee to its country</small></span><span class="tpl-menu-badge" id="tplCountriesBadge" hidden></span></button>
+    <button type="button" role="menuitem" data-tpl="open-audit" id="tplAuditItem" hidden><i class="fas fa-clipboard-list"></i><span><strong>Audit log</strong><small>Who changed what, and when — admins only</small></span></button>
+</div>
+<div id="tplApp" data-csrf="{{ csrf_token }}">
+
+    <div id="tplViewing" class="tpl-viewing" hidden></div>
+    <div id="tplNotice" class="tpl-notice" hidden></div>
+
+    {# ── Tabs + filters: pinned under the navbar while the page scrolls ── #}
+    <div class="tpl-shell-mark" id="tplShellMark" aria-hidden="true"></div>
+    <div class="card tpl-shell" id="tplShell">
+        <div class="dash-tabs tpl-tabs" role="tablist" aria-label="3PL consignment sections">
+            <button type="button" class="dash-tab" role="tab" data-tab="tracker" aria-controls="tplPaneTracker"><i class="fas fa-tasks"></i> Tracker <span class="tpl-count tpl-count-warn" id="tplCountTracker"></span></button>
+            <button type="button" class="dash-tab" role="tab" data-tab="overview" aria-controls="tplPaneOverview"><i class="fas fa-globe-europe"></i> Overview</button>
+            <button type="button" class="dash-tab" role="tab" data-tab="hospitals" aria-controls="tplPaneHospitals"><i class="fas fa-hospital"></i> Hospitals <span class="tpl-count" id="tplCountHospitals"></span></button>
+            <button type="button" class="dash-tab" role="tab" data-tab="ageing" aria-controls="tplPaneAgeing"><i class="fas fa-hourglass-half"></i> Ageing</button>
+            <button type="button" class="dash-tab" role="tab" data-tab="shipments" aria-controls="tplPaneShipments"><i class="fas fa-list"></i> Shipments <span class="tpl-count" id="tplCountShipments"></span></button>
+            <button type="button" class="dash-tab" role="tab" data-tab="consumption" aria-controls="tplPaneConsumption"><i class="fas fa-exchange-alt"></i> Use &amp; returns <span class="tpl-count" id="tplCountConsumption"></span></button>
+            <button type="button" class="dash-tab" role="tab" data-tab="uploads" aria-controls="tplPaneUploads"><i class="fas fa-file-upload"></i> Uploads <span class="tpl-count" id="tplCountUploads"></span></button>
+        </div>
+        {% comment %}
+        One row: search first, then the narrowing selects and the ship-date range.
+        On a phone everything after the search folds behind the Filters button.
+        {% endcomment %}
+        <div class="tpl-filters" id="tplFilters" hidden>
+            <div class="tpl-search">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input type="search" id="tplSearch" placeholder="Search product, lot, serial, DN…" aria-label="Search shipments">
+            </div>
+            <button type="button" class="tpl-filter-toggle" id="tplFilterToggle" aria-expanded="false" aria-controls="tplFilterMore">
+                <i class="fas fa-filter"></i> Filters <span class="tpl-filter-n" id="tplFilterN" hidden></span>
+            </button>
+            <div class="tpl-filter-more" id="tplFilterMore">
+                <select id="tplCountry" aria-label="Country"><option value="">All countries</option></select>
+                <select id="tplConsignee" aria-label="Hospital or consignee"><option value="">All hospitals</option></select>
+                <select id="tplSales" aria-label="Salesperson"><option value="">All salespeople</option></select>
+                <div class="tpl-range" role="group" aria-label="Ship date range">
+                    <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+                    <input type="date" id="tplFrom" aria-label="Shipped from" title="Shipped from">
+                    <span class="tpl-range-sep" aria-hidden="true">–</span>
+                    <input type="date" id="tplTo" aria-label="Shipped to" title="Shipped to">
+                </div>
+                <button type="button" class="tpl-btn btn-ghost btn-sm" id="tplReset" hidden><i class="fas fa-times"></i> Clear</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="tplNoData" class="card empty-state tpl-nodata" hidden>
+        <i class="fas fa-truck-loading"></i>
+        <p><strong>No 3PL shipments yet</strong></p>
+        <p>Upload the Shipments Report exported from the 3PL system to see where every consigned unit went.</p>
+        <button type="button" class="tpl-btn btn-primary" data-tpl="upload"><i class="fas fa-file-upload"></i> Upload report</button>
+        <button type="button" class="tpl-btn btn-outline" data-tpl="manual"><i class="fas fa-file-signature"></i> Generate consignment note</button>
+    </div>
+
+    {# ── Tracker: what is pending, country → salesperson → account ── #}
+    <section class="tpl-pane" id="tplPaneTracker" data-pane="tracker" role="tabpanel" hidden>
+        <div id="tplTrackerOff" class="tpl-viewing" hidden><i class="fas fa-info-circle"></i><span>The tracker follows the latest data. Go back to the latest data to see what is pending.</span></div>
+        <div id="tplFlow" class="tpl-flow" aria-label="Document flow — pick a stage to see what is pending there"></div>
+        <div class="tpl-pane-bar">
+            <div class="filter-tabs" role="group" aria-label="Show">
+                <button type="button" class="filter-tab active" data-board="pending">Pending only</button>
+                <button type="button" class="filter-tab" data-board="all">Everything</button>
+            </div>
+            <span id="tplStageNote" class="tpl-stage-note" hidden></span>
+            <span class="tpl-muted tpl-board-hint">Pick a stage to narrow the board</span>
+            <button type="button" class="tpl-btn btn-outline btn-sm tpl-remind-btn" data-tpl="open-reminders"><i class="fas fa-envelope"></i> Email reminders</button>
+        </div>
+        <div id="tplBoard" class="tpl-board"></div>
+    </section>
+
+    {# ── Overview ─────────────────────────────────────────────────── #}
+    <section class="tpl-pane" id="tplPaneOverview" data-pane="overview" role="tabpanel" hidden>
+        {# The headline numbers live here only: the Tracker and Ageing carry their own. #}
+        <div id="tplKpis" class="tpl-kpis" hidden></div>
+        <div class="tpl-country-grid" id="tplCountries"></div>
+        <div class="tpl-grid-2 tpl-charts">
+            <div class="card">
+                <h2><i class="fas fa-calendar-alt" style="color:var(--tpl-purple)"></i> Units shipped per month</h2>
+                <div id="tplMonthly" class="tpl-months"></div>
+            </div>
+            <div class="card">
+                <h2><i class="fas fa-box-open" style="color:var(--tpl-orange)"></i> Most shipped products</h2>
+                <div id="tplProducts" class="tpl-bars"></div>
+            </div>
+        </div>
+    </section>
+
+    {# ── Hospitals ────────────────────────────────────────────────── #}
+    <section class="tpl-pane" id="tplPaneHospitals" data-pane="hospitals" role="tabpanel" hidden>
+        <p class="tpl-legend tpl-pane-note"><i class="fas fa-info-circle"></i> On hand today = shipped − used − returned / moved. Open a hospital to see its lots, record a use or set an expiry.</p>
+        <div id="tplConsignees" class="tpl-consignees"></div>
+    </section>
+
+    {# ── Shipping ageing: how long the stock on hand has been out ─── #}
+    <section class="tpl-pane" id="tplPaneAgeing" data-pane="ageing" role="tabpanel" hidden>
+        <div id="tplAgeOff" class="tpl-viewing" hidden><i class="fas fa-info-circle"></i><span>Ageing follows the latest data. Go back to the latest data to see it.</span></div>
+        <div id="tplAgeStrip" class="tpl-age-strip"></div>
+        <div class="card">
+            <div class="tpl-lines-head">
+                <h2 style="margin:0"><i class="fas fa-hourglass-half" style="color:var(--tpl-orange)"></i> Ageing by product</h2>
+                <button type="button" class="tpl-btn btn-ghost btn-sm" id="tplAgeClear" hidden><i class="fas fa-times"></i> All ages</button>
+            </div>
+            <p class="tpl-legend tpl-age-legend"><i class="fas fa-info-circle"></i> Days since shipped, for the stock still at the hospital — units without a serial leave first in, first out. Open a product to see where its oldest units are.</p>
+            <div class="table-responsive-wrap">
+                <table class="tpl-age-table">
+                    <thead id="tplAgeHead"></thead>
+                    <tbody id="tplAgeRows"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    {# ── Consumption ──────────────────────────────────────────────── #}
+    <section class="tpl-pane" id="tplPaneConsumption" data-pane="consumption" role="tabpanel" hidden>
+        <div id="tplConsumptionOff" class="tpl-viewing" hidden><i class="fas fa-info-circle"></i><span>Use and returns are recorded against the latest data. Go back to the latest data to record or review them.</span></div>
+        <div class="tpl-pane-bar">
+            <div class="tpl-mode tpl-ledger-switch" role="group" aria-label="Show">
+                <button type="button" class="tpl-mode-btn is-active" data-ledger="use" aria-pressed="true"><i class="fas fa-procedures"></i> Surgery use <span class="tpl-count" id="tplUseCount"></span></button>
+                <button type="button" class="tpl-mode-btn" data-ledger="return" aria-pressed="false"><i class="fas fa-undo-alt"></i> Returns <span class="tpl-count" id="tplReturnCount"></span></button>
+            </div>
+            <div class="tpl-pane-actions">
+                <label class="tpl-date"><span>Month</span><select id="tplMonth" aria-label="Month"></select></label>
+                <label class="form-check"><input type="checkbox" id="tplShowVoided"> Show voided</label>
+            </div>
+        </div>
+
+        <div class="card tpl-ledger-card" data-ledger-pane="use">
+            <div class="table-responsive-wrap">
+                <table class="tpl-use-table">
+                    <thead><tr><th>Surgery date</th><th>Hospital</th><th>Product</th><th>Lot / serial</th><th class="tpl-num">Qty</th><th>Patient / case ref</th><th>Usage form</th><th>Recorded</th><th></th></tr></thead>
+                    <tbody id="tplUseRows"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card tpl-ledger-card" data-ledger-pane="return" hidden>
+            <div class="table-responsive-wrap">
+                <table class="tpl-use-table">
+                    <thead><tr><th>Return date</th><th>Hospital</th><th>Product</th><th>Lot / serial</th><th class="tpl-num">Qty</th><th>Reason</th><th>3PL report</th><th>Recorded</th><th></th></tr></thead>
+                    <tbody id="tplReturnRows"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <details class="card tpl-balance-card" id="tplBalanceCard">
+            <summary>
+                <span class="tpl-balance-title"><i class="fas fa-balance-scale"></i> <span id="tplBalanceTitle">Stock balance</span></span>
+                <span class="tpl-balance-totals" id="tplBalanceTotals"></span>
+                <i class="fas fa-chevron-down tpl-balance-caret" aria-hidden="true"></i>
+            </summary>
+            <div class="table-responsive-wrap">
+                <table class="tpl-balance">
+                    <thead><tr><th>Hospital</th><th class="tpl-num">Opening</th><th class="tpl-num">+ Added</th><th class="tpl-num">− Used</th><th class="tpl-num">− Returned / moved</th><th class="tpl-num">= Closing</th></tr></thead>
+                    <tbody id="tplBalanceRows"></tbody>
+                </table>
+            </div>
+        </details>
+    </section>
+
+    {# ── Shipment lines ───────────────────────────────────────────── #}
+    <section class="tpl-pane" id="tplPaneShipments" data-pane="shipments" role="tabpanel" hidden>
+        <div class="card tpl-lines-card">
+            <div class="tpl-lines-head">
+                <div class="filter-tabs" id="tplStatusTabs" role="group" aria-label="Filter lines by status"></div>
+            </div>
+            <div class="table-responsive-wrap wide">
+                <table id="tplLines" class="display" style="width:100%">
+                    <thead>
+                        <tr>
+                            <th>Ship date</th>
+                            <th>Delivery note</th>
+                            <th>Hospital / consignee</th>
+                            <th>Product</th>
+                            <th>Lot</th>
+                            <th>Serial</th>
+                            <th>Qty</th>
+                            <th>Days out</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <details class="tpl-key">
+                <summary><i class="fas fa-info-circle"></i> What the statuses mean</summary>
+                <p class="tpl-legend">
+                    <b>At hospital</b> — the serial's latest shipment, so it is out at that hospital. <b>Moved on</b> — the same serial was shipped again later.
+                    <b>Returned</b> — shipment ID marked RETURN. Items without a serial number are counted per lot:
+                    <b>In stock · N left in lot</b>, <b>None left in lot</b>, or <b>Lot short</b> when more went out than came in.
+                    <span class="tpl-doc is-on">DN</span> <span class="tpl-doc is-on">POD</span> — the 3PL's delivery note and the proof of delivery on file (grey = pending). Open a delivery note to attach them or set its salesperson.</p>
+            </details>
+        </div>
+    </section>
+
+    {# ── Uploads ──────────────────────────────────────────────────── #}
+    <section class="tpl-pane" id="tplPaneUploads" data-pane="uploads" role="tabpanel" hidden>
+        <div class="card tpl-upload">
+            <div class="tpl-mode" role="group" aria-label="How to add shipments">
+                <button type="button" class="tpl-mode-btn" data-mode="bulk" aria-pressed="true"><i class="fas fa-file-excel"></i> Bulk upload</button>
+                <button type="button" class="tpl-mode-btn" data-mode="manual" aria-pressed="false"><i class="fas fa-keyboard"></i> Generate Consignment Note</button>
+            </div>
+
+            <div data-mode-pane="bulk">
+                <div id="tplDrop" class="import-panel tpl-drop" role="button" tabindex="0" aria-describedby="tplDropHint">
+                    <i class="fas fa-cloud-upload-alt" aria-hidden="true"></i>
+                    <div class="tpl-drop-title"><strong>Drop a Shipments Report or a Usage sheet</strong> — with its documents — or click to browse</div>
+                    <div id="tplDropHint" class="tpl-drop-hint">One .xlsx plus its documents (PDF / photo) in the same drop — with a Shipments Report the 3PL delivery notes and PODs, with a Usage sheet the usage forms / POs and sales invoices. The sheet says which file is which.</div>
+                    <div id="tplDropFile" class="tpl-drop-file" hidden></div>
+                </div>
+                <input type="file" id="tplFile" accept=".xlsx,.xlsm,.pdf,.jpg,.jpeg,.png,.webp,.heic" multiple hidden>
+                <div class="tpl-templates">
+                    <span class="tpl-muted">Templates:</span>
+                    <a class="tpl-link" href="/3pl-consignment/api/template/"><i class="fas fa-file-excel"></i> Shipments Report</a>
+                    <a class="tpl-link" href="/3pl-consignment/api/template/?kind=usage"><i class="fas fa-file-excel"></i> Usage sheet</a>
+                </div>
+            </div>
+
+            <form id="tplManualForm" class="tpl-manual" data-mode-pane="manual" novalidate hidden>
+                <div id="tplMnEditing" class="tpl-viewing" hidden><i class="fas fa-pen"></i><span id="tplMnEditingText"></span><button type="button" class="tpl-link" data-tpl="cancel-edit">Cancel edit</button></div>
+                <fieldset class="tpl-fs">
+                    <legend><i class="fas fa-truck"></i> Delivery note</legend>
+                    <div class="tpl-grid tpl-grid-4">
+                        <div class="form-group"><label for="tplMnDn">Delivery note number <span class="tpl-req">*</span></label><input type="text" id="tplMnDn" name="delivery_note" maxlength="50" autocomplete="off"></div>
+                        <div class="form-group"><label for="tplMnShipment">Shipment ID <span class="tpl-req">*</span></label><input type="text" id="tplMnShipment" name="shipment_id" maxlength="100" autocomplete="off" placeholder="RETURN in it marks a return"></div>
+                        <div class="form-group"><label for="tplMnDate">Ship date <span class="tpl-req">*</span></label><input type="date" id="tplMnDate" name="ship_date"></div>
+                        <div class="form-group"><label for="tplMnCompany">Company</label><input type="text" id="tplMnCompany" name="company" maxlength="100" placeholder="e.g. MERIL LIFE"></div>
+                        <div class="form-group tpl-span3"><label for="tplMnShipTo">Hospital / consignee <span class="tpl-req">*</span></label><input type="text" id="tplMnShipTo" name="ship_to_desc" list="tplShipToList" maxlength="255" autocomplete="off" placeholder="Pick one shipped to before, or type a new name"></div>
+                        <div class="form-group"><label for="tplMnShipCode">Ship-to code</label><input type="text" id="tplMnShipCode" name="ship_to_code" maxlength="50" autocomplete="off"></div>
+                    </div>
+                    <datalist id="tplShipToList"></datalist>
+                </fieldset>
+
+                <fieldset class="tpl-fs">
+                    <legend><i class="fas fa-user-tie"></i> Salesperson responsible</legend>
+                    <div class="tpl-grid">
+                        <div class="form-group"><label for="tplMnSalesName">Name</label><input type="text" id="tplMnSalesName" name="salesperson_name" list="tplSalesList" maxlength="150" autocomplete="off" placeholder="Pick from the master or type a new name"></div>
+                        <div class="form-group"><label for="tplMnSalesEmail">E-mail</label><input type="email" id="tplMnSalesEmail" name="salesperson_email" maxlength="254" autocomplete="off"></div>
+                        <div class="form-group"><label for="tplMnSalesPhone">Phone</label><input type="tel" id="tplMnSalesPhone" name="salesperson_phone" maxlength="50" autocomplete="off"></div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="tpl-fs">
+                    <legend><i class="fas fa-boxes"></i> Items</legend>
+                    <div class="form-group tpl-scan">
+                        <label for="tplMnScan"><i class="fas fa-barcode"></i> Scan a label to add it</label>
+                        <div class="tpl-scan-field">
+                            <input type="text" id="tplMnScan" autocomplete="off" placeholder="Scanner gun, or paste the label code">
+                            <button type="button" class="tpl-btn btn-outline tpl-cam-btn" data-cam="tplMnScan" aria-controls="tplMnCam" aria-pressed="false" hidden><i class="fas fa-camera"></i> <span>Camera</span></button>
+                        </div>
+                        <span class="field-hint" id="tplMnScanHint">Fills product, lot, serial and expiry — or type the lines below.</span>
+                        <div class="tpl-cam" id="tplMnCam" hidden></div>
+                    </div>
+                    <div class="tpl-items-bar">
+                        <button type="button" class="tpl-btn btn-outline btn-sm" data-tpl="import-items"><i class="fas fa-file-import"></i> Import items from Excel</button>
+                        <a class="tpl-link" href="/3pl-consignment/api/template/?kind=items"><i class="fas fa-file-excel"></i> Item list template</a>
+                        <span class="tpl-muted">or copy rows in Excel and paste them into the table</span>
+                    </div>
+                    <input type="file" id="tplMnItemsFile" accept=".xlsx,.xlsm" hidden>
+                    <div id="tplMnItemsResult" class="tpl-items-result" role="status" hidden></div>
+                    <div class="table-responsive-wrap">
+                        <table class="tpl-mn-lines">
+                            <thead><tr><th>Item code (GTIN) <span class="tpl-req">*</span></th><th>Description <span class="tpl-req">*</span></th><th>Lot</th><th>Serial</th><th>Qty <span class="tpl-req">*</span></th><th>Expiry</th><th><span class="tpl-sr">Remove</span></th></tr></thead>
+                            <tbody id="tplMnLines"></tbody>
+                        </table>
+                    </div>
+                    <div class="tpl-items-foot">
+                        <button type="button" class="tpl-btn btn-ghost btn-sm tpl-add-line" data-tpl="add-line"><i class="fas fa-plus"></i> Add line</button>
+                        <span class="tpl-muted" id="tplMnCount"></span>
+                        <button type="button" class="tpl-link tpl-danger-link" data-tpl="clear-lines" hidden id="tplMnClearLines"><i class="fas fa-times"></i> Remove all lines</button>
+                    </div>
+                </fieldset>
+
+                <fieldset class="tpl-fs">
+                    <legend><i class="fas fa-file-signature"></i> Documents</legend>
+                    <div class="tpl-doc-drops">
+                        <div>
+                            <div class="import-panel tpl-drop tpl-drop-sm" role="button" tabindex="0" data-mn-drop="dn">
+                                <span class="tpl-step-no">1</span>
+                                <i class="fas fa-file-alt" aria-hidden="true"></i>
+                                <div class="tpl-drop-title"><strong>Delivery note (3PL)</strong></div>
+                                <div class="tpl-drop-hint">From the 3PL partner, with the consignment fill-up</div>
+                            </div>
+                            <ul class="tpl-files" data-mn-list="dn"></ul>
+                        </div>
+                        <div>
+                            <div class="import-panel tpl-drop tpl-drop-sm" role="button" tabindex="0" data-mn-drop="pod">
+                                <span class="tpl-step-no">2</span>
+                                <i class="fas fa-file-signature" aria-hidden="true"></i>
+                                <div class="tpl-drop-title"><strong>Proof of delivery</strong></div>
+                                <div class="tpl-drop-hint">The signed delivery note back from the hospital</div>
+                            </div>
+                            <ul class="tpl-files" data-mn-list="pod"></ul>
+                        </div>
+                    </div>
+                    <span class="field-hint">PDF or photo, up to 10 files of 10 MB each. Optional now — anything missing shows as pending on the Tracker. Uploads 3 and 4 (usage form / PO, sales invoice) come with the surgery use.</span>
+                    <input type="file" id="tplMnFiles" multiple hidden>
+                </fieldset>
+
+                <label class="form-check tpl-replace" id="tplMnReplaceWrap" hidden><input type="checkbox" id="tplMnReplace"> <span id="tplMnReplaceText"></span></label>
+                <div id="tplMnError" class="tpl-form-error" role="alert" hidden></div>
+                <div class="tpl-modal-actions">
+                    <button type="reset" class="tpl-btn btn-gray">Clear</button>
+                    <button type="submit" class="tpl-btn btn-primary" id="tplMnSave"><i class="fas fa-save"></i> Save delivery</button>
+                </div>
+            </form>
+
+            <div id="tplUploadResult" class="tpl-upload-result" hidden></div>
+        </div>
+
+        <div class="card">
+            <h2><i class="fas fa-history" style="color:var(--tpl-primary)"></i> Upload history</h2>
+            <div class="table-responsive-wrap">
+                <table class="tpl-history">
+                    <thead>
+                        <tr><th>File</th><th>Uploaded</th><th>Ship dates</th><th>Contents</th><th>In latest data</th><th></th></tr>
+                    </thead>
+                    <tbody id="tplHistory"><tr><td colspan="6" class="tpl-muted">Loading…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>
+
+{# ── Record consumption ──────────────────────────────────────────────── #}
+<div id="tplUseModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplUseTitle">
+    <div class="modal-box md">
+        <div class="modal-header">
+            <h2 id="tplUseTitle"><i class="fas fa-minus-circle" style="color:var(--tpl-danger)"></i> <span id="tplUseTitleText">Record consumption</span></h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <form id="tplUseForm" novalidate>
+            <div class="tpl-mode tpl-use-kind" role="group" aria-label="What happened to it">
+                <button type="button" class="tpl-mode-btn is-active" data-use-kind="use" aria-pressed="true"><i class="fas fa-procedures"></i> Used in surgery</button>
+                <button type="button" class="tpl-mode-btn" data-use-kind="return" aria-pressed="false"><i class="fas fa-undo-alt"></i> Returned by the hospital</button>
+            </div>
+            <div class="form-group">
+                <label for="tplUseScan"><i class="fas fa-barcode"></i> Scan the product label</label>
+                <div class="tpl-scan-field">
+                    <input type="text" id="tplUseScan" autocomplete="off" placeholder="Scanner gun, or paste the label code">
+                    <button type="button" class="tpl-btn btn-outline tpl-cam-btn" data-cam="tplUseScan" aria-controls="tplUseCam" aria-pressed="false" hidden><i class="fas fa-camera"></i> <span>Camera</span></button>
+                </div>
+                <span class="field-hint" id="tplUseScanHint">Fills in product, lot, serial and expiry. Optional — you can also pick them below.</span>
+                <div class="tpl-cam" id="tplUseCam" hidden></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label for="tplUseHospital">Hospital</label><select id="tplUseHospital" required></select></div>
+                <div class="form-group"><label for="tplUseDate" id="tplUseDateLabel">Surgery date</label><input type="date" id="tplUseDate" required></div>
+            </div>
+            <div class="form-group"><label for="tplUseLot">Product and lot</label><select id="tplUseLot" required></select></div>
+            <div class="form-row">
+                <div class="form-group" id="tplUseSerialWrap"><label for="tplUseSerial">Serial number</label><select id="tplUseSerial"></select></div>
+                <div class="form-group"><label for="tplUseQty" id="tplUseQtyLabel">Quantity used</label><input type="number" id="tplUseQty" min="1" step="1" value="1" required></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" data-use-only>
+                    <label for="tplUsePatient">Patient / case reference</label>
+                    <input type="text" id="tplUsePatient" maxlength="100" placeholder="e.g. hospital case number">
+                    <span class="field-hint">An ID only — never the patient's name.</span>
+                </div>
+                <div class="form-group"><label for="tplUseNotes" id="tplUseNotesLabel">Notes</label><input type="text" id="tplUseNotes" maxlength="500" placeholder="Optional"></div>
+            </div>
+            <div class="form-row" data-use-only>
+                <div class="form-group">
+                    <label for="tplUseFormFile"><span class="tpl-step-no">3</span> Usage form / PO</label>
+                    <input type="file" id="tplUseFormFile" multiple>
+                </div>
+                <div class="form-group">
+                    <label for="tplUseInvoiceFile"><span class="tpl-step-no">4</span> Sales invoice</label>
+                    <input type="file" id="tplUseInvoiceFile" multiple>
+                </div>
+            </div>
+            <span class="field-hint tpl-use-docs-hint" id="tplUseDocsHint" data-use-only>Both are per hospital per day. Optional now — the day stays pending on the Tracker until they are attached.</span>
+            <span class="field-hint" data-return-only hidden>Takes the units out of the hospital's stock now. When a 3PL Shipments Report later lists this return, it settles this entry — the units go out once.</span>
+            <div id="tplUsePreview" class="tpl-use-preview" aria-live="polite"></div>
+            <div id="tplUseError" class="tpl-form-error" role="alert" hidden></div>
+            <div class="tpl-modal-actions">
+                <button type="button" class="tpl-btn btn-gray" data-tpl="close-modal">Cancel</button>
+                <button type="submit" class="tpl-btn btn-danger" id="tplUseSave"><i class="fas fa-minus"></i> <span id="tplUseSaveText">Deduct from stock</span></button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ── Edit a submitted use or return (3PL admins) ─────────────────────── #}
+<div id="tplEditModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplEditTitle">
+    <div class="modal-box sm">
+        <div class="modal-header">
+            <h2 id="tplEditTitle"><i class="fas fa-pen" style="color:var(--tpl-primary)"></i> <span id="tplEditTitleText">Edit entry</span></h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <form id="tplEditForm" novalidate>
+            <p class="tpl-modal-intro" id="tplEditWhat"></p>
+            <div class="form-row">
+                <div class="form-group"><label for="tplEditDate" id="tplEditDateLabel">Date</label><input type="date" id="tplEditDate" required></div>
+                <div class="form-group"><label for="tplEditQty">Quantity</label><input type="number" id="tplEditQty" min="1" step="1" required></div>
+            </div>
+            <div class="form-group" id="tplEditSerialWrap"><label for="tplEditSerial">Serial number</label><select id="tplEditSerial"></select></div>
+            <div class="form-group" id="tplEditPatientWrap"><label for="tplEditPatient">Patient / case reference</label><input type="text" id="tplEditPatient" maxlength="100" placeholder="An ID only — never the patient's name"></div>
+            <div class="form-group"><label for="tplEditNotes" id="tplEditNotesLabel">Notes</label><input type="text" id="tplEditNotes" maxlength="500"></div>
+            <span class="field-hint">Hospital, product and lot stay as they are — for those, void the entry and record it again. The change is checked against stock and kept in the audit log.</span>
+            <div id="tplEditError" class="tpl-form-error" role="alert" hidden></div>
+            <div class="tpl-modal-actions">
+                <button type="button" class="tpl-btn btn-gray" data-tpl="close-modal">Cancel</button>
+                <button type="submit" class="tpl-btn btn-primary" id="tplEditSave"><i class="fas fa-save"></i> Save changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ── Audit log (3PL admins) ──────────────────────────────────────────── #}
+<div id="tplAuditModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplAuditTitle">
+    <div class="modal-box lg tpl-audit-modal">
+        <div class="modal-header">
+            <h2 id="tplAuditTitle"><i class="fas fa-clipboard-list" style="color:var(--tpl-primary)"></i> Audit log</h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <form id="tplAuditFilters" class="tpl-audit-filters" novalidate>
+            <input type="search" id="tplAuditQ" placeholder="Who, or what — a DN, hospital, product…" aria-label="Search the log">
+            <select id="tplAuditAction" aria-label="Action"><option value="">Every action</option></select>
+            <label class="tpl-date"><span>From</span><input type="date" id="tplAuditFrom"></label>
+            <label class="tpl-date"><span>To</span><input type="date" id="tplAuditTo"></label>
+        </form>
+        <div class="table-responsive-wrap">
+            <table class="tpl-table tpl-audit">
+                <thead><tr><th>When</th><th>Who</th><th>Action</th><th>What</th><th>Details</th></tr></thead>
+                <tbody id="tplAuditRows"></tbody>
+            </table>
+        </div>
+        <div class="tpl-audit-more"><button type="button" class="tpl-btn btn-outline btn-sm" id="tplAuditMore" hidden>Load older entries</button></div>
+    </div>
+</div>
+
+{# ── Void a consumption entry ────────────────────────────────────────── #}
+<div id="tplVoidModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplVoidTitle">
+    <div class="modal-box sm">
+        <div class="modal-header">
+            <h2 id="tplVoidTitle"><i class="fas fa-undo" style="color:var(--tpl-warning-dark)"></i> Void entry</h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <form id="tplVoidForm" novalidate>
+            <p class="tpl-modal-intro" id="tplVoidWhat"></p>
+            <div class="form-group"><label for="tplVoidReason">Reason</label><input type="text" id="tplVoidReason" maxlength="255" required placeholder="e.g. entered against the wrong hospital"></div>
+            <div id="tplVoidError" class="tpl-form-error" role="alert" hidden></div>
+            <div class="tpl-modal-actions">
+                <button type="button" class="tpl-btn btn-gray" data-tpl="close-modal">Cancel</button>
+                <button type="submit" class="tpl-btn btn-warning"><i class="fas fa-undo"></i> Void and return to stock</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ── Lot expiry ──────────────────────────────────────────────────────── #}
+<div id="tplExpiryModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplExpiryTitle">
+    <div class="modal-box sm">
+        <div class="modal-header">
+            <h2 id="tplExpiryTitle"><i class="fas fa-hourglass-half" style="color:var(--tpl-orange)"></i> Lot expiry</h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <form id="tplExpiryForm" novalidate>
+            <p class="tpl-modal-intro" id="tplExpiryWhat"></p>
+            <div class="form-group"><label for="tplExpiryDate">Expiry date</label><input type="date" id="tplExpiryDate"></div>
+            <div id="tplExpiryError" class="tpl-form-error" role="alert" hidden></div>
+            <div class="tpl-modal-actions">
+                <button type="button" class="tpl-btn btn-gray" id="tplExpiryClear">Clear</button>
+                <button type="submit" class="tpl-btn btn-primary"><i class="fas fa-check"></i> Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ── One delivery note: salesperson + delivery confirmation ─────────── #}
+<div id="tplDnModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplDnTitle">
+    <div class="modal-box lg tpl-modal tpl-dn-modal">
+        <div class="modal-header">
+            <h2 id="tplDnTitle"><i class="fas fa-file-invoice" style="color:var(--tpl-primary)"></i> Delivery note <span id="tplDnNumber"></span></h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <div id="tplDnBody" aria-live="polite"></div>
+    </div>
+</div>
+
+{# ── One account: its notes, days of use and stock ───────────────────── #}
+<div id="tplAccountModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplAccountTitle">
+    <div class="modal-box lg tpl-modal tpl-dn-modal">
+        <div class="modal-header">
+            <h2 id="tplAccountTitle"><i class="fas fa-hospital" style="color:var(--tpl-primary)"></i> <span id="tplAccountName"></span></h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <div id="tplAccountBody" aria-live="polite"></div>
+    </div>
+</div>
+
+{# ── One day of surgery use at one hospital, and its usage form ──────── #}
+<div id="tplUsageModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplUsageTitle">
+    <div class="modal-box md">
+        <div class="modal-header">
+            <h2 id="tplUsageTitle"><i class="fas fa-file-signature" style="color:var(--tpl-purple)"></i> Usage <span id="tplUsageWhat"></span></h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <div id="tplUsageBody" aria-live="polite"></div>
+    </div>
+</div>
+
+{# Every "attach" button opens this picker; data-* on it says where the files go. #}
+<input type="file" id="tplDocFiles" multiple hidden>
+
+{# ── Email reminders: the documents still to upload, per person ────── #}
+<div id="tplRemindModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplRemindTitle">
+    <div class="modal-box lg">
+        <div class="modal-header">
+            <h2 id="tplRemindTitle"><i class="fas fa-envelope"></i> Email reminders</h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <div id="tplRemindTest" class="tpl-remind-test" hidden></div>
+        <div id="tplRemindBody" aria-live="polite"></div>
+        <div id="tplRemindError" class="tpl-form-error" role="alert" hidden></div>
+        <div class="tpl-modal-actions">
+            <button type="button" class="tpl-btn btn-gray" data-tpl="close-modal">Cancel</button>
+            <button type="button" class="tpl-btn btn-primary" id="tplRemindGo" disabled><i class="fas fa-paper-plane"></i> Send</button>
+        </div>
+    </div>
+</div>
+
+{# ── Delete an upload: shows what it would remove before it does ────── #}
+<div id="tplDelUploadModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplDelUploadTitle">
+    <div class="modal-box md">
+        <div class="modal-header">
+            <h2 id="tplDelUploadTitle"><i class="fas fa-trash-alt" style="color:var(--tpl-danger)"></i> Delete upload</h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <div id="tplDelUploadBody" aria-live="polite"></div>
+        <div id="tplDelUploadError" class="tpl-form-error" role="alert" hidden></div>
+        <div class="tpl-modal-actions">
+            <button type="button" class="tpl-btn btn-gray" data-tpl="close-modal">Cancel</button>
+            <button type="button" class="tpl-btn btn-danger" id="tplDelUploadGo" disabled><i class="fas fa-trash-alt"></i> Delete upload</button>
+        </div>
+    </div>
+</div>
+
+{# ── Salesperson master + account assignments ────────────────────────── #}
+<div id="tplSalesModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplSalesTitle">
+    <div class="modal-box lg tpl-modal tpl-sales-modal">
+        <div class="modal-header">
+            <h2 id="tplSalesTitle"><i class="fas fa-user-tie" style="color:var(--tpl-primary)"></i> Salespeople</h2>
+            <button type="button" class="modal-close" data-tpl="close-modal" aria-label="Close">&#x2715;</button>
+        </div>
+        <p class="tpl-modal-intro">
+            Who covers which country, and which account belongs to whom. Optional — without it the board reads the names on the delivery notes.
+            It keeps itself current: naming a salesperson anywhere on this page adds them here.
+        </p>
+        <div class="tpl-mode" role="group" aria-label="Master">
+            <button type="button" class="tpl-mode-btn is-active" data-sales-tab="people" aria-pressed="true"><i class="fas fa-users"></i> People <span class="tpl-count" id="tplSalesCountPeople"></span></button>
+            <button type="button" class="tpl-mode-btn" data-sales-tab="accounts" aria-pressed="false"><i class="fas fa-hospital"></i> Accounts <span class="tpl-count" id="tplSalesCountAccounts"></span></button>
+        </div>
+        <div id="tplSalesError" class="tpl-form-error" role="alert" hidden></div>
+        <div data-sales-pane="people">
+            <div class="table-responsive-wrap">
+                <table class="tpl-map-table tpl-sales-table">
+                    <thead><tr><th>Name</th><th>Role</th><th>Country</th><th>E-mail</th><th>Phone</th><th class="tpl-num">Accounts</th><th>Active</th><th></th></tr></thead>
+                    <tbody id="tplSalesRows"><tr><td colspan="8" class="tpl-muted">Loading…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+        <div data-sales-pane="accounts" hidden>
+            <div class="table-responsive-wrap">
+                <table class="tpl-map-table tpl-sales-table">
+                    <thead><tr><th>Account</th><th>Salesperson</th><th>From</th><th>History</th></tr></thead>
+                    <tbody id="tplAccountRows"></tbody>
+                </table>
+            </div>
+        </div>
+        <datalist id="tplSalesCountryList"></datalist>
+    </div>
+</div>
+{# Salesperson names from the master, offered wherever a salesperson is typed. #}
+<datalist id="tplSalesList"></datalist>
+
+{# ── Consignee → country mapping ─────────────────────────────────────── #}
+<div id="tplConsigneeModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tplConsigneeTitle">
+    <div class="modal-box lg tpl-modal">
+        <div class="modal-header">
+            <h2 id="tplConsigneeTitle"><i class="fas fa-globe-europe" style="color:var(--tpl-primary)"></i> Consignees &amp; countries</h2>
+            <button type="button" class="modal-close" data-tpl="close-consignees" aria-label="Close">&#x2715;</button>
+        </div>
+        <p class="tpl-modal-intro">
+            The 3PL report has no country column, so each ship-to party is mapped here.
+            <span class="badge badge-yellow">Auto</span> means the country was read from the company's legal form (Kft. → Hungary, UAB → Lithuania…) — confirm or correct it.
+            Give two spellings the same <em>Group as</em> name to merge them into one hospital.
+        </p>
+        <datalist id="tplCountryList"></datalist>
+        <datalist id="tplNameList"></datalist>
+        <div class="table-responsive-wrap">
+            <table class="tpl-map-table">
+                <thead>
+                    <tr><th>In the 3PL report</th><th>Group as</th><th>Country</th><th></th></tr>
+                </thead>
+                <tbody id="tplConsigneeRows"><tr><td colspan="4" class="tpl-muted">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'js/datatables-2.0.8.min.js' %}"></script>
+{# 3PL's own camera reader and its own copy of html5-qrcode: SA Product Scanning's are not shared. #}
+<script src="{% static 'threepl_consignment/js/camera.js' %}" data-lib="{% static 'threepl_consignment/vendor/html5-qrcode.min.js' %}"></script>
+<script src="{% static 'threepl_consignment/js/threepl.js' %}"></script>
+{% endblock %}

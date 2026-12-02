@@ -1,0 +1,35 @@
+{% load e2c %}
+<div class="e2c-line-head" data-e2c-line-heading="{{ o.order_number }} · {{ o.sap_code }}">
+  <span class="e2c-step e2c-tone--{{ o.step|line_stage }}">{{ o.status }}</span>
+  <span class="e2c-muted">{{ o.reason }}</span>
+</div>
+
+<div class="e2c-facts">
+  <div class="e2c-fact"><span>Customer</span><b>{{ o.sold_to_name|default:"—" }}</b></div>
+  <div class="e2c-fact"><span>Country</span><b>{{ o.country|default:"—" }}</b></div>
+  <div class="e2c-fact"><span>Material</span><b title="{{ o.description|default:'' }}">{{ o.sap_code }}</b></div>
+  <div class="e2c-fact"><span>Ordered · pending</span><b>{{ o.order_qty|cell|default:"0" }} · {{ o.pending_qty|cell|default:"0" }}</b></div>
+  <div class="e2c-fact"><span>Stock · WIP · TBM</span><b>{{ o.split|join:" · "|default:"—" }}</b></div>
+  <div class="e2c-fact"><span>Owner</span><b>{{ o.owner }}</b></div>
+  <div class="e2c-fact"><span>Open for</span><b>{% if o.age is not None %}{{ o.age }} day{{ o.age|pluralize }}{% else %}closed{% endif %}</b></div>
+</div>
+
+<ol class="e2c-journey">
+  {% for m in milestones %}
+  <li class="{% if m.done %}is-done{% endif %}">
+    <span class="e2c-journey-dot">{% if m.done %}<i class="fas fa-check"></i>{% endif %}</span>
+    <span class="e2c-journey-label">{{ m.label }}</span>
+    <span class="e2c-journey-date">{{ m.date|cell }}</span>
+    <span class="e2c-journey-text">{{ m.text }}</span>
+  </li>
+  {% endfor %}
+</ol>
+
+<details class="e2c-details">
+  <summary>All fields</summary>
+  <div class="e2c-table-wrap e2c-table-wrap--flat" style="margin-top:.8rem">
+    <table class="e2c-table e2c-kv">
+      <tbody>{% for label, value in fields %}<tr><th>{{ label }}</th><td>{{ value|cell }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</details>

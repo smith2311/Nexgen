@@ -1,0 +1,212 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}User Master — Subsidiary Logistics Cost{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/subsidiary_logistic/user_master.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- CONFIG for JS -->
+<script>
+const UM_CONFIG = {
+  me: {{ me }},
+  urls: {
+    list:   "{% url 'sub:user_list_api' %}",
+    search: "{% url 'sub:user_search_api' %}",
+    assign: "{% url 'sub:user_assign_api' %}",
+    role:   "{% url 'sub:user_role_api' 0 %}",
+  },
+};
+</script>
+
+<div class="lm-page">
+
+  <!-- ═══ PAGE HEADER ═══ -->
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'sub:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        Subsidiary Logistics Cost
+      </a>
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-users-gear"></i> User Master</h1>
+          <p>Who can open Subsidiary Logistics Cost, and who administers it</p>
+        </div>
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statTotal">—</div>
+            <div class="lm-hstat-lbl">Users</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statAdmin">—</div>
+            <div class="lm-hstat-lbl">Admins</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statViewer">—</div>
+            <div class="lm-hstat-lbl">Viewers</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    <div class="um-auto fi fi-1">
+      <div class="um-auto-hd"><i class="fas fa-circle-info"></i> What each role can do</div>
+      <div class="um-auto-grid">
+        <div><span class="badge badge-purple">Admin</span>
+          Uploads data, edits and removes records, and manages users on this screen.</div>
+        <div><span class="badge badge-green">Viewer</span>
+          Opens the dashboard and records, and exports to Excel. Cannot change data.</div>
+      </div>
+      <p class="um-auto-note"><i class="fas fa-circle-info"></i>
+        Superusers are always Admins and cannot be changed here. You cannot change
+        your own role, so the module is never left without an Admin.</p>
+    </div>
+
+    <div class="filter-bar fi fi-1">
+      <div class="search-wrap">
+        <i class="fas fa-search"></i>
+        <input type="text" id="listSearch" aria-label="Search users"
+               placeholder="Search name, email or username…">
+      </div>
+      <div class="um-role-filter" role="group" aria-label="Filter by role" id="roleFilter">
+        <button type="button" data-role="" aria-pressed="true">All</button>
+        <button type="button" data-role="admin" aria-pressed="false">Admin</button>
+        <button type="button" data-role="viewer" aria-pressed="false">Viewer</button>
+      </div>
+    </div>
+
+    <div class="actions-bar fi fi-2">
+      <div class="actions-left">
+        <button class="btn btn-navy btn-sm" onclick="openAdd()">
+          <i class="fas fa-user-plus"></i> Add User
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="loadList()">
+          <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+      </div>
+      <div class="record-count" id="recordCountBadge">Loading…</div>
+    </div>
+
+    <div class="tbl-wrap fi fi-3">
+      <div class="tbl-head">
+        <div>Name</div>
+        <div>Email</div>
+        <div>Role</div>
+        <div>Last sign-in</div>
+        <div>Actions</div>
+      </div>
+      <div id="tblBody">
+        <div class="loading-overlay"><span class="loading-spinner"></span> Loading…</div>
+      </div>
+      <div class="pagi">
+        <div class="pagi-info" id="pagiInfo">—</div>
+        <div class="pagi-btns" id="pagiBtns"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+
+<!-- ═══ ADD / EDIT MODAL ═══ -->
+<div class="lmodal-overlay" id="editModalOverlay">
+  <form class="lmodal" id="umForm" style="max-width:540px" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)"><i class="fas fa-user-plus"></i></div>
+      <div>
+        <h3 style="color:var(--blue)" id="editModalTitle">Add User</h3>
+        <p style="color:var(--navy)" id="editModalSubtitle">Give a user access to this module</p>
+      </div>
+      <button type="button" onclick="closeEditModal()" class="um-modal-x" aria-label="Close">×</button>
+    </div>
+
+    <div class="lmodal-body">
+      <div class="form-field" id="userPickField">
+        <label class="form-label" for="userSearch">User <span class="req">*</span></label>
+        <div class="um-pick">
+          <input type="text" id="userSearch" class="form-input" autocomplete="off"
+                 placeholder="Type a name or email…" role="combobox"
+                 aria-expanded="false" aria-controls="userResults" aria-autocomplete="list">
+          <ul class="um-results" id="userResults" role="listbox" hidden></ul>
+        </div>
+        <span class="form-hint">Only people who have signed in to the platform at least once are listed.</span>
+        <span class="form-error" data-err="user"></span>
+      </div>
+
+      <div class="um-picked" id="userPicked" hidden></div>
+
+      <fieldset class="um-roles">
+        <legend class="form-label">Role <span class="req">*</span></legend>
+        <label class="um-role">
+          <input type="radio" name="role" value="admin">
+          <span><b>Admin</b><small>Upload, edit and remove records; manage users.</small></span>
+        </label>
+        <label class="um-role">
+          <input type="radio" name="role" value="viewer">
+          <span><b>Viewer</b><small>Dashboard, records and Excel export. Read only.</small></span>
+        </label>
+        <span class="form-error" data-err="role"></span>
+      </fieldset>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeEditModal()">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" onclick="submitEditModal(this)">
+        <i class="fas fa-save"></i> Save
+      </button>
+    </div>
+  </form>
+</div>
+
+
+<!-- ═══ REMOVE MODAL ═══ -->
+<div class="lmodal-overlay" id="deleteModalOverlay">
+  <div class="lmodal">
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-user-minus"></i></div>
+      <div>
+        <h3>Remove User</h3>
+        <p>Takes away access to Subsidiary Logistics Cost</p>
+      </div>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner warn" style="margin-bottom:0">
+        <i class="fas fa-exclamation-triangle" style="color:var(--amber)"></i>
+        <span>The platform account itself is not deleted, and the records they uploaded stay.</span>
+      </div>
+      <div class="lmodal-record">
+        <div class="um-record-hdr">User</div>
+        <div id="deleteModalRows"></div>
+      </div>
+    </div>
+    <div class="lmodal-footer">
+      <button class="btn btn-ghost" onclick="closeDeleteModal()">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+      <button class="btn btn-red" onclick="confirmDelete(this)">
+        <i class="fas fa-user-minus"></i> Remove
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="lm-toast" id="lmToast">
+  <i class="fas fa-check-circle"></i>
+  <span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/subsidiary_logistic/user_master.js' %}"></script>
+{% endblock %}

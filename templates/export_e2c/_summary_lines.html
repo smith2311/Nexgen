@@ -1,0 +1,24 @@
+{% load e2c %}
+<div class="e2c-lines">
+  <div class="e2c-lines-head"><span>Material</span><span class="num">Ordered</span><span class="num">Pending</span><span></span></div>
+  {% for o in lines %}
+  <div class="e2c-lrow{% if forloop.counter > first %} is-extra{% endif %}" role="button" tabindex="0"
+       data-e2c-line="{% url 'e2c:run_line' run.pk o.pk %}" title="Open the line's journey and every field">
+    <span class="e2c-lrow-main">
+      <span class="e2c-lrow-top"><span class="e2c-lrow-code">{{ o.sap_code }}</span>
+        {% if show_status %}<span class="e2c-step e2c-tone--{{ o.tone }}" title="{{ o.status }}">{{ o.short }}</span>{% endif %}
+        {% if show_age and o.status_age is not None %}<span class="e2c-age{% if o.age_level %} e2c-age--{{ o.age_level }}{% endif %}">{{ o.status_age }}d</span>{% endif %}</span>
+      <span class="e2c-lrow-desc" title="{{ o.description|default:'' }}">{{ o.description|default:"" }}</span>
+      <span class="e2c-lrow-meta">{{ o.latest }}{% if o.latest_date %} · {{ o.latest_date|cell }}{% endif %}{% if o.split %} · {{ o.split|join:" · " }}{% endif %}</span>
+    </span>
+    <span class="e2c-lrow-q">{{ o.order_qty|cell|default:"—" }}</span>
+    <span class="e2c-lrow-q{% if o.pending_qty %} is-pending{% endif %}">{{ o.pending_qty|cell|default:"—" }}</span>
+    <span class="e2c-lrow-go" aria-hidden="true"><i class="fas fa-chevron-right"></i></span>
+  </div>
+  {% empty %}
+  <div class="e2c-empty">No lines.</div>
+  {% endfor %}
+  {% if lines|length > first %}
+  <button type="button" class="e2c-lines-more" data-e2c-more>Show all {{ lines|length }} lines</button>
+  {% endif %}
+</div>

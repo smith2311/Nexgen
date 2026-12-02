@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% load static %}
+{% load payment_tracker_tags %}
+
+{% block title %}Payment Tracker{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'payment_tracker/css/payment_tracker.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="pt-page">
+  <header class="pt-header">
+    <div class="pt-heading">
+      <p class="pt-eyebrow">GLOBAL SCM · SERVICE PROVIDER PAYMENTS</p>
+      <h1>Payment Tracker</h1>
+      {% if selected_upload %}
+      <p class="pt-subtitle">{{ selected_upload.original_name }} <span>·</span> {{ selected_upload.total_rows }} bills <span>·</span> every amount converted to INR at the rate on its own invoice date</p>
+      {% else %}
+      <p class="pt-subtitle">Upload the bill-level workbook to see payments and pending amounts in INR.</p>
+      {% endif %}
+    </div>
+    {% if can_upload %}
+    <form method="post" action="{% url 'payment_tracker:upload' %}" enctype="multipart/form-data" class="pt-upload-form">
+      {% csrf_token %}
+      <label class="pt-file-pick" for="ptFile">
+        <span class="pt-file-icon" aria-hidden="true"><i class="fa-solid fa-cloud-arrow-up"></i></span>
+        <span><strong id="ptFileName">Choose payment file</strong><small>Excel or CSV</small></span>
+      </label>
+      <input id="ptFile" name="payment_file" type="file" accept=".xlsx,.xlsm,.csv" required>
+      <a class="pt-template-download" href="{% url 'payment_tracker:upload_template' %}" title="Download a blank upload template">
+        <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i>
+        <span>Template</span>
+      </a>
+      <button class="pt-button" type="submit" id="ptUploadBtn">Upload <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+    {% if can_manage_masters %}
+    <a class="pt-button pt-button-quiet" href="{% url 'payment_tracker:country_master' %}">
+      <i class="fa-solid fa-globe" aria-hidden="true"></i> Country master
+    </a>
+    <a class="pt-button pt-button-quiet" href="{% url 'payment_tracker:vendor_master' %}">
+      <i class="fa-solid fa-truck-field" aria-hidden="true"></i> Vendor master
+    </a>
+    {% endif %}
+    {% if is_payment_tracker_admin %}
+    <a class="pt-button pt-button-quiet" href="{% url 'payment_tracker:users' %}">
+      <i class="fa-solid fa-user-shield" aria-hidden="true"></i> Users
+    </a>
+    {% endif %}
+  </header>
+
+  {% if messages %}
+  <div class="pt-messages" role="status">
+    {% for message in messages %}<div class="pt-message pt-message-{{ message.tags }}">{{ message }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
+  {% if selected_upload %}
+  <form method="get" class="pt-filters" aria-label="Filter the dashboard">
+    <div class="pt-filter-title"><i class="fa-solid fa-filter" aria-hidden="true"></i>Filters</div>
+    {% if uploads|length > 1 %}
+    <label>Upload
+      <select name="upload">
+        {% for u in uploads %}<option value="{{ u.pk }}" {% if u.pk == selected_upload.pk %}selected{% endif %}>{{ u.original_name }} · {{ u.created_at|date:"d M" }}</option>{% endfor %}
+      </select>
+    </label>
+    {% else %}<input type="hidden" name="upload" value="{{ selected_upload.pk }}">{% endif %}
+    <label>From
+      <select name="from"><option value="">First month{% if period_options %} ({{ period_options.0.label }}){% endif %}</option>
+        {% for m in period_options %}<option value="{{ m.key }}" {% if m.key == filters.from %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>To
+      <select name="to"><option value="">Last month{% if period_options %} ({{ period_options|last|get_item:'label' }}){% endif %}</option>
+        {% for m in period_options %}<option value="{{ m.key }}" {% if m.key == filters.to %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Continent
+      <select name="continent"><option value="">All continents</option>
+        {% for c in continent_options %}<option value="{{ c.key }}" {% if c.key == filters.continent %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Country
+      <select name="country"><option value="">All countries ({{ country_options|length }})</option>
+        {% for c in country_options %}<option value="{{ c }}" {% if c == filters.country %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Quarter
+      <select name="quarter"><option value="">All quarters</option>
+        {% for q in quarter_options %}<option value="{{ q.key }}" {% if q.key == filters.quarter %}selected{% endif %}>{{ q.label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if filters.status %}<input type="hidden" name="status" value="{{ filters.status }}">{% endif %}
+    {% if filters.service %}<input type="hidden" name="service" value="{{ filters.service }}">{% endif %}
+    {% if filters.q %}<input type="hidden" name="q" value="{{ filters.q }}">{% endif %}
+    {% if has_scope_filters %}<a class="pt-reset" href="?upload={{ selected_upload.pk }}">Reset</a>{% endif %}
+    <button type="submit" class="pt-button pt-button-quiet"><i class="fa-solid fa-check" aria-hidden="true"></i> Apply</button>
+  </form>
+  {% endif %}
+
+  <section class="pt-kpis" aria-label="Payment summary">
+    <a class="pt-kpi{% if not filters.status %} pt-kpi-selected{% endif %}" href="?{{ kpi_links.total }}#ptDetailsTitle" aria-label="Show all applicable bills" {% if not filters.status %}aria-current="page"{% endif %}>
+      <span class="pt-kpi-label">Total bills</span>
+      <span class="pt-kpi-icon" aria-hidden="true"><i class="fa-solid fa-file-invoice"></i></span>
+      <strong>{{ summary.total_bills }}</strong>
+      <small>₹ {{ summary.total.total|inr }}{% if summary.total.unknown %} · {{ summary.total.unknown }} unconverted{% endif %}</small>
+      <span class="pt-kpi-note">Total invoices processed <b>100%</b></span>
+    </a>
+    <a class="pt-kpi pt-kpi-paid{% if filters.status == 'PAID' %} pt-kpi-selected{% endif %}" href="?{{ kpi_links.paid }}#ptDetailsTitle" aria-label="Show paid bills" {% if filters.status == 'PAID' %}aria-current="page"{% endif %}>
+      <span class="pt-kpi-label">Paid bills</span>
+      <span class="pt-kpi-icon" aria-hidden="true"><i class="fa-solid fa-circle-check"></i></span>
+      <strong>{{ summary.paid_bills }}</strong>
+      <small>₹ {{ summary.paid.total|inr }}</small>
+      <span class="pt-kpi-note">Completed settlements <b>{{ summary.percent }}%</b></span>
+    </a>
+    <a class="pt-kpi pt-kpi-pending{% if filters.status == 'PENDING' %} pt-kpi-selected{% endif %}" href="?{{ kpi_links.pending }}#ptDetailsTitle" aria-label="Show pending bills" {% if filters.status == 'PENDING' %}aria-current="page"{% endif %}>
+      <span class="pt-kpi-label">Pending bills</span>
+      <span class="pt-kpi-icon" aria-hidden="true"><i class="fa-solid fa-clock"></i></span>
+      <strong>{{ summary.pending_bills }}</strong>
+      <small>awaiting payment</small>
+      <span class="pt-kpi-note">Active pending queue <b>{% if summary.total_bills %}{{ summary.pending_bills }}{% else %}0{% endif %}</b></span>
+    </a>
+    <article class="pt-kpi pt-kpi-amount">
+      <span class="pt-kpi-label">Pending amount (INR)</span>
+      <span class="pt-kpi-icon" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
+      <strong class="pt-kpi-money">₹ {{ summary.pending.total|inr }}</strong>
+      <small>{% if summary.pending.unknown %}{{ summary.pending.unknown }} bill(s) not converted — not included{% else %}all pending bills converted{% endif %}</small>
+      <span class="pt-kpi-note">Pending of {{ summary.total_bills }} bills <b>{{ summary.pending_bills }}</b></span>
+    </article>
+    <article class="pt-kpi pt-kpi-percent">
+      <span class="pt-kpi-label">Payment %</span>
+      <span class="pt-kpi-icon" aria-hidden="true"><i class="fa-solid fa-chart-pie"></i></span>
+      <strong>{{ summary.percent }}%</strong>
+      <small>of bills paid</small>
+      <span class="pt-kpi-note">Completion <b>{{ summary.percent }}%</b></span>
+      <span class="pt-kpi-progress" style="--pt-pct: {{ summary.percent }}%"></span>
+    </article>
+  </section>
+
+  <section class="pt-section pt-details" aria-labelledby="ptDetailsTitle">
+    <div class="pt-section-heading pt-details-heading">
+      <div><h2 id="ptDetailsTitle">BILL-LEVEL DETAIL</h2><p>Comprehensive audit trail of all processed service provider invoices</p></div>
+      {% if selected_upload %}
+      <div class="pt-details-tools">
+        <span class="pt-row-count">{{ page.paginator.count }} bills</span>
+        <form method="get" class="pt-table-filters" aria-label="Filter the bill table">
+          <input type="hidden" name="upload" value="{{ selected_upload.pk }}">
+          {% if filters.from %}<input type="hidden" name="from" value="{{ filters.from }}">{% endif %}
+          {% if filters.to %}<input type="hidden" name="to" value="{{ filters.to }}">{% endif %}
+          {% if filters.quarter %}<input type="hidden" name="quarter" value="{{ filters.quarter }}">{% endif %}
+          {% if filters.continent %}<input type="hidden" name="continent" value="{{ filters.continent }}">{% endif %}
+          <select name="country" aria-label="Country">
+            <option value="">All countries</option>
+            {% for c in country_options %}<option value="{{ c }}" {% if c == filters.country %}selected{% endif %}>{{ c }}</option>{% endfor %}
+          </select>
+          <select name="status" aria-label="Payment status">
+            <option value="">All statuses</option>
+            <option value="PENDING" {% if filters.status == "PENDING" %}selected{% endif %}>Pending</option>
+            <option value="PAID" {% if filters.status == "PAID" %}selected{% endif %}>Paid</option>
+          </select>
+          {% if service_options %}
+          <select name="service" aria-label="Service provider">
+            <option value="">All services</option>
+            {% for s in service_options %}<option value="{{ s }}" {% if s == filters.service %}selected{% endif %}>{{ s }}</option>{% endfor %}
+          </select>
+          {% endif %}
+          <label class="pt-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ filters.q }}" placeholder="Search by bill ID, country, service provider" aria-label="Search bills"></label>
+          <button type="submit" class="pt-button pt-button-quiet"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Filter</button>
+          {% if has_table_filters %}<a class="pt-reset" href="?upload={{ selected_upload.pk }}{% if filters.from %}&from={{ filters.from }}{% endif %}{% if filters.to %}&to={{ filters.to }}{% endif %}{% if filters.quarter %}&quarter={{ filters.quarter }}{% endif %}{% if filters.continent %}&continent={{ filters.continent }}{% endif %}{% if filters.country %}&country={{ filters.country }}{% endif %}">Clear</a>{% endif %}
+        </form>
+        <a class="pt-button pt-export" href="{% url 'payment_tracker:export' %}?{{ querystring }}" title="Download this view as an Excel workbook">
+          <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Export to Excel
+        </a>
+      </div>
+      {% endif %}
+    </div>
+    {% if selected_upload %}
+    <div class="pt-table-scroll pt-record-scroll">
+      <table class="pt-table pt-record-table">
+        <thead>
+          <tr>{% for header in headers %}<th scope="col" class="{% if header in computed_headers %}pt-computed{% endif %}">{{ header }}</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for record in page %}
+          <tr>
+            {% for header in headers %}
+            {% with value=record.raw_data|get_item:header %}
+            {% if "status" in header|lower %}
+            <td><span class="pt-status pt-status-{{ record.payment_status|lower }}">{% if record.payment_status == "PAID" %}<i class="fa-solid fa-check" aria-hidden="true"></i>{% else %}<i class="fa-solid fa-clock" aria-hidden="true"></i>{% endif %} {{ value|default:record.get_payment_status_display }}</span></td>
+            {% elif header == "Currency" %}
+            <td class="pt-computed">{{ record.currency|default:"—" }}</td>
+            {% elif header == "FX Rate to INR" %}
+            <td class="pt-computed pt-number" {% if record.fx_rate_date %}title="Rate for {{ record.fx_rate_date|date:'d M Y' }}"{% endif %}>{% if record.fx_rate_to_inr is not None %}{{ record.fx_rate_to_inr|rate }}{% else %}<span class="pt-unknown">rate unavailable</span>{% endif %}</td>
+            {% elif header == "Amount (INR)" %}
+            <td class="pt-computed pt-number">{% if record.amount is not None %}₹ {{ record.amount|inr }}{% else %}<span class="pt-unknown">not converted</span>{% endif %}</td>
+            {% else %}
+            <td>{{ value|default:"—" }}</td>
+            {% endif %}
+            {% endwith %}
+            {% endfor %}
+          </tr>
+          {% empty %}
+          <tr><td class="pt-empty-row" colspan="{{ headers|length|default:1 }}">No bills match.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+    <nav class="pt-pagination" aria-label="Bill table pages">
+      <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      <div>
+        {% if page.has_previous %}<a href="?{{ querystring }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+        {% if page.has_next %}<a href="?{{ querystring }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+      </div>
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="pt-empty">The bill-level columns appear here after the first upload.</div>
+    {% endif %}
+  </section>
+
+  <div class="pt-grid-2">
+    <section class="pt-section" aria-labelledby="ptByCountry">
+      <div class="pt-section-heading">
+        <div><h2 id="ptByCountry">PENDING BILLS BY COUNTRY</h2><p>Geographic distribution of outstanding payment liabilities</p></div>
+        <span class="pt-total-pill">{{ country_totals.count }} bills <span>·</span> ₹ {{ country_totals.amount.total|inr }}</span>
+      </div>
+      {% if by_country %}
+      <div class="pt-table-scroll">
+        <table class="pt-table pt-summary-table">
+          <thead><tr>
+            <th scope="col">Country</th>
+            {% for label in month_labels %}<th scope="col" class="pt-number">{{ label }}</th>{% endfor %}
+            <th scope="col" class="pt-number">Total pending<br>(bills)</th>
+            <th scope="col" class="pt-number">Pending amount (INR)</th>
+          </tr></thead>
+          <tbody>
+            {% for row in by_country %}
+            <tr>
+              <th scope="row">{{ row.name }}</th>
+              {% for count in row.counts %}<td class="pt-number{% if not count %} pt-zero{% endif %}">{{ count }}</td>{% endfor %}
+              <td class="pt-number {% if row.count %}pt-emphasis{% else %}pt-zero{% endif %}">{{ row.count }}</td>
+              <td class="pt-number{% if not row.count %} pt-zero{% endif %}">₹ {{ row.amount.total|inr }}{% if row.amount.unknown %}<span class="pt-unknown" title="No exchange rate for these bills">+{{ row.amount.unknown }} unconverted</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr>
+            <th scope="row">TOTAL</th>
+            {% for count in country_totals.counts %}<td class="pt-number">{{ count }}</td>{% endfor %}
+            <td class="pt-number">{{ country_totals.count }}</td>
+            <td class="pt-number">₹ {{ country_totals.amount.total|inr }}{% if country_totals.amount.unknown %}<span class="pt-unknown">+{{ country_totals.amount.unknown }} unconverted</span>{% endif %}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+      {% else %}
+      <div class="pt-empty">{% if selected_upload %}No pending bills in this selection.{% else %}Upload the payment workbook to see pending bills.{% endif %}</div>
+      {% endif %}
+    </section>
+
+    <section class="pt-section" aria-labelledby="ptByService">
+      <div class="pt-section-heading">
+        <div><h2 id="ptByService">PENDING BILLS BY SERVICE</h2><p>Service provider category breakdown of pending amounts</p></div>
+        <span class="pt-total-pill">{{ service_totals.count }} bills <span>·</span> ₹ {{ service_totals.amount.total|inr }}</span>
+      </div>
+      {% if by_service %}
+      <div class="pt-table-scroll">
+        <table class="pt-table pt-summary-table">
+          <thead><tr>
+            <th scope="col">Service provider</th>
+            {% for label in month_labels %}<th scope="col" class="pt-number">{{ label }}</th>{% endfor %}
+            <th scope="col" class="pt-number">Total</th>
+            <th scope="col" class="pt-number">Pending amount (INR)</th>
+          </tr></thead>
+          <tbody>
+            {% for row in by_service %}
+            <tr>
+              <th scope="row">{{ row.name }}</th>
+              {% for count in row.counts %}<td class="pt-number{% if not count %} pt-zero{% endif %}">{{ count }}</td>{% endfor %}
+              <td class="pt-number {% if row.count %}pt-emphasis{% else %}pt-zero{% endif %}">{{ row.count }}</td>
+              <td class="pt-number{% if not row.count %} pt-zero{% endif %}">₹ {{ row.amount.total|inr }}{% if row.amount.unknown %}<span class="pt-unknown">+{{ row.amount.unknown }} unconverted</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr>
+            <th scope="row">TOTAL</th>
+            {% for count in service_totals.counts %}<td class="pt-number">{{ count }}</td>{% endfor %}
+            <td class="pt-number">{{ service_totals.count }}</td>
+            <td class="pt-number">₹ {{ service_totals.amount.total|inr }}{% if service_totals.amount.unknown %}<span class="pt-unknown">+{{ service_totals.amount.unknown }} unconverted</span>{% endif %}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+      {% else %}
+      <div class="pt-empty">{% if selected_upload %}No pending bills in this selection.{% else %}—{% endif %}</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="pt-grid-2 pt-grid-wide-left">
+    <section class="pt-section" aria-labelledby="ptMonthly">
+      <div class="pt-section-heading"><div><h2 id="ptMonthly">QUARTERLY &amp; MONTHLY PAYMENT VALUE</h2><p>Current-quarter months and historical financial-quarter summaries</p></div><span class="pt-total-pill">{{ monthly|length }} reporting periods</span></div>
+      {% if monthly %}
+      <div class="pt-table-scroll">
+        <table class="pt-table pt-summary-table">
+          <thead><tr>
+            <th scope="col">Period</th>
+            <th scope="col" class="pt-number">Total INR</th>
+            <th scope="col" class="pt-number">Paid INR</th>
+            <th scope="col" class="pt-number">Pending INR</th>
+            <th scope="col" class="pt-number">Pending bills</th>
+            <th scope="col" class="pt-number">Paid bills</th>
+            <th scope="col" class="pt-number">Payment %</th>
+          </tr></thead>
+          <tbody>
+            {% for row in monthly %}
+            <tr>
+              <th scope="row">{{ row.label }}</th>
+              <td class="pt-number">₹ {{ row.total.total|inr }}{% if row.total.unknown %}<span class="pt-unknown">+{{ row.total.unknown }} unconverted</span>{% endif %}</td>
+              <td class="pt-number">₹ {{ row.paid.total|inr }}{% if row.paid.unknown %}<span class="pt-unknown">+{{ row.paid.unknown }} unconverted</span>{% endif %}</td>
+              <td class="pt-number">{% if row.pending.total %}₹ {{ row.pending.total|inr }}{% else %}<span class="pt-empty-cell">—</span>{% endif %}{% if row.pending.unknown %}<span class="pt-unknown">+{{ row.pending.unknown }} unconverted</span>{% endif %}</td>
+              <td class="pt-number">{% if row.pending_bills %}<span class="pt-emphasis-pending">{{ row.pending_bills }}</span>{% else %}<span class="pt-empty-cell">—</span>{% endif %}</td>
+              <td class="pt-number">{{ row.paid_bills }}</td>
+              <td class="pt-number"><span class="pt-bar" style="--pt-pct: {{ row.percent }}%"></span>{{ row.percent }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="pt-empty">—</div>
+      {% endif %}
+    </section>
+
+    <section class="pt-section" aria-labelledby="ptRates">
+      <div class="pt-section-heading"><div><h2 id="ptRates">FX RATES TO INR</h2></div></div>
+      <p class="pt-note">Each bill is converted at the rate on its own invoice date, so a currency shows the range of rates used rather than one assumed rate.</p>
+      {% if rates_used %}
+      <div class="pt-table-scroll">
+        <table class="pt-table pt-summary-table">
+          <thead><tr>
+            <th scope="col">Currency</th><th scope="col">Country</th>
+            <th scope="col" class="pt-number">Bills</th><th scope="col" class="pt-number">Rate range</th>
+          </tr></thead>
+          <tbody>
+            {% for r in rates_used %}
+            <tr>
+              <th scope="row">{{ r.currency }}</th>
+              <td>{{ r.countries }}</td>
+              <td class="pt-number">{{ r.bills }}</td>
+              <td class="pt-number">
+                {% if r.low is not None %}{% if r.low == r.high %}{{ r.low|rate }}{% else %}{{ r.low|rate }} – {{ r.high|rate }}{% endif %}{% endif %}
+                {% if r.missing %}<span class="pt-unknown">{{ r.missing }} without a rate</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="pt-empty">—</div>
+      {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (() => {
+    const input = document.getElementById("ptFile");
+    const label = document.getElementById("ptFileName");
+    if (input && label) {
+      input.addEventListener("change", () => {
+        label.textContent = input.files.length ? input.files[0].name : "Choose payment file";
+      });
+    }
+    // A first upload of a new quarter fetches every invoice-date rate, which
+    // takes a few seconds — say so instead of looking frozen.
+    const button = document.getElementById("ptUploadBtn");
+    if (button && button.form) {
+      button.form.addEventListener("submit", () => {
+        button.disabled = true;
+        button.textContent = "Converting at invoice-date rates…";
+      });
+    }
+  })();
+</script>
+{% endblock %}

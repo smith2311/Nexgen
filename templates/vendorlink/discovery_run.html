@@ -1,0 +1,541 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+One discovery run: polls while it works, then lists what was found with a
+checkbox per row. Ticking rows and submitting only writes to staging — no
+vendor, no login, no email.
+{% endcomment %}
+
+{% block title %}Discovery results — VendorLink{% endblock %}
+{% block extra_css %}{% include "vendorlink/_vl_head.html" %}
+<style>
+#discoveryResults {
+    --dr-ink: #172033;
+    --dr-muted: #667085;
+    --dr-line: #e4e8f0;
+    --dr-primary: #4f46e5;
+    color: var(--dr-ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    padding-bottom: 32px;
+}
+#discoveryResults .vl-wrap { max-width: 1440px; }
+#discoveryResults .vl-title {
+    color: var(--dr-ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: clamp(25px, 2.4vw, 32px);
+    font-weight: 700;
+    letter-spacing: -.04em;
+    line-height: 1.2;
+}
+#discoveryResults .vl-subtitle { color: var(--dr-muted); font-size: 13px; }
+#discoveryResults .vl-pagehead { align-items: center; margin-bottom: 20px; }
+#discoveryResults .vl-btn { min-height: 38px; height: auto; padding: 8px 13px; border-radius: 9px; font-size: 12px; font-weight: 600; }
+#discoveryResults .vl-btn--primary { background: var(--dr-primary); border-color: var(--dr-primary); }
+#discoveryResults .vl-btn--primary:hover { background: #3730a3; border-color: #3730a3; }
+#discoveryResults .vl-card { border-color: var(--dr-line); border-radius: 13px; box-shadow: 0 4px 18px rgba(25, 35, 60, .045); }
+.dr-kicker { margin: 0 0 7px; color: var(--dr-primary); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.dr-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.dr-fact { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid var(--dr-line); border-radius: 999px; background: #fff; font-size: 11px; }
+.dr-fact span { color: var(--dr-muted); }
+.dr-fact b { color: var(--dr-ink); font-weight: 650; }
+.dr-fact a { color: var(--dr-primary); text-decoration: none; }
+.dr-brief { margin-bottom: 16px; overflow: hidden; }
+.dr-brief__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: 1px solid var(--dr-line); }
+.dr-brief__title { margin: 0; font-size: 13px; font-weight: 700; }
+.dr-brief__tag { color: var(--dr-muted); font-size: 11px; }
+.dr-brief__body { padding: 14px 16px; color: #344054; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dr-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 12px; }
+.dr-list-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.025em; }
+.dr-list-hint { margin: 3px 0 0; color: var(--dr-muted); font-size: 12px; }
+.dr-selectall { display: inline-flex; align-items: center; gap: 8px; color: #475467; font-size: 12px; font-weight: 600; cursor: pointer; }
+.dr-selectall input, .dr-select input { width: 17px; height: 17px; accent-color: var(--dr-primary); cursor: pointer; }
+.dr-list { display: grid; gap: 8px; }
+.dr-vendor {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px 16px;
+    border: 1px solid var(--dr-line);
+    border-radius: 10px;
+    background: #fff;
+    transition: border-color .16s, box-shadow .16s, background .16s;
+}
+.dr-vendor:hover { border-color: #c5c8f8; box-shadow: 0 3px 12px rgba(25, 35, 60, .055); }
+.dr-vendor.is-existing { border-color: #86d6a2; background: #f7fff9; }
+.dr-vendor.is-staged { background: #f7f8fa; }
+.dr-select { display: inline-flex; align-items: center; justify-content: center; }
+.dr-vendor-open {
+    display: grid;
+    justify-items: start;
+    gap: 3px;
+    min-width: 0;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.dr-vendor-open:focus-visible { outline: 3px solid rgba(79, 70, 229, .24); outline-offset: 4px; border-radius: 4px; }
+.dr-vendor__name { color: var(--dr-ink); font-size: 14px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.dr-vendor__confidence { color: var(--dr-muted); font-size: 11px; font-weight: 600; }
+.dr-vendor__chevron { color: #98a2b3; font-size: 16px; }
+.dr-existing {
+    display: inline-flex; align-items: center; gap: 5px; margin-top: 8px;
+    padding: 5px 9px; border: 1px solid #a6e4b7; border-radius: 999px;
+    background: #edfff2; color: #176b36; font-size: 10px; font-weight: 700;
+}
+.dr-state { display: inline-flex; padding: 5px 9px; border: 1px solid var(--dr-line); border-radius: 999px; color: var(--dr-muted); font-size: 10px; font-weight: 600; white-space: nowrap; }
+.dr-value { color: #344054; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.dr-value a { color: var(--dr-primary); text-decoration: none; }
+.dr-value a:hover { text-decoration: underline; }
+.dr-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.dr-tag { display: inline-flex; padding: 4px 8px; border: 1px solid #e0e7ff; border-radius: 999px; background: #f5f7ff; color: #3730a3; font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
+.dr-tag--cert { border-color: #d9eee2; background: #f1fbf5; color: #22643b; }
+.dr-bar { width: min(150px, 52%); height: 7px; overflow: hidden; border-radius: 999px; background: #eef0f4; }
+.dr-bar i { display: block; height: 100%; border-radius: inherit; }
+.dr-bar i.green { background: #16a34a; }
+.dr-bar i.amber { background: #d97706; }
+.dr-bar i.red { background: #dc2626; }
+.dr-chip { min-width: 40px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-align: center; }
+.dr-green { background: #dcfce7; color: #14532d; }
+.dr-amber { background: #fef3c7; color: #78350f; }
+.dr-red { background: #fee2e2; color: #991b1b; }
+.dr-empty { color: #98a2b3; font-size: 12px; }
+.dr-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1400;
+    border: 0;
+    background: rgba(15, 23, 42, .42);
+    opacity: 0;
+    transition: opacity .2s ease;
+}
+.dr-drawer-backdrop[hidden] { display: none; }
+.dr-drawer-backdrop.is-open { opacity: 1; }
+.dr-drawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 1401;
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 100%);
+    height: 100dvh;
+    background: #fff;
+    box-shadow: -16px 0 48px rgba(15, 23, 42, .18);
+    transform: translateX(102%);
+    transition: transform .22s ease;
+}
+.dr-drawer[hidden] { display: none; }
+.dr-drawer.is-open { transform: translateX(0); }
+.dr-drawer__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 18px; border-bottom: 1px solid var(--dr-line); }
+.dr-drawer__eyebrow { margin: 0 0 5px; color: var(--dr-primary); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.dr-drawer__title { margin: 0; color: var(--dr-ink); font-size: 20px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.dr-drawer__close { display: inline-grid; flex: 0 0 auto; width: 36px; height: 36px; place-items: center; border: 1px solid var(--dr-line); border-radius: 9px; background: #fff; color: #475467; font-size: 20px; cursor: pointer; }
+.dr-drawer__close:hover { background: #f6f8fc; }
+.dr-drawer__body { min-height: 0; overflow-y: auto; padding: 20px 24px 28px; }
+.dr-drawer__status { margin: 0 0 18px; }
+.dr-drawer__section { padding: 16px 0; border-bottom: 1px solid #edf0f5; }
+.dr-drawer__section:first-child { padding-top: 0; }
+.dr-drawer__section:last-child { border-bottom: 0; }
+.dr-drawer__section-title { margin: 0 0 10px; color: var(--dr-ink); font-size: 12px; font-weight: 750; }
+.dr-drawer__rationale { margin: 0; color: #475467; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.dr-drawer__source { color: #475467; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.dr-drawer__source a { color: var(--dr-primary); text-decoration: none; }
+.dr-drawer__source a:hover { text-decoration: underline; }
+.dr-drawer__website { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; color: var(--dr-primary); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; text-decoration: none; }
+.dr-drawer__website:hover { text-decoration: underline; }
+.dr-drawer__contact { display: grid; gap: 7px; }
+.dr-drawer__contact .dr-value { overflow-wrap: anywhere; }
+.dr-drawer__confidence { display: flex; align-items: center; gap: 11px; }
+.dr-drawer__confidence .dr-bar { flex: 1; width: auto; }
+.dr-drawer__empty { color: var(--dr-muted); font-size: 12px; }
+body.dr-drawer-open { overflow: hidden; }
+.dr-working { display: flex; align-items: flex-start; gap: 22px; padding: 24px; }
+.dr-working__skeleton { display: grid; flex: 0 0 min(250px, 35%); gap: 5px; padding-top: 3px; }
+.dr-working__skeleton .vl-loading-title { width: 58%; height: 14px; margin: 0 0 8px; }
+.dr-working__skeleton .vl-loading-line { height: 9px; margin: 3px 0; }
+.dr-working__skeleton .vl-loading-line--short { width: 72%; }
+.dr-working__title { color: var(--dr-ink); font-size: 14px; font-weight: 700; }
+.dr-working__hint { margin-top: 4px; color: var(--dr-muted); font-size: 12px; }
+.dr-bulk { position: sticky; bottom: 12px; z-index: 4; display: flex; align-items: center; gap: 10px; margin-top: 15px; padding: 12px 15px; border: 1px solid #dfe4ee; border-radius: 12px; background: rgba(255,255,255,.96); box-shadow: 0 8px 24px rgba(16,24,40,.13); backdrop-filter: blur(10px); }
+.dr-bulk__n { margin-right: auto; color: var(--dr-ink); font-size: 12px; font-weight: 700; }
+.dr-note { margin: 12px 2px 0; color: var(--dr-muted); font-size: 11px; }
+@media (max-width: 640px) {
+    #discoveryResults .vl-wrap { padding-inline: 14px; }
+    #discoveryResults .vl-pagehead { align-items: flex-start; }
+    .dr-vendor { grid-template-columns: 20px minmax(0, 1fr); }
+    .dr-vendor > .dr-existing,
+    .dr-vendor > .dr-state,
+    .dr-vendor > .dr-vendor__chevron { grid-column: 2; justify-self: start; }
+    .dr-vendor__chevron { display: none; }
+    .dr-bulk { flex-wrap: wrap; }
+    .dr-bulk__n { flex-basis: 100%; }
+    .dr-bulk .vl-btn { flex: 1; }
+    .dr-working { flex-direction: column; gap: 14px; }
+    .dr-working__skeleton { flex-basis: auto; width: 100%; }
+    .dr-drawer__head { padding: 18px 18px 15px; }
+    .dr-drawer__body { padding: 16px 18px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dr-vendor, .dr-drawer, .dr-drawer-backdrop { transition: none; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="vl" id="discoveryResults">
+<div class="vl-wrap">
+
+    <div class="vl-pagehead">
+        <div>
+            <div class="dr-kicker">Vendor discovery results</div>
+            <h1 class="vl-title">{{ run.request.subject|default:run.service_type|default:"Vendor search" }}</h1>
+            <p class="vl-subtitle">
+                Run by {{ run.created_by.get_full_name|default:run.created_by.username|default:"—" }}
+                on {{ run.created_at|date:"d M Y, H:i" }}.
+            </p>
+        </div>
+        <div class="vl-pagehead__actions">
+            <a class="vl-btn" href="{% url 'vendorlink:discover' %}">Scrape another request</a>
+            <a class="vl-btn" href="{% url 'vendorlink:staged_vendors' %}">Staged vendors</a>
+        </div>
+    </div>
+
+    {% for message in messages %}
+    <div class="vl-banner vl-banner--{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}warn{% else %}info{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="dr-summary">
+        {% if run.request %}
+        <div class="dr-fact">
+            <span>Request</span>
+            <b><a href="{% url 'vendorlink:request_detail' run.request_id %}">{{ run.request.reference_id }}</a></b>
+        </div>
+        {% endif %}
+        {% if run.country %}<div class="dr-fact"><span>Country</span><b>{{ run.country }}</b></div>{% endif %}
+        {% if continent_label %}<div class="dr-fact"><span>Continent</span><b>{{ continent_label }}</b></div>{% endif %}
+        {% if intent.cargo_type %}<div class="dr-fact"><span>Cargo</span><b>{{ intent.cargo_type }}</b></div>{% endif %}
+        {% if already_staged %}<div class="dr-fact"><span>Already staged</span><b>{{ already_staged }}</b></div>{% endif %}
+    </div>
+
+    {% if notes %}
+    <div class="vl-banner vl-banner--warn">
+        <div class="vl-banner__body">
+            <div class="vl-banner__title">About the selected request’s attachments</div>
+            <ul style="margin:4px 0 0 18px;">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if run.brief %}
+    <div class="vl-card dr-brief">
+        <div class="dr-brief__head">
+            <h2 class="dr-brief__title">Request details sent to AI</h2>
+            <span class="dr-brief__tag">Full search context</span>
+        </div>
+        <div class="dr-brief__body">{{ run.brief }}</div>
+    </div>
+    {% endif %}
+
+    {% if run.status == 'failed' %}
+    <div class="vl-card">
+        <div class="vl-empty">
+            <div class="vl-empty__title">This search did not finish</div>
+            <div class="vl-empty__hint">{{ run.error|default:"Something went wrong." }}</div>
+            <div class="vl-empty__cta"><a class="vl-btn vl-btn--primary" href="{% url 'vendorlink:discover' %}">Try another search</a></div>
+        </div>
+    </div>
+
+    {% elif not run.is_settled %}
+    <div class="vl-card" id="drWorking">
+        <div class="dr-working">
+            <div class="dr-working__skeleton" aria-hidden="true">
+                <div class="vl-loading-title"></div>
+                <div class="vl-loading-line"></div>
+                <div class="vl-loading-line vl-loading-line--short"></div>
+            </div>
+            <div>
+                <div class="dr-working__title">Searching the web for matching vendors…</div>
+                <div class="dr-working__hint">This usually takes two to five minutes. You can leave this page and come back — the search keeps running.</div>
+            </div>
+        </div>
+    </div>
+
+    {% elif not rows %}
+    <div class="vl-card">
+        <div class="vl-empty">
+            <div class="vl-empty__title">No vendors found</div>
+            <div class="vl-empty__hint">Nothing matched this brief. Try a broader country or fewer requirements.</div>
+            <div class="vl-empty__cta"><a class="vl-btn vl-btn--primary" href="{% url 'vendorlink:discover' %}">Adjust the search</a></div>
+        </div>
+    </div>
+
+    {% else %}
+    <form method="post" action="{% url 'vendorlink:discovery_stage' run.pk %}" id="drForm">
+        {% csrf_token %}
+        <div class="dr-list-head">
+            <div>
+                <h2 class="dr-list-title">Vendors found <span class="dr-chip dr-green">{{ rows|length }}</span></h2>
+                <p class="dr-list-hint">Review the details and select vendors to add to staging.</p>
+            </div>
+            <label class="dr-selectall">
+                <input type="checkbox" id="drAll" aria-label="Select all available vendors">
+                Select all available
+            </label>
+        </div>
+        <div class="dr-list">
+            {% for row in rows %}
+            <article class="dr-vendor{% if row.staged %} is-staged{% endif %}{% if row.already_exists %} is-existing{% endif %}">
+                <label class="dr-select" aria-label="Select {{ row.company_name }}">
+                    <input type="checkbox" name="rows" value="{{ row.index }}"
+                           class="dr-row" {% if row.staged or row.already_exists %}disabled{% endif %}
+                           aria-label="Select {{ row.company_name }}">
+                </label>
+                <button type="button" class="dr-vendor-open" aria-haspopup="dialog"
+                        aria-controls="drVendorDrawer" data-details-template="drVendorDetails{{ row.index }}">
+                    <span class="dr-vendor__name">{{ row.company_name|default:"Unnamed vendor" }}</span>
+                    <span class="dr-vendor__confidence">AI confidence · {{ row.ai_confidence_score }}%</span>
+                </button>
+                {% if row.already_exists %}
+                <span class="dr-existing" role="status">Already exists in our database for this country</span>
+                {% elif row.staged %}
+                <span class="dr-state">Already in staging</span>
+                {% else %}
+                <span class="dr-vendor__chevron" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
+                {% endif %}
+
+                <template id="drVendorDetails{{ row.index }}">
+                    <header class="dr-drawer__head">
+                        <div>
+                            <p class="dr-drawer__eyebrow">Vendor details</p>
+                            <h2 class="dr-drawer__title" id="drDrawerTitle">{{ row.company_name|default:"Unnamed vendor" }}</h2>
+                        </div>
+                        <button type="button" class="dr-drawer__close" data-drawer-close aria-label="Close vendor details">&times;</button>
+                    </header>
+                    <div class="dr-drawer__body">
+                        {% if row.already_exists %}
+                        <div class="dr-existing dr-drawer__status" role="status">Already exists in our database for this country</div>
+                        {% elif row.staged %}
+                        <div class="dr-state dr-drawer__status">Already in staging</div>
+                        {% endif %}
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">AI confidence</h3>
+                            <div class="dr-drawer__confidence">
+                                <span class="dr-bar"><i class="{{ row.band }}" style="width:{{ row.ai_confidence_score }}%"></i></span>
+                                <span class="dr-chip dr-{{ row.band }}">{{ row.ai_confidence_score }}%</span>
+                            </div>
+                        </section>
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">Company &amp; location</h3>
+                            <div class="dr-value">{{ row.country|default:"Country not provided" }}{% if row.continent_label %} · {{ row.continent_label }}{% endif %}</div>
+                            {% if row.website %}
+                            <p style="margin:10px 0 0">
+                                <a class="dr-drawer__website" href="{{ row.website }}" target="_blank" rel="noopener noreferrer">
+                                    {{ row.website }} <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+                                </a>
+                            </p>
+                            {% endif %}
+                        </section>
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">Contact</h3>
+                            <div class="dr-drawer__contact dr-value">
+                                {% if row.contact_person %}<div>{{ row.contact_person }}</div>{% endif %}
+                                {% if row.email %}<div><a href="mailto:{{ row.email }}">{{ row.email }}</a></div>{% endif %}
+                                {% if row.contact_number %}<div><a href="tel:{{ row.contact_number }}">{{ row.contact_number }}</a></div>{% endif %}
+                                {% if not row.contact_person and not row.email and not row.contact_number %}<span class="dr-drawer__empty">No published contact details were found.</span>{% endif %}
+                            </div>
+                        </section>
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">Services offered</h3>
+                            {% if row.services_offered %}
+                            <div class="dr-tags">{% for service in row.services_offered %}<span class="dr-tag">{{ service }}</span>{% endfor %}</div>
+                            {% else %}<span class="dr-drawer__empty">No services were provided.</span>{% endif %}
+                        </section>
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">Certifications</h3>
+                            {% if row.certifications %}
+                            <div class="dr-tags">{% for cert in row.certifications %}<span class="dr-tag dr-tag--cert">{{ cert }}</span>{% endfor %}</div>
+                            {% else %}<span class="dr-drawer__empty">No certifications were provided.</span>{% endif %}
+                        </section>
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">Why this vendor matches</h3>
+                            {% if row.ai_rationale %}<p class="dr-drawer__rationale">{{ row.ai_rationale }}</p>
+                            {% else %}<span class="dr-drawer__empty">No match explanation was provided.</span>{% endif %}
+                        </section>
+                        {% if row.source_url %}
+                        <section class="dr-drawer__section">
+                            <h3 class="dr-drawer__section-title">Research source</h3>
+                            <div class="dr-drawer__source">{{ row.source_url }}</div>
+                        </section>
+                        {% endif %}
+                    </div>
+                </template>
+            </article>
+            {% endfor %}
+        </div>
+
+        <button type="button" class="dr-drawer-backdrop" id="drDrawerBackdrop"
+                data-drawer-close aria-label="Close vendor details" hidden></button>
+        <aside class="dr-drawer" id="drVendorDrawer" role="dialog" aria-modal="true"
+               aria-labelledby="drDrawerTitle" aria-hidden="true" hidden></aside>
+
+        <div class="dr-bulk" id="drBulk" hidden>
+            <span class="dr-bulk__n" id="drCount">0 selected</span>
+            <button type="button" class="vl-btn vl-btn--ghost" id="drClear">Clear</button>
+            <button type="submit" class="vl-btn vl-btn--primary" id="drStage">Add selected to staging</button>
+        </div>
+    </form>
+    <p class="dr-note">
+        Staging holds these for review. No vendor record, login or email is created until someone approves them.
+    </p>
+    {% endif %}
+
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if not run.is_settled %}
+<script>
+(function () {
+    'use strict';
+    var url = "{% url 'vendorlink:discovery_run_status' run.pk %}";
+    var tries = 0;
+    function poll() {
+        tries += 1;
+        fetch(url, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.settled) { window.location.reload(); return; }
+                // Give up polling long before the server's own stale guard so a
+                // forgotten tab is not hitting the endpoint for ever.
+                if (tries < 180) { setTimeout(poll, 4000); }
+            })
+            .catch(function () { if (tries < 180) { setTimeout(poll, 8000); } });
+    }
+    setTimeout(poll, 4000);
+}());
+</script>
+{% else %}
+<script>
+(function () {
+    'use strict';
+    var form = document.getElementById('drForm');
+    if (!form) { return; }
+    var all = document.getElementById('drAll');
+    var bulk = document.getElementById('drBulk');
+    var count = document.getElementById('drCount');
+    var clear = document.getElementById('drClear');
+    var stage = document.getElementById('drStage');
+    var boxes = Array.prototype.slice.call(form.querySelectorAll('.dr-row:not([disabled])'));
+    var drawer = document.getElementById('drVendorDrawer');
+    var drawerBackdrop = document.getElementById('drDrawerBackdrop');
+    var drawerCloseTimer = null;
+    var drawerOpener = null;
+
+    function closeDrawer() {
+        if (!drawer || drawer.hidden) { return; }
+        drawer.classList.remove('is-open');
+        drawerBackdrop.classList.remove('is-open');
+        drawer.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('dr-drawer-open');
+        window.clearTimeout(drawerCloseTimer);
+        drawerCloseTimer = window.setTimeout(function () {
+            drawer.hidden = true;
+            drawerBackdrop.hidden = true;
+        }, 220);
+        if (drawerOpener && typeof drawerOpener.focus === 'function') {
+            drawerOpener.focus();
+        }
+    }
+
+    function openDrawer(button) {
+        var template = document.getElementById(button.dataset.detailsTemplate);
+        if (!template || !drawer || !drawerBackdrop) { return; }
+        window.clearTimeout(drawerCloseTimer);
+        drawerOpener = button;
+        drawer.replaceChildren(template.content.cloneNode(true));
+        drawer.hidden = false;
+        drawerBackdrop.hidden = false;
+        drawer.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('dr-drawer-open');
+        window.requestAnimationFrame(function () {
+            drawer.classList.add('is-open');
+            drawerBackdrop.classList.add('is-open');
+        });
+        var closeButton = drawer.querySelector('[data-drawer-close]');
+        if (closeButton) { closeButton.focus(); }
+    }
+
+    form.addEventListener('click', function (event) {
+        var openButton = event.target.closest('.dr-vendor-open');
+        if (openButton) { openDrawer(openButton); }
+    });
+    drawerBackdrop.addEventListener('click', closeDrawer);
+    drawer.addEventListener('click', function (event) {
+        if (event.target.closest('[data-drawer-close]')) { closeDrawer(); }
+    });
+    document.addEventListener('keydown', function (event) {
+        if (drawer.hidden) { return; }
+        if (event.key === 'Escape') {
+            closeDrawer();
+            return;
+        }
+        if (event.key !== 'Tab') { return; }
+        var focusable = Array.prototype.slice.call(
+            drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        );
+        if (!focusable.length) {
+            event.preventDefault();
+            drawer.focus();
+            return;
+        }
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+
+    function sync() {
+        var picked = boxes.filter(function (b) { return b.checked; }).length;
+        count.textContent = picked + ' selected';
+        bulk.hidden = picked === 0;
+        if (all) {
+            all.checked = picked > 0 && picked === boxes.length;
+            all.indeterminate = picked > 0 && picked < boxes.length;
+        }
+    }
+    boxes.forEach(function (b) { b.addEventListener('change', sync); });
+    if (all) {
+        all.addEventListener('change', function () {
+            boxes.forEach(function (b) { b.checked = all.checked; });
+            sync();
+        });
+    }
+    if (clear) {
+        clear.addEventListener('click', function () {
+            boxes.forEach(function (b) { b.checked = false; });
+            sync();
+        });
+    }
+    form.addEventListener('submit', function () {
+        stage.disabled = true;
+        stage.textContent = 'Adding…';
+    });
+    sync();
+}());
+</script>
+{% endif %}
+{% endblock %}

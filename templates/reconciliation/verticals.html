@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Vertical Master — 3 Way Reconciliation{% endblock %}
+{% block page_title %}Vertical Master{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}?v=20261121-bulk-panel">
+{% include "reconciliation/_tailwind.html" %}
+{% endblock %}
+
+{% comment %}The master stores parent codes only. MHPL covers every MHPL state in every dump.{% endcomment %}
+
+{% block content %}
+<main class="rc-app rc-tw">
+  {% url 'reconciliation:master_data' as back_url %}
+  {% include "reconciliation/_back.html" with back_url=back_url back_label="Master Data" %}
+
+  <div class="max-w-[1600px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-brand-600 mb-1">Master Data</span>
+        <h1 class="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Vertical Master</h1>
+        <p class="mt-1 text-[15px] text-gray-600">One parent vertical gives access to every current and future state under that vertical.</p>
+      </div>
+      <button type="button" data-open-dialog="verticalAdd" class="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-br from-brand-600 to-brand-700 hover:from-brand-700 hover:to-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px active:translate-y-0 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"></path></svg>
+        Add vertical
+      </button>
+    </header>
+
+    {% if banner.msg %}
+    <div role="status" class="flex items-start gap-2.5 p-4 rounded-lg border text-[14px] font-medium {% if banner.tone == 'bad' %}border-red-200 bg-red-50 text-red-700{% else %}border-green-200 bg-green-50 text-green-700{% endif %}">
+      <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="{% if banner.tone == 'bad' %}M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4a3 3 0 00-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z{% else %}M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z{% endif %}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+      <span>{{ banner.msg }}</span>
+    </div>
+    {% endif %}
+
+    {% url 'reconciliation:vertical_bulk_template' as bulk_template_url %}
+    {% url 'reconciliation:vertical_bulk_upload' as bulk_upload_url %}
+    {% url 'reconciliation:master_backup' 'verticals' as bulk_backup_url %}
+    {% include "reconciliation/_bulk_master.html" with template_url=bulk_template_url upload_url=bulk_upload_url backup_url=bulk_backup_url what="vertical GSTINs" show_banner=False %}
+
+    <section class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+      <form method="get" role="search" class="px-6 py-5 border-b border-gray-200">
+        <label for="verticalSearch" class="block text-[16px] font-bold text-gray-900 tracking-tight mb-3">Search verticals</label>
+        <div class="flex items-center gap-3">
+          <div class="relative flex-1 max-w-4xl">
+            <span class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></span>
+            <input id="verticalSearch" name="q" value="{{ query }}" autocomplete="off" placeholder="Search vertical code, for example MHPL" class="w-full pl-11 pr-4 py-3 text-[15px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 bg-white focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 transition">
+          </div>
+          <button type="submit" class="inline-flex items-center gap-2 px-5 py-3 bg-brand-600 hover:bg-brand-700 text-white text-[14px] font-semibold rounded-lg transition shrink-0">Search</button>
+          {% if query %}<a href="{% url 'reconciliation:verticals' %}" class="text-[14px] font-semibold text-gray-600 hover:text-brand-600">Clear</a>{% endif %}
+        </div>
+      </form>
+
+      <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+        <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Parent verticals</h2>
+        <span class="inline-flex items-center px-3 py-1 rounded-full text-[13px] font-bold uppercase tracking-[0.5px] bg-brand-600/10 text-brand-700 tabular-nums">{{ total }} vertical{{ total|pluralize }}</span>
+        <span class="text-[13px] text-gray-500">Each assignment covers all states.</span>
+      </div>
+
+      <div class="overflow-x-auto custom-scrollbar">
+        <table class="min-w-full text-left text-[14px]">
+          <thead class="bg-gray-100 text-gray-800 font-bold tracking-wider text-[13px] uppercase border-b border-gray-200">
+            <tr>
+              <th scope="col" class="py-3 pl-6 pr-3 min-w-[200px]">Vertical code</th>
+              <th scope="col" class="py-3 px-3 min-w-[260px]">Access coverage</th>
+              <th scope="col" class="py-3 px-3 min-w-[360px]">State GSTINs</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Status</th>
+              <th scope="col" class="py-3 pr-6 pl-3 text-right whitespace-nowrap">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 bg-white">
+            {% for row in rows %}
+            <tr class="hover:bg-gray-50 transition">
+              <td class="py-3 pl-6 pr-3"><strong class="font-mono text-[15px] text-gray-900">{{ row.code }}</strong></td>
+              <td class="py-3 px-3 text-gray-600">All {{ row.code }} state data — current and future</td>
+              <td class="py-3 px-3">
+                <div class="flex flex-wrap gap-1.5">
+                  {% for entry in row.gstins.all %}
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-gray-200 bg-gray-50 text-[13px] {% if not entry.is_active %}opacity-50{% endif %}" title="{{ entry.entity_name }}">
+                    <b class="font-semibold text-gray-700">{{ entry.state }}</b>
+                    <span class="font-mono text-gray-600">{{ entry.gstin }}</span>
+                    {% if entry.registration_type != "regular" %}<span class="font-semibold text-brand-700">· {{ entry.get_registration_type_display }}</span>{% endif %}
+                  </span>
+                  {% empty %}
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 text-[13px] font-medium text-amber-800">No GSTIN maintained</span>
+                  {% endfor %}
+                </div>
+              </td>
+              <td class="py-3 px-3 whitespace-nowrap">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[13px] font-bold uppercase tracking-[0.5px] {% if row.is_active %}bg-green-500/10 text-green-700{% else %}bg-gray-500/10 text-gray-600{% endif %}">
+                  <span class="w-1.5 h-1.5 rounded-full {% if row.is_active %}bg-green-500{% else %}bg-gray-400{% endif %}"></span>{% if row.is_active %}Active{% else %}Inactive{% endif %}
+                </span>
+              </td>
+              <td class="py-3 pr-6 pl-3 text-right">
+                <div class="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                  <button type="button" data-open-dialog="verticalGstins{{ row.pk }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-100 text-gray-800 text-[13px] font-semibold rounded-lg transition">
+                    GSTINs
+                    <span class="inline-flex items-center justify-center min-w-[1.25rem] px-1 rounded-full bg-brand-600/10 text-brand-700 text-[12px] font-bold tabular-nums">{{ row.gstins.all|length }}</span>
+                  </button>
+                  <form method="post" action="{% url 'reconciliation:vertical_toggle' row.pk %}" class="inline">{% csrf_token %}<button type="submit" class="inline-flex items-center px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-100 text-gray-800 text-[13px] font-semibold rounded-lg transition">{% if row.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+                  <form method="post" action="{% url 'reconciliation:vertical_delete' row.pk %}" id="verticalDelete{{ row.pk }}" class="inline">{% csrf_token %}<button type="button" data-confirm-form="verticalDelete{{ row.pk }}" data-confirm-name="{{ row.code }}" aria-label="Delete {{ row.code }}" title="Delete {{ row.code }}" class="inline-flex items-center px-2.5 py-1.5 border border-red-200 bg-red-500/10 hover:bg-red-100 text-red-600 text-[13px] font-semibold rounded-lg transition"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7l-.867 12.142A2 2 0 0016.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button></form>
+                </div>
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="px-6 py-14 text-center text-gray-600">{% if query %}No vertical matches “{{ query }}”.{% else %}Add the first parent vertical to enable uploads and user assignment.{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  {% comment %}
+  One dialog per vertical. The state dropdown is the same two-group list the
+  rest of the module uses: tokens already present in the data first, because
+  those are the ones that will actually match an EntityName, then the canonical
+  list for a state with no rows yet. See reconciliation/states.py.
+  {% endcomment %}
+  {% for row in rows %}
+  <dialog class="rc-access-dialog p-0 rounded-xl border border-gray-200 shadow-xl w-[min(720px,94vw)] text-left" id="verticalGstins{{ row.pk }}" aria-labelledby="verticalGstinsTitle{{ row.pk }}">
+    <header class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex items-start justify-between gap-3">
+      <div>
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-brand-600">{{ row.code }}</span>
+        <h2 id="verticalGstinsTitle{{ row.pk }}" class="text-[18px] font-bold text-gray-900 tracking-tight">State-wise GSTINs</h2>
+      </div>
+      <button type="button" data-close-dialog aria-label="Close" class="p-1.5 rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button>
+    </header>
+
+    <div class="p-6 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+      <p class="text-[14px] text-gray-600">{{ row.code }} is registered separately in each state it trades in. Reconciliation resolves a row's GSTIN from the state half of its vertical name — <span class="font-mono text-[13px]">{{ row.code }}_GJ</span> — so the state token here must match the one the dump writes. A second registration in the same state — an SEZ unit, for example — is added as another GSTIN for that state.</p>
+
+      {% if row.gstins.all %}
+      <div class="rc-gstin-list">
+        <div class="rc-gstin-grid rc-gstin-grid--head" aria-hidden="true">
+          <span>State</span><span>GSTIN</span><span>Registration</span><span></span>
+        </div>
+        {% for entry in row.gstins.all %}
+        <form method="post" action="{% url 'reconciliation:vertical_gstin_save' entry.pk %}" class="rc-gstin-grid rc-gstin-row{% if not entry.is_active %} rc-gstin-row--off{% endif %}">
+          {% csrf_token %}
+          <label class="rc-gstin-cell"><span class="rc-gstin-cell__label">State</span>
+            <select id="gstinState{{ entry.pk }}" name="state" required aria-label="State">
+              <option value="{{ entry.state }}" selected>{{ entry.state_label }}</option>
+              {% for group_label, group_states in state_groups %}
+              <optgroup label="{{ group_label }}">
+                {% for state in group_states %}<option value="{{ state }}">{{ state }}</option>{% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="rc-gstin-cell"><span class="rc-gstin-cell__label">GSTIN</span>
+            <input id="gstinValue{{ entry.pk }}" name="gstin" value="{{ entry.gstin }}" required maxlength="20" autocomplete="off" class="rc-gstin-mono" aria-label="GSTIN">
+          </label>
+          <label class="rc-gstin-cell"><span class="rc-gstin-cell__label">Registration</span>
+            <select id="gstinType{{ entry.pk }}" name="registration_type" aria-label="Registration">
+              {% for value, label in registration_choices %}<option value="{{ value }}"{% if value == entry.registration_type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          <div class="rc-gstin-actions">
+            <button type="submit" class="rc-btn rc-btn-primary rc-gstin-btn">Save</button>
+            <button type="button" data-confirm-form="gstinDelete{{ entry.pk }}" data-confirm-name="the GSTIN {{ entry.gstin }} for {{ entry.entity_name }}" class="rc-gstin-remove" title="Remove {{ entry.gstin }}" aria-label="Remove {{ entry.gstin }}"><i class="fas fa-trash-can" aria-hidden="true"></i></button>
+          </div>
+        </form>
+        {% endfor %}
+      </div>
+      {% for entry in row.gstins.all %}
+      <form method="post" action="{% url 'reconciliation:vertical_gstin_delete' entry.pk %}" id="gstinDelete{{ entry.pk }}" hidden>{% csrf_token %}</form>
+      {% endfor %}
+      {% else %}
+      <p class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] text-amber-900">No GSTIN is maintained for {{ row.code }} yet. Until one is added, the reconciliation export cannot check {{ row.code }} rows against a registered GSTIN.</p>
+      {% endif %}
+
+      <div class="rc-gstin-add">
+        <h3 class="rc-gstin-add__title"><i class="fas fa-plus" aria-hidden="true"></i> Add a state, or another GSTIN for a state</h3>
+        <form method="post" action="{% url 'reconciliation:vertical_gstin_create' %}" class="rc-gstin-grid">
+          {% csrf_token %}
+          <input type="hidden" name="vertical" value="{{ row.pk }}">
+          <label class="rc-gstin-cell"><span class="rc-gstin-cell__label rc-gstin-cell__label--show">State</span>
+            <select id="gstinNewState{{ row.pk }}" name="state" required>
+              <option value="">Choose a state…</option>
+              {% for group_label, group_states in state_groups %}
+              <optgroup label="{{ group_label }}">
+                {% for state in group_states %}<option value="{{ state }}">{{ state }}</option>{% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="rc-gstin-cell"><span class="rc-gstin-cell__label rc-gstin-cell__label--show">GSTIN</span>
+            <input id="gstinNewValue{{ row.pk }}" name="gstin" required maxlength="20" autocomplete="off" placeholder="24AAHCM1404G1ZZ" class="rc-gstin-mono">
+          </label>
+          <label class="rc-gstin-cell"><span class="rc-gstin-cell__label rc-gstin-cell__label--show">Registration</span>
+            <select id="gstinNewType{{ row.pk }}" name="registration_type">
+              {% for value, label in registration_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          <div class="rc-gstin-actions">
+            <button type="submit" class="rc-btn rc-btn-primary rc-gstin-btn"><i class="fas fa-plus" aria-hidden="true"></i> Add</button>
+          </div>
+        </form>
+        <p class="rc-gstin-add__hint">The first two digits of a GSTIN are its state code and are checked against the state. For a second GSTIN in a state already listed &mdash; an SEZ unit, for example &mdash; choose the same state and set Registration. A GSTIN can be registered only once.</p>
+      </div>
+    </div>
+
+    <footer class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-end">
+      <button type="button" data-close-dialog class="inline-flex items-center px-5 py-2.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 text-gray-800 text-[14px] font-semibold rounded-lg transition">Close</button>
+    </footer>
+  </dialog>
+  {% endfor %}
+
+  <dialog class="rc-access-dialog p-0 rounded-xl border border-gray-200 shadow-xl w-[min(520px,94vw)] text-left" id="verticalAdd" aria-labelledby="verticalAddTitle">
+    <form method="post" action="{% url 'reconciliation:vertical_create' %}">
+      {% csrf_token %}
+      <header class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex items-start justify-between gap-3">
+        <div><span class="block text-[13px] font-bold uppercase tracking-wider text-brand-600">Master Data</span><h2 id="verticalAddTitle" class="text-[18px] font-bold text-gray-900 tracking-tight">Add parent vertical</h2></div>
+        <button type="button" data-close-dialog aria-label="Close" class="p-1.5 rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button>
+      </header>
+      <div class="p-6 space-y-4">
+        <div>
+          <label for="verticalAddCode" class="block text-[14px] font-semibold text-gray-800 mb-1.5">Vertical code</label>
+          <input id="verticalAddCode" name="code" required autocomplete="off" placeholder="MHPL" class="w-full px-3.5 py-2.5 text-[14px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 bg-white focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 transition">
+          <p class="mt-1.5 text-[13px] text-gray-500">Enter only the parent code. Do not enter a state, such as GJ or MH.</p>
+        </div>
+        <div>
+          <label for="verticalAddState" class="block text-[14px] font-semibold text-gray-800 mb-1.5">First state</label>
+          <select id="verticalAddState" name="state" required class="w-full px-3 py-2 text-[14px] border border-gray-200 rounded-lg bg-white text-gray-800 focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 transition">
+            <option value="">Choose a state…</option>
+            {% for group_label, group_states in state_groups %}
+            <optgroup label="{{ group_label }}">
+              {% for state in group_states %}<option value="{{ state }}">{{ state }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="verticalAddGstin" class="block text-[14px] font-semibold text-gray-800 mb-1.5">GSTIN for that state</label>
+          <input id="verticalAddGstin" name="gstin" required maxlength="20" autocomplete="off" placeholder="24AAHCM1404G1ZZ" class="w-full px-3 py-2 text-[14px] font-mono uppercase border border-gray-200 rounded-lg bg-white text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 transition">
+        </div>
+        <div class="rounded-lg border border-brand-200 bg-brand-50 px-4 py-4 text-[14px] text-brand-700">
+          <strong class="block mb-1">At least one state with its GSTIN is required.</strong>
+          Saving <span class="font-mono font-bold" id="verticalCodePreview">this vertical</span> still lets assigned users work with every state of that vertical. Add the other states' GSTINs from the vertical's row afterwards.
+        </div>
+      </div>
+      <footer class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-end gap-3">
+        <button type="button" data-close-dialog class="inline-flex items-center px-5 py-2.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 text-gray-800 text-[14px] font-semibold rounded-lg transition">Cancel</button>
+        <button type="submit" class="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md transition">Add vertical</button>
+      </footer>
+    </form>
+  </dialog>
+</main>
+
+<script>
+  (function () {
+    document.querySelectorAll('[data-open-dialog]').forEach(function (button) {
+      button.addEventListener('click', function () { var dialog = document.getElementById(button.dataset.openDialog); if (dialog && typeof dialog.showModal === 'function') { dialog.showModal(); } });
+    });
+    document.querySelectorAll('[data-close-dialog]').forEach(function (button) {
+      button.addEventListener('click', function () { var dialog = button.closest('dialog'); if (dialog) { dialog.close(); } });
+    });
+    var code = document.getElementById('verticalAddCode');
+    var preview = document.getElementById('verticalCodePreview');
+    if (code && preview) { code.addEventListener('input', function () { preview.textContent = code.value.trim().replace(/_.*/, '').toUpperCase() || 'this vertical'; }); }
+    document.querySelectorAll('[data-confirm-form]').forEach(function (button) {
+      button.addEventListener('click', function () { if (window.confirm('Delete ' + (button.dataset.confirmName || 'this vertical') + '?')) { document.getElementById(button.dataset.confirmForm).submit(); } });
+    });
+  }());
+</script>
+{% endblock %}

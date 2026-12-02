@@ -1,0 +1,37 @@
+{% load e2c %}
+<div class="e2c-line-head" data-e2c-line-heading="{{ s.invoice_no|default:'No invoice' }} · {{ s.consignee_name|default:'—'|truncatechars:48 }}">
+  <span class="e2c-step e2c-tone--{{ s.stage }}">{{ stage_label }}</span>
+  <span class="e2c-muted">{{ s.status_label|default:"No Merigate status" }}{% if s.deleted %} · <b class="e2c-warn-text">deleted in Merigate</b>{% endif %}</span>
+</div>
+
+<div class="e2c-facts">
+  <div class="e2c-fact"><span>EId</span><b>{{ s.eid }}</b></div>
+  <div class="e2c-fact"><span>SO No</span><b>{{ s.so_no|default:"—" }}</b></div>
+  <div class="e2c-fact"><span>Country · Vertical</span><b>{{ s.country|default:"—" }}{% if s.vertical %} · {{ s.vertical }}{% endif %}</b></div>
+  <div class="e2c-fact"><span>Invoice value</span><b>{{ s.invoice_value|cell|default:"—" }} {{ s.currency }}</b></div>
+  <div class="e2c-fact"><span>Invoice qty</span><b>{{ s.invoice_qty|cell|default:"—" }}</b></div>
+  <div class="e2c-fact"><span>Forwarder · Incoterms</span><b>{{ s.forwarder|default:"—" }}{% if s.incoterms %} · {{ s.incoterms }}{% endif %}</b></div>
+  <div class="e2c-fact"><span>ETA</span><b>{{ s.eta_now|cell|default:"—" }}{% if s.overdue %}<span class="e2c-tag e2c-tag--bad">passed</span>{% endif %}</b></div>
+</div>
+
+<ol class="e2c-journey">
+  {% for m in milestones %}
+  <li class="{% if m.done %}is-done{% endif %}">
+    <span class="e2c-journey-dot">{% if m.done %}<i class="fas fa-check"></i>{% endif %}</span>
+    <span class="e2c-journey-label">{{ m.label }}</span>
+    <span class="e2c-journey-date">{{ m.date|cell }}</span>
+    <span class="e2c-journey-text">{{ m.text }}</span>
+  </li>
+  {% endfor %}
+</ol>
+
+{% if s.remarks %}<div class="e2c-alert e2c-alert-info"><i class="far fa-comment"></i> {{ s.remarks }}</div>{% endif %}
+
+<details class="e2c-details" open>
+  <summary>Every field Merigate sends</summary>
+  <div class="e2c-table-wrap e2c-table-wrap--flat" style="margin-top:.8rem">
+    <table class="e2c-table e2c-kv">
+      <tbody>{% for label, value in fields %}<tr><th>{{ label }}</th><td>{{ value|cell|default:"—" }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</details>

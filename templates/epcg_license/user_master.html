@@ -1,0 +1,222 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}User Master — EPCG{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/user_master.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- CONFIG for JS -->
+<script>
+const UM_CONFIG = {
+  urls: {
+    list:   "{% url 'epcg:user_list_api' %}",
+    search: "{% url 'epcg:user_search_api' %}",
+    assign: "{% url 'epcg:user_assign_api' %}",
+    roles:  "{% url 'epcg:user_roles_api' 0 %}",
+  },
+};
+</script>
+
+<div class="lm-page">
+
+  <!-- ═══ PAGE HEADER ═══ -->
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'epcg:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG License
+      </a>
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-users-gear"></i> User Master</h1>
+          <p>Import Department and GST Team members — the people Purchase can assign a request to</p>
+        </div>
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statTotal">—</div>
+            <div class="lm-hstat-lbl">Members</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statImport">—</div>
+            <div class="lm-hstat-lbl">Import Department</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statGst">—</div>
+            <div class="lm-hstat-lbl">GST Team</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    <!-- How the other roles are decided, so nobody looks for them here. -->
+    <div class="um-auto fi fi-1">
+      <div class="um-auto-hd"><i class="fas fa-wand-magic-sparkles"></i> Assigned automatically — not managed here</div>
+      <div class="um-auto-grid">
+        <div><span class="badge badge-muted">Production</span>
+          Everyone who holds no other EPCG role. They raise requests and fill Part A.</div>
+        <div><span class="badge badge-blue">HOD</span>
+          Whoever Production names as HOD on a request, for that request only.</div>
+        <div><span class="badge badge-teal">Purchase</span>
+          Whoever Production names as Purchase on a request, for that request only.</div>
+        <div><span class="badge badge-amber">Admin</span>
+          The <code>EPCG-Admin</code> group, kept in Django admin.</div>
+      </div>
+      <p class="um-auto-note"><i class="fas fa-circle-info"></i>
+        A user added to Import or GST stops being Production: they work their
+        team's queue and no longer raise requests.</p>
+    </div>
+
+    <div class="filter-bar fi fi-1">
+      <div class="search-wrap">
+        <i class="fas fa-search"></i>
+        <input type="text" id="listSearch" aria-label="Search members"
+               placeholder="Search name, email or username…">
+      </div>
+      <div class="um-role-filter" role="group" aria-label="Filter by role" id="roleFilter">
+        <button type="button" data-role="" aria-pressed="true">All</button>
+        <button type="button" data-role="import" aria-pressed="false">Import Department</button>
+        <button type="button" data-role="gst" aria-pressed="false">GST Team</button>
+      </div>
+    </div>
+
+    <div class="actions-bar fi fi-2">
+      <div class="actions-left">
+        <button class="btn btn-navy btn-sm" onclick="openAdd()">
+          <i class="fas fa-user-plus"></i> Add Member
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="loadList()">
+          <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+      </div>
+      <div class="record-count" id="recordCountBadge">Loading…</div>
+    </div>
+
+    <div class="tbl-wrap fi fi-3">
+      <div class="tbl-head">
+        <div>Name</div>
+        <div>Email</div>
+        <div>Roles</div>
+        <div>Open requests</div>
+        <div>Last sign-in</div>
+        <div>Actions</div>
+      </div>
+      <div id="tblBody">
+        <div class="loading-overlay"><span class="loading-spinner"></span> Loading…</div>
+      </div>
+      <div class="pagi">
+        <div class="pagi-info" id="pagiInfo">—</div>
+        <div class="pagi-btns" id="pagiBtns"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+
+<!-- ═══ ADD / EDIT MODAL ═══ -->
+<div class="lmodal-overlay" id="editModalOverlay">
+  <form class="lmodal" id="umForm" style="max-width:540px" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)"><i class="fas fa-user-plus"></i></div>
+      <div>
+        <h3 style="color:var(--blue)" id="editModalTitle">Add Member</h3>
+        <p style="color:var(--navy)" id="editModalSubtitle">Give a user the Import or GST role</p>
+      </div>
+      <button type="button" onclick="closeEditModal()" class="um-modal-x" aria-label="Close">×</button>
+    </div>
+
+    <div class="lmodal-body">
+      <div class="form-field" id="userPickField">
+        <label class="form-label" for="userSearch">User <span class="req">*</span></label>
+        <div class="um-pick">
+          <input type="text" id="userSearch" class="form-input" autocomplete="off"
+                 placeholder="Type a name or email…" role="combobox"
+                 aria-expanded="false" aria-controls="userResults" aria-autocomplete="list">
+          <ul class="um-results" id="userResults" role="listbox" hidden></ul>
+        </div>
+        <span class="form-hint">Only people who have signed in to the platform at least once are listed.</span>
+        <span class="form-error" data-err="user"></span>
+      </div>
+
+      <div class="um-picked" id="userPicked" hidden></div>
+
+      <fieldset class="um-roles">
+        <legend class="form-label">Roles <span class="req">*</span></legend>
+        <label class="um-role">
+          <input type="checkbox" name="roles" value="import">
+          <span><b>Import Department</b><small>Approves Part B in parallel with GST.</small></span>
+        </label>
+        <label class="um-role">
+          <input type="checkbox" name="roles" value="gst">
+          <span><b>GST Team</b><small>Approves Part B, fills Part I and keeps the register.</small></span>
+        </label>
+        <span class="form-error" data-err="roles"></span>
+      </fieldset>
+
+      <div class="alert-banner warn" id="umStrandWarn" hidden>
+        <i class="fas fa-exclamation-triangle" style="color:var(--amber)"></i>
+        <span id="umStrandText"></span>
+      </div>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeEditModal()">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" onclick="submitEditModal(this)">
+        <i class="fas fa-save"></i> Save
+      </button>
+    </div>
+  </form>
+</div>
+
+
+<!-- ═══ REMOVE MODAL ═══ -->
+<div class="lmodal-overlay" id="deleteModalOverlay">
+  <div class="lmodal">
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-user-minus"></i></div>
+      <div>
+        <h3>Remove Member</h3>
+        <p>Takes the user off the Import Department and the GST Team</p>
+      </div>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner warn" style="margin-bottom:0">
+        <i class="fas fa-exclamation-triangle" style="color:var(--amber)"></i>
+        <span id="deleteWarn">The account itself is not deleted. If they hold no other EPCG role they become Production again.</span>
+      </div>
+      <div class="lmodal-record">
+        <div class="um-record-hdr">Member</div>
+        <div id="deleteModalRows"></div>
+      </div>
+    </div>
+    <div class="lmodal-footer">
+      <button class="btn btn-ghost" onclick="closeDeleteModal()">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+      <button class="btn btn-red" onclick="confirmDelete(this)">
+        <i class="fas fa-user-minus"></i> Remove
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="lm-toast" id="lmToast">
+  <i class="fas fa-check-circle"></i>
+  <span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/epcg_license/user_master.js' %}"></script>
+{% endblock %}

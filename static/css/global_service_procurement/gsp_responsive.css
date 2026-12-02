@@ -1,0 +1,355 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   gsp_responsive.css — Global Service Procurement on tablets and phones
+
+   Loaded LAST on every GSP page (after grocery.css and gsp.css), so these
+   rules only take over below desktop widths and desktop is untouched.
+
+     ≤ 1024px   tablet landscape / small laptop
+     ≤  768px   tablet portrait
+     ≤  480px   phone
+
+   What "comfortable" means here, and where each rule earns its place:
+     * nothing scrolls the page sideways — wide tables scroll in their box
+     * header buttons wrap into a tidy grid instead of running off-screen
+     * filters, sort and totals stack instead of squeezing into one row
+     * popups fill the phone with Save / Cancel always in reach
+     * inputs are 16px on phones, so iOS does not zoom into a field
+     * anything tappable is at least ~40px tall
+
+   The Add/Edit and filter popups sit outside .gs-master, where the --gs-*
+   tokens are defined, so no rule below that reaches a popup relies on them.
+═══════════════════════════════════════════════════════════════════════ */
+
+
+/* ═══ TABLET LANDSCAPE (≤ 1024px) ═══════════════════════════════════════ */
+@media (max-width: 1024px) {
+
+    /* ── page frame ── */
+    .gsp-page .lm-header { padding: 20px 20px 0; }
+    .gsp-page .lm-inner { padding: 20px 18px 48px; }
+
+    /* Title above the buttons, the buttons in one wrapping row. */
+    .gsp-page .lm-header-top { flex-direction: column; align-items: stretch; gap: 14px; }
+    .gsp-page .gs-doc-actions { width: 100%; }
+
+    /* ── records toolbar: totals on one line, controls on the next ── */
+    .gsp-page .gs-actions-bar { align-items: stretch; }
+    .gsp-page .gs-actions-left,
+    .gsp-page .gs-actions-right { flex-wrap: wrap; }
+    .gsp-page .gs-actions-right { margin-left: auto; }
+
+    /* ── dashboards ── */
+    .gsp-page .gsp-filter-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+    .gsp-page .gs-chart-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+
+    /* ── popups ── */
+    .gsp-edit-modal { max-width: min(860px, calc(100vw - 32px)); }
+}
+
+
+/* ═══ TABLET PORTRAIT (≤ 768px) ═════════════════════════════════════════ */
+@media (max-width: 768px) {
+
+    /* ── page frame ── */
+    .gsp-page .lm-header { padding: 16px 14px 0; }
+    .gsp-page .lm-inner { padding: 16px 12px 40px; }
+    .gsp-page .lm-header-title h1 { font-size: 19px; flex-wrap: wrap; }
+    .gsp-page .lm-header-title p { font-size: 12.5px; }
+    .gsp-page .lp-back { margin-bottom: 12px; }
+
+    /* Header buttons: a grid of equal buttons rather than a ragged row. */
+    .gsp-page .gs-doc-actions {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        gap: 8px;
+    }
+    .gsp-page .gs-doc-actions .btn {
+        justify-content: center;
+        min-height: 40px;
+        padding: 8px 10px;
+    }
+
+    /* Records / Bulk Upload / Import Preview: one line, swipe for more. */
+    .gsp-page .lm-tabs {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    .gsp-page .lm-tabs::-webkit-scrollbar { display: none; }
+    .gsp-page .lm-tab-btn { flex: 0 0 auto; white-space: nowrap; }
+
+    /* Lease hero figures: two across. */
+    .gsp-page .gsp-hero-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .gsp-page .gsp-hero-stat { min-width: 0; }
+
+    /* ── search and filters (records and master pages) ── */
+    .gsp-page .gs-filter-bar { flex-direction: column; align-items: stretch; }
+    .gsp-page .gs-search-wrap { flex: 1 1 auto; max-width: none; }
+    .gsp-page .gs-search-wrap input { padding-top: 10px; padding-bottom: 10px; }
+    .gsp-page .gs-search-clear { width: 28px; height: 28px; }
+
+    /* The filter dropdowns as a two-column grid of full-width buttons. */
+    .gsp-page #gspFilters {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+    .gsp-page #gspFilters .gsp-ms-toggle,
+    .gsp-page #gspFilters .gs-select-sm {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 40px;
+    }
+    .gsp-page .gsp-ms-menu { width: min(300px, calc(100vw - 28px)); }
+    /* A menu opened from the right-hand column opens leftwards, so it stays
+       on screen. */
+    .gsp-page #gspFilters > :nth-child(2n) .gsp-ms-menu { left: auto; right: 0; }
+
+    /* ── records toolbar ── */
+    .gsp-page .gs-actions-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+
+    /* Totals: three equal tiles across. */
+    .gsp-page #gspTotals {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+    }
+    .gsp-page #gspTotals > span {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 7px 9px;
+        background: #fff;
+        border: 1px solid rgba(11, 31, 58, 0.10);
+        border-radius: 8px;
+    }
+    .gsp-page #gspTotals strong {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+    }
+
+    /* Sort, page size, count and the Table/Card switch share the line,
+       wrapping evenly. */
+    .gsp-page .gs-actions-right { margin-left: 0; justify-content: space-between; gap: 8px; }
+    .gsp-page .gsp-sort { flex: 1 1 100%; }
+    .gsp-page .gsp-sort select { flex: 1 1 auto; max-width: none; }
+    .gsp-page .gs-select-sm,
+    .gsp-page .gsp-sort-dir { min-height: 38px; }
+    .gsp-page .gsp-view-toggle { margin-left: auto; }
+    .gsp-page .gsp-view-btn { min-height: 34px; padding: 4px 12px; }
+
+    /* Selection / unsaved-changes bars: message above, buttons below. */
+    .gsp-page .gsp-select-bar,
+    .gsp-page .gsp-submit-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+    .gsp-page .gsp-select-actions,
+    .gsp-page .gsp-submit-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+    .gsp-page .gsp-select-actions .btn,
+    .gsp-page .gsp-submit-actions .btn { justify-content: center; min-height: 40px; }
+    .gsp-page .gsp-select-actions .btn[hidden] { display: none; }
+
+    /* ── tables ── */
+    /* The register already scrolls inside its card; this makes it glide on
+       touch and keeps the master tables from widening the page. */
+    .gsp-page .gs-tbl-wrap {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+    .gsp-page .gsp-row-edit,
+    .gsp-page .gsp-docs-btn { min-height: 32px; }
+    .gsp-page .gsp-chk { width: 18px; height: 18px; }
+
+    /* Pagination: page info above, buttons centred and finger-sized. */
+    .gsp-page .gs-pagi { flex-direction: column; align-items: stretch; gap: 8px; }
+    .gsp-page .gs-pagi-info { text-align: center; }
+    .gsp-page .gs-pagi-btns { justify-content: center; flex-wrap: wrap; }
+    .gsp-page .gs-pagi-btn { min-width: 38px; min-height: 38px; }
+
+    /* ── record cards ── */
+    .gsp-page .gsp-rec-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+    .gsp-page .gsp-rec-card:hover { transform: none; }
+    .gsp-page .gsp-rc-foot .btn,
+    .gsp-page .gsp-rc-foot .gsp-row-edit,
+    .gsp-page .gsp-rc-foot .gsp-docs-btn { min-height: 36px; padding: 6px 14px; }
+
+    /* ── dashboards ── */
+    .gsp-page .gsp-filter-card { padding: 12px; }
+    .gsp-page .gsp-filter-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .gsp-page .gsp-filter-btn { padding: 9px 10px; gap: 9px; }
+    .gsp-page .gsp-filter-btn-icon { width: 30px; height: 30px; font-size: 12.5px; }
+    .gsp-page .gsp-filter-btn-text strong { font-size: 13px; }
+    .gsp-page .gsp-chip { max-width: 100%; }
+
+    .gsp-page .gsp-kpi-grid { gap: 10px; }
+
+    .gsp-page .gsp-panels-bar { flex-direction: column; align-items: stretch; }
+    .gsp-page .gsp-panels-bar-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .gsp-page .gsp-panels-bar-acts .btn { justify-content: center; min-height: 40px; padding: 8px 6px; }
+
+    /* One chart per row; a "wide" panel is simply that row. */
+    .gsp-page .gs-chart-grid { grid-template-columns: minmax(0, 1fr); }
+    .gsp-page .gs-chart-box { height: 260px; }
+    .gsp-page .gsp-panel-icon { width: 34px; height: 34px; }
+    .gsp-page .gsp-panel-body { min-height: 0; }
+
+    .gsp-page .gsp-gate { padding: 26px 16px; }
+
+    /* ── upload and preview tabs ── */
+    .gsp-page .schema-row { grid-template-columns: minmax(0, 1fr) auto; padding: 9px 12px; }
+    .gsp-page .schema-row > :nth-child(3) { grid-column: 1 / -1; }
+    .gsp-page .confirm-bar { flex-direction: column; align-items: stretch; gap: 12px; }
+    .gsp-page .confirm-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .gsp-page .confirm-btns .btn { justify-content: center; }
+
+    /* ── popups (outside .gsp-page) ── */
+
+    /* Every lmodal card: the body scrolls, the header and footer stay put,
+       so Save is always in reach however long the form is. */
+    .lmodal-overlay { padding: 10px; align-items: center; }
+    .lmodal-overlay .lmodal {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-height: calc(100vh - 20px);
+        max-height: calc(100dvh - 20px);
+    }
+    .lmodal-overlay .lmodal-hdr { flex: 0 0 auto; padding: 14px 16px; }
+    .lmodal-overlay .lmodal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 14px 16px;
+    }
+    .lmodal-overlay .lmodal-footer {
+        flex: 0 0 auto;
+        flex-wrap: wrap;
+        padding: 12px 16px;
+    }
+    .gsp-edit-modal,
+    .gsp-panel-modal,
+    .gsp-docs-modal { max-width: none; }
+
+    /* Add/Edit: one field per row, finger-sized inputs. */
+    .gsp-edit-modal .form-grid { grid-template-columns: 1fr; gap: 12px; }
+    .gsp-edit-modal .form-field.span-2 { grid-column: auto; }
+    .gsp-edit-modal .form-input,
+    .gsp-edit-modal .form-textarea { min-height: 42px; }
+    /* What changed sits on its own line above Cancel / Save. */
+    .gsp-edit-modal .gsp-edit-dirty { flex: 1 1 100%; }
+    .gsp-edit-modal .lmodal-footer .btn { flex: 1 1 0; justify-content: center; min-height: 42px; }
+
+    /* Searchable dropdown options: a full finger's height. */
+    .gsp-combo-opt { padding: 10px 10px; }
+    .gsp-combo-caret { width: 34px; height: 34px; }
+
+    /* Chart settings card. */
+    .gsp-panel-modal .form-grid { grid-template-columns: 1fr 1fr; }
+    .gsp-panel-modal .lmodal-footer .btn { flex: 1 1 0; justify-content: center; min-height: 42px; }
+    .gsp-radio-row { flex-wrap: wrap; }
+
+    /* Dashboard filter picker: near full-screen. */
+    .gsp-fm-overlay { padding: 10px; }
+    .gsp-fm { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+    .gsp-fm-ftr { gap: 8px; }
+    .gsp-fm-ftr .btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+    .gsp-fm-total { flex: 1 1 100%; }
+    .gsp-fm-opt { min-height: 40px; }
+}
+
+
+/* ═══ PHONE (≤ 480px) ═══════════════════════════════════════════════════ */
+@media (max-width: 480px) {
+
+    /* ── page frame ── */
+    .gsp-page .lm-header { padding: 14px 12px 0; }
+    .gsp-page .lm-inner { padding: 14px 10px 36px; }
+    .gsp-page .lm-header-title h1 { font-size: 17px; gap: 8px; }
+    .gsp-page .lm-header-title h1 i { font-size: 15px; }
+    .gsp-page .gsp-hero-badge { width: 32px; height: 32px; font-size: 14px; }
+    .gsp-page .lm-header-title p { font-size: 12px; line-height: 1.45; }
+
+    /* Two buttons per row; icon and label centred. */
+    .gsp-page .gs-doc-actions { grid-template-columns: 1fr 1fr; }
+    .gsp-page .gs-doc-actions .btn { font-size: 12px; }
+
+    .gsp-page .lm-tab-btn { padding: 10px 12px; font-size: 12px; }
+
+    .gsp-page .gsp-hero-stats { grid-template-columns: 1fr; }
+
+    /* ── filters: one per row, so a long vendor name still reads ── */
+    .gsp-page #gspFilters { grid-template-columns: 1fr; }
+    .gsp-page #gspFilters > :nth-child(2n) .gsp-ms-menu { left: 0; right: auto; }
+    .gsp-page .gsp-ms-menu { width: 100%; max-width: none; }
+
+    /* Totals: label small, figure prominent. */
+    .gsp-page #gspTotals .gs-kpi-label { font-size: 10px; }
+    .gsp-page #gspTotals strong { font-size: 13px; }
+
+    /* Sort and the Table/Card switch each take a full line. */
+    .gsp-page .gsp-view-toggle { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; }
+    .gsp-page .gsp-view-btn { justify-content: center; }
+    .gsp-page #gspPerPage { flex: 1 1 auto; }
+
+    /* ── record cards: one column, money figures a touch smaller ── */
+    .gsp-page .gsp-rec-grid { grid-template-columns: minmax(0, 1fr); }
+    .gsp-page .gsp-rec-card { padding: 12px 12px 10px 15px; }
+    .gsp-page .gsp-rc-money strong { font-size: 16px; }
+    .gsp-page .gsp-rc-fx { margin-left: 0; }
+
+    /* ── dashboards ── */
+    .gsp-page .gsp-filter-grid { grid-template-columns: 1fr; }
+    .gsp-page .gsp-filter-card-foot { flex-direction: column; align-items: stretch; }
+    .gsp-page .gsp-kpi-grid { grid-template-columns: 1fr; }
+    .gsp-page .gsp-rec-cards { grid-template-columns: 1fr; }
+    .gsp-page .gsp-panels-bar-title small { flex-basis: 100%; }
+    .gsp-page .gs-chart-box { height: 240px; }
+    .gsp-page .gsp-gate h3 { font-size: 16px; }
+    .gsp-page .gsp-gate .btn { width: 100%; justify-content: center; }
+
+    /* ── upload tab ── */
+    .gsp-page .confirm-btns { grid-template-columns: 1fr; }
+    .gsp-page .preview-summary { grid-template-columns: 1fr 1fr; }
+
+    /* ── popups: edge to edge ── */
+    .lmodal-overlay,
+    .gsp-fm-overlay { padding: 6px; }
+    .lmodal-overlay .lmodal,
+    .gsp-fm {
+        max-height: calc(100vh - 12px);
+        max-height: calc(100dvh - 12px);
+        border-radius: 12px;
+    }
+    .lmodal-overlay .lmodal-hdr { gap: 10px; }
+    .lmodal-overlay .lmodal-icon { width: 36px; height: 36px; flex: 0 0 auto; }
+    .lmodal-overlay .lmodal-hdr h3 { font-size: 15px; }
+    .lmodal-overlay .lmodal-hdr p { font-size: 11.5px; }
+    .gsp-panel-modal .form-grid { grid-template-columns: 1fr; }
+    .gsp-panel-modal .form-field.span-2 { grid-column: auto; }
+    .gsp-panel-modal .lmodal-footer .btn { flex: 1 1 100%; }
+
+    /* 16px stops iOS Safari zooming the page when a field is tapped. */
+    .gsp-page input[type="text"],
+    .gsp-page input[type="search"],
+    .gsp-page input[type="number"],
+    .gsp-page input[type="date"],
+    .gsp-page select,
+    .gsp-page textarea,
+    .lmodal-overlay input,
+    .lmodal-overlay select,
+    .lmodal-overlay textarea,
+    .gsp-fm input { font-size: 16px; }
+}
+
+
+/* ── Touch devices of any size: no hover lift, which only stutters ── */
+@media (hover: none) {
+    .gsp-page .gsp-rec-card:hover,
+    .gsp-page .gsp-kpi-rich:hover,
+    .gsp-page .gsp-hero-stat:hover { transform: none; }
+}

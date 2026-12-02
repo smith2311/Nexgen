@@ -1,0 +1,123 @@
+{% extends "real_estate/_shell.html" %}
+{% load static %}
+
+{% block title %}Payment Tracker{% endblock %}
+{% block re_title %}Payment Tracker{% endblock %}
+{% block re_subtitle %}
+  Rent invoices, due dates and payment status across the property portfolio.
+{% endblock %}
+
+{% block re_actions %}
+  {% if re_can.export %}
+  <button class="btn" id="reExport"><i class="fas fa-file-excel"></i> Export</button>
+  {% endif %}
+  {% if re_can.create %}
+  <button class="btn" id="reAdd"><i class="fas fa-plus"></i> Add Invoice</button>
+  {% endif %}
+  {% if re_can.import %}
+  <button class="btn btn-primary" id="reImport">
+    <i class="fas fa-cloud-arrow-up"></i> Upload Payment Data
+  </button>
+  {% endif %}
+{% endblock %}
+
+{% block re_content %}
+
+<div class="re-banner" id="reError" hidden>
+  <i class="fas fa-circle-exclamation"></i><span id="reErrorText"></span>
+</div>
+
+<!-- ═══ FILTERS ═══ -->
+<div class="re-filter-bar">
+  <div class="re-search-wrap">
+    <i class="fas fa-search"></i>
+    <input type="text" class="re-input" id="fSearch"
+           placeholder="Search invoice no., vendor, city, rent period, remarks…">
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Status</span>
+    <div class="re-multi" id="fStatus"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Country</span>
+    <div class="re-multi" id="fCountry"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Currency</span>
+    <div class="re-multi" id="fCurrency"></div>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">Date field</span>
+    <select class="re-select" id="fDateField">
+      <option value="invoice">Invoice Date</option>
+      <option value="due">Payment Due Date</option>
+      <option value="paid">Payment Date</option>
+    </select>
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">From</span>
+    <input type="date" class="re-input" id="fFrom">
+  </div>
+  <div class="re-field">
+    <span class="re-field-label">To</span>
+    <input type="date" class="re-input" id="fTo">
+  </div>
+  <button class="re-btn" id="reClearFilters"><i class="fas fa-rotate-left"></i> Clear</button>
+</div>
+
+<!-- ═══ ACTIONS ═══ -->
+<div class="re-actions-bar">
+  <span class="re-record-count" id="reCount">—</span>
+  {% if re_can.delete %}
+  <button class="re-btn re-btn-red re-btn-sm" id="reBulkDelete" hidden>
+    <i class="fas fa-trash"></i> Delete selected (<span id="reSelCount">0</span>)
+  </button>
+  {% endif %}
+  <div class="re-actions-right">
+    <div class="re-multi" id="fColumns"></div>
+    <select class="re-select" id="fPageSize" aria-label="Rows per page"></select>
+  </div>
+</div>
+
+<!-- ═══ TABLE ═══ -->
+<div class="re-tbl-wrap">
+  <div class="re-tbl-scroll">
+    <table class="re-tbl" id="reTable">
+      <thead><tr id="reHead"></tr></thead>
+      <tbody id="reBody">
+        <tr><td class="re-loading" colspan="15"><span class="re-spinner"></span> Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="re-pagi">
+  <span class="re-record-count" id="rePagiInfo"></span>
+  <div class="re-pagi-btns" id="rePagiBtns"></div>
+</div>
+
+<div id="reModalHost"></div>
+
+<script>
+  const RE_URLS = {
+    list:      "{% url 'real_estate:payment_list' %}",
+    create:    "{% url 'real_estate:payment_create' %}",
+    detail:    "/real-estate/api/payments/detail/0/",
+    update:    "/real-estate/api/payments/update/0/",
+    remove:    "/real-estate/api/payments/delete/0/",
+    bulkDelete:"{% url 'real_estate:payment_bulk_delete' %}",
+    template:  "{% url 'real_estate:payment_template' %}",
+    upload:    "{% url 'real_estate:payment_upload' %}",
+    confirm:   "{% url 'real_estate:payment_confirm' %}",
+    export:    "{% url 'real_estate:payment_export' %}",
+    vendors:   "{% url 'real_estate:vendor_lookup' %}",
+    attach:    "/real-estate/api/attachments/payment/0/upload/",
+    detach:    "/real-estate/api/attachments/0/delete/"
+  };
+</script>
+{% endblock %}
+
+{% block re_js %}
+<script src="{% static 'js/real_estate/re_upload.js' %}"></script>
+<script src="{% static 'js/real_estate/re_payments.js' %}"></script>
+{% endblock %}

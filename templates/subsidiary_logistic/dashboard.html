@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Subsidiary Logistics Cost{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/subsidiary_logistic/sl_dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'css/subsidiary_logistic/sl_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="sl-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-earth-asia"></i> Subsidiary Logistics Cost</h1>
+          <p>
+            Import CHA &bull; OB Logistics &bull; Warehouse &bull; Cost % Analysis
+            &mdash; <strong><span id="slPeriod">…</span></strong>
+          </p>
+        </div>
+        <div class="sl-actions">
+          <a class="btn" href="{% url 'sub:home' %}">
+            <i class="fas fa-arrow-left"></i> Module Home
+          </a>
+          <a class="btn" href="{% url 'sub:records' %}">
+            <i class="fas fa-list-ol"></i> Manage Records
+          </a>
+          {% if can_upload %}
+          <a class="btn" href="{% url 'sub:upload' %}">
+            <i class="fas fa-cloud-arrow-up"></i> Upload Data
+          </a>
+          <a class="btn" href="{% url 'sub:user_master' %}">
+            <i class="fas fa-users-gear"></i> User Master
+          </a>
+          {% endif %}
+          <button class="btn" id="slRefresh"><i class="fas fa-sync-alt"></i> Refresh</button>
+          <button class="btn btn-primary" id="slExport">
+            <i class="fas fa-file-excel"></i> Export Excel
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    <div class="sl-banner" id="slError" hidden>
+      <i class="fas fa-circle-exclamation"></i><span id="slErrorText"></span>
+    </div>
+
+    <!-- ═══ FILTERS ═══ -->
+    <div class="sl-filters">
+      <div class="sl-field">
+        <span class="sl-field-label">Financial Year</span>
+        <select class="sl-select" id="fYear"></select>
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Period</span>
+        <select class="sl-select" id="fPeriod">
+          <option value="YTD">YTD</option>
+          <option value="Month">Month</option>
+          <option value="QTR">Quarter</option>
+        </select>
+      </div>
+      <div class="sl-field" id="fMonthWrap" hidden>
+        <span class="sl-field-label">Month</span>
+        <select class="sl-select" id="fMonth"></select>
+      </div>
+      <div class="sl-field" id="fQuarterWrap" hidden>
+        <span class="sl-field-label">Quarter</span>
+        <select class="sl-select" id="fQuarter"></select>
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Country</span>
+        <select class="sl-select" id="fCountry"></select>
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Subsidiary</span>
+        <select class="sl-select" id="fSubsidiary"></select>
+      </div>
+      <div class="sl-spacer"></div>
+      <button class="sl-btn" id="slReset"><i class="fas fa-rotate-left"></i> Reset</button>
+    </div>
+
+    <!-- ═══ KPI TILES ═══ -->
+    <div class="sl-kpi-grid" id="slKpis">
+      <div class="sl-kpi sl-kpi-loading"><span class="sl-spinner"></span> Loading…</div>
+    </div>
+
+    <!-- ═══ CHARTS ═══ -->
+    <div class="sl-chart-grid">
+
+      <div class="sl-panel">
+        <div class="sl-panel-hdr">
+          <i class="fas fa-chart-pie"></i> Cost Composition
+        </div>
+        <div class="sl-panel-body">
+          <div class="sl-chart-box"><canvas id="chartComposition"></canvas></div>
+          <div class="sl-chart-empty" id="emptyComposition" hidden>
+            <i class="fas fa-chart-pie"></i><p>No cost recorded for this period.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="sl-panel">
+        <div class="sl-panel-hdr">
+          <i class="fas fa-ranking-star"></i> Highest Overall Cost %
+          <span class="sl-panel-tools sl-muted" style="font-size:11px">
+            (CHA + OB + WH) / Sales
+          </span>
+        </div>
+        <div class="sl-panel-body">
+          <div class="sl-chart-box"><canvas id="chartWorst"></canvas></div>
+          <div class="sl-chart-empty" id="emptyWorst" hidden>
+            <i class="fas fa-ranking-star"></i><p>No subsidiary has a sales figure to measure against.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="sl-panel">
+        <div class="sl-panel-hdr">
+          <i class="fas fa-earth-americas"></i> Logistics Cost by Country
+        </div>
+        <div class="sl-panel-body">
+          <div class="sl-chart-box"><canvas id="chartCountry"></canvas></div>
+          <div class="sl-chart-empty" id="emptyCountry" hidden>
+            <i class="fas fa-earth-americas"></i><p>No countries in this period.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="sl-panel">
+        <div class="sl-panel-hdr">
+          <i class="fas fa-chart-line"></i> Sales vs Logistics Cost
+        </div>
+        <div class="sl-panel-body">
+          <div class="sl-chart-box"><canvas id="chartTrend"></canvas></div>
+          <div class="sl-chart-empty" id="emptyTrend" hidden>
+            <i class="fas fa-chart-line"></i>
+            
+            <p id="emptyTrendText">No data to plot.</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ═══ BREAKDOWN ═══ -->
+    <div class="sl-panel" style="margin-top:18px">
+      <div class="sl-panel-hdr">
+        <i class="fas fa-table-list"></i> Subsidiary-wise Breakdown
+        <span class="sl-panel-tools sl-muted" id="slRecordCount">—</span>
+      </div>
+      <div class="sl-panel-body sl-panel-body-flush">
+        <div class="sl-tbl-scroll">
+          <table class="sl-tbl">
+            <thead>
+              <tr>
+                <th class="num">Sr #</th>
+                <th>Name of Subsidiary</th>
+                <th>Country</th>
+                <th class="num">Import CHA Cost</th>
+                <th class="num">OB Logistics Cost</th>
+                <th class="num">Warehouse Cost</th>
+                <th>WH (Own / 3PL)</th>
+                <th class="num">Sales</th>
+                <th class="num">Log Cost % (OB/Sales)</th>
+                <th class="num">Overall % ((CHA+OB+WH)/Sales)</th>
+              </tr>
+            </thead>
+            <tbody id="slBody">
+              <tr><td class="sl-loading" colspan="10"><span class="sl-spinner"></span> Loading…</td></tr>
+            </tbody>
+            <tfoot id="slFoot"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ DATA QUALITY ═══ -->
+    <div class="sl-panel">
+      <div class="sl-panel-hdr">
+        <i class="fas fa-triangle-exclamation"></i> Data Quality
+      </div>
+      <div class="sl-panel-body">
+        <div class="sl-alert-grid" id="slAlerts">
+          <div class="sl-alert"><span class="sl-spinner"></span> Loading…</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="sl-toast" id="slToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+<script>
+  const SL_URLS = {
+    dashboard: "{% url 'sub:dashboard_api' %}",
+    export:    "{% url 'sub:dashboard_export' %}"
+  };
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/subsidiary_logistic/sl_dashboard.js' %}"></script>
+{% endblock %}

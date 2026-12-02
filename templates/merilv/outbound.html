@@ -1,0 +1,1001 @@
+{% extends "merilv/_base.html" %}
+{% load static merilv_ui %}
+{% comment %}
+Outbound Scanner landing — upload a YVL06 delivery dump to open a new session,
+or resume one of up to 20 active sessions.
+{% endcomment %}
+
+{% block mv_title %}Outbound Scanner{% endblock %}
+
+{% block mv_crumb %}
+<span class="mv-breadcrumb__sep">{% icon "chevron" 12 %}</span>
+<span class="mv-breadcrumb__current">Outbound Scanner</span>
+{% endblock %}
+
+{% block mv_heading %}Outbound Scanner{% endblock %}
+{% block mv_sub %}<p class="mv-page-header__sub">Scan and assign serials against delivery requirements.</p>{% endblock %}
+{% block mv_actions %}
+<a href="{% url 'merilv:delivery_history' %}" class="mv-btn">{% icon "history" %} Delivery history</a>
+{% endblock %}
+
+{% block mv_css %}
+<style>
+/* Active sessions toolbar: search on the left, the Filter dropdown on the
+   right (the Stock Audit dashboard's arrangement). Page-local because no
+   other Meril-V screen has a dropdown panel yet. */
+/* flex-direction and margin are explicit: the site-wide stylesheet
+   (static/css/components.css) makes every <form> a column with a large gap,
+   which stacked this bar vertically — search adrift mid-card, Filter dropped
+   to the bottom. */
+.mv-session-toolbar {
+    display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+    gap: var(--mv-3); flex-wrap: wrap; margin: 0;
+    padding: var(--mv-3) var(--mv-6) 0;
+}
+.mv-session-toolbar__search { display: flex; align-items: center; gap: var(--mv-3); flex: 1 1 320px; min-width: 0; }
+.mv-session-toolbar__search .mv-input { flex: 1; min-width: 0; }
+.mv-sf { position: relative; margin-left: auto; }
+.mv-sf__badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 5px; margin-left: var(--mv-1);
+    border-radius: var(--mv-radius-full);
+    background: var(--mv-surface); color: var(--mv-primary);
+    font-size: var(--mv-t-caption-size); font-weight: 600;
+}
+.mv-sf__panel {
+    position: absolute; right: 0; top: calc(100% + var(--mv-2)); z-index: 40;
+    width: min(340px, calc(100vw - 32px));
+    background: var(--mv-surface); color: var(--mv-fg);
+    border: 1px solid var(--mv-border); border-radius: var(--mv-radius-md);
+    box-shadow: var(--mv-shadow-2);
+}
+.mv-sf__panel[hidden] { display: none; }
+.mv-sf__head, .mv-sf__foot {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: var(--mv-3) var(--mv-4);
+}
+.mv-sf__head { border-bottom: 1px solid var(--mv-border); }
+.mv-sf__foot { border-top: 1px solid var(--mv-border); justify-content: flex-end; }
+.mv-sf__body { padding: var(--mv-3) var(--mv-4); display: grid; gap: var(--mv-3); }
+.mv-sf__body .mv-field { margin: 0; }
+@media (max-width: 640px) {
+    .mv-sf { margin-left: 0; }
+    .mv-sf__panel { right: auto; left: 0; }
+}
+</style>
+{% endblock %}
+
+{% block mv_body %}
+{% with mv_scan_mode="outbound" %}{% include "merilv/_shell/scan_mode_tabs.html" %}{% endwith %}
+
+{% comment %}
+Scanning-mode picker. ZVA05 and BT Scanning used to each be their own module in
+the nav, which implied they were different tools; neither is — ZVA05 is the
+same outbound job read from a different source document (open sales orders
+instead of a YVL06 delivery dump), and BT Scanning is a second console onto a
+Branch Transfer plan (this is where a picker fills cartons; the Branch
+Transfer screen is where the plan itself gets set up). Making both modes here
+is what the client asked for, and it keeps the three mutually-exclusive forms
+from sitting on one page pretending otherwise.
+
+Submitted as a GET navigation, not a JS panel swap, so a chosen mode is a real
+bookmarkable URL and the back button works — the same convention as the tab
+bar above (see components.css, "Tabs").
+{% endcomment %}
+<div class="mv-card">
+    <form method="get" class="mv-field-row" style="align-items:flex-end;margin:0;">
+        <div class="mv-field" style="margin:0;">
+            <label class="mv-label" for="mvScanKind">What kind of scanning?</label>
+            <select class="mv-select" id="mvScanKind" name="mode" onchange="this.form.submit()">
+                {% for key, label, hint in modes %}
+                <option value="{{ key }}" {% if mode == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <span class="mv-hint">
+                {% for key, label, hint in modes %}{% if mode == key %}{{ hint }}{% endif %}{% endfor %}
+            </span>
+        </div>
+        {# Kept so switching mode does not silently drop the chosen entity. #}
+        {% if entity %}<input type="hidden" name="entity" value="{{ entity.code }}">{% endif %}
+        <noscript><button type="submit" class="mv-btn">Switch mode</button></noscript>
+    </form>
+</div>
+
+{% if mode == "zva05" %}
+<div class="mv-card">
+    <h2 class="mv-card__title">{% icon "wand" %} Upload a ZVA05 extract</h2>
+    <form method="post" action="{% url 'merilv:zva05_upload' %}" enctype="multipart/form-data"
+          data-mv-loading data-mv-loading-title="Loading ZVA05 extract"
+          data-mv-loading-message="Uploading the extract and creating the session. Please keep this tab open.">
+        {% csrf_token %}
+        <div class="mv-field-row">
+            <div class="mv-field">
+                <label class="mv-label" for="mvZvaEntity">Entity <span class="mv-req">*</span></label>
+                <select class="mv-select" id="mvZvaEntity" name="entity" required>
+                    {% for e in entities %}
+                    <option value="{{ e.code }}" {% if entity and e.code == entity.code %}selected{% endif %}>{{ e.code }} — {{ e.name }}</option>
+                    {% endfor %}
+                </select>
+                <span class="mv-hint">Matching is on material alone — there is no batch or delivery to check against.</span>
+            </div>
+            <div class="mv-field">
+                <label class="mv-label">ZVA05 open-order extract <span class="mv-req">*</span></label>
+                <label class="mv-dropzone">
+                    <input type="file" name="source_file" accept=".xlsx,.xls,.csv" required>
+                    {% icon "wand" 40 %}
+                    <span class="mv-dropzone__label">Choose the ZVA05 extract</span>
+                    <span class="mv-t-caption">.xlsx, .xls or .csv</span>
+                </label>
+            </div>
+        </div>
+        <div class="mv-field">
+            <label class="mv-label" for="mvZvaName">Name</label>
+            <input class="mv-input" id="mvZvaName" name="name" placeholder="Optional">
+        </div>
+        <div class="mv-card__footer">
+            <button type="submit" class="mv-btn mv-btn--primary">{% icon "scan" %} Open ZVA05 session</button>
+        </div>
+    </form>
+</div>
+
+<div class="mv-card mv-card--flush">
+    <div class="mv-card__head" style="padding:var(--mv-5) var(--mv-6) 0;">
+        <h2 class="mv-card__title">{% icon "box" %} Open ZVA05 extracts</h2>
+        <span class="mv-t-caption">{{ zva05_dumps|length }} of 20 shown</span>
+    </div>
+    {% if zva05_dumps %}
+    <div class="mv-table-wrap">
+    <table class="mv-table">
+        <thead><tr><th>Extract</th><th>Entity</th><th class="mv-num">Lines</th><th>Focus</th><th>Opened</th><th class="mv-col-actions"></th></tr></thead>
+        <tbody>
+            {% for d in zva05_dumps %}
+            <tr data-mv-href="{% url 'merilv:zva05_detail' d.pk %}" class="mv-row-link">
+                <td class="mv-t-strong">{{ d }}</td>
+                <td><span class="mv-badge mv-badge--neutral">{{ d.entity.code }}</span></td>
+                <td class="mv-num">{{ d.row_count }}</td>
+                <td>{% if d.my_focus %}<span class="mv-mono">{{ d.my_focus|truncatechars:24 }}</span>{% else %}<span class="mv-t-caption">—</span>{% endif %}</td>
+                <td class="mv-t-caption">{{ d.created_at|date:"d M, H:i" }}</td>
+                <td class="mv-col-actions">
+                    <a href="{% url 'merilv:zva05_detail' d.pk %}" class="mv-btn mv-btn--sm mv-btn--primary">Resume</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="mv-empty">
+        {% icon "wand" 48 %}
+        <div class="mv-empty__title">No open ZVA05 extracts</div>
+        <p class="mv-empty__text">Upload one above to start assigning scans to open orders.</p>
+    </div>
+    {% endif %}
+</div>
+
+{% else %}
+<div class="mv-card">
+    <h2 class="mv-card__title">{% icon "upload" %} Open a new session</h2>
+    <form method="post" action="{% url 'merilv:outbound_upload' %}" enctype="multipart/form-data"
+          data-mv-loading data-mv-loading-title="Uploading delivery dump"
+          data-mv-loading-message="This file can be large. Please wait while the dump is parsed and the session is created.">
+        {% csrf_token %}
+        <div class="mv-field-row">
+            <div class="mv-field">
+                <label class="mv-label" for="mvEntity">Entity <span class="mv-req">*</span></label>
+                <select class="mv-select" id="mvEntity" name="entity" required>
+                    {% for e in entities %}
+                    <option value="{{ e.code }}" {% if entity and e.code == entity.code %}selected{% endif %}>{{ e.code }} — {{ e.name }}</option>
+                    {% endfor %}
+                </select>
+                <span class="mv-hint">Decides parsing rules, box capacity enforcement and courier resolution.</span>
+            </div>
+            <div class="mv-field">
+                <label class="mv-label">YVL06 delivery dump <span class="mv-req">*</span></label>
+                <label class="mv-dropzone">
+                    <input type="file" name="dump_file" accept=".xlsx,.xls,.csv" required>
+                    {% icon "truck" 40 %}
+                    <span class="mv-dropzone__label">Choose the delivery dump</span>
+                    <span class="mv-t-caption">.xlsx, .xls or .csv</span>
+                </label>
+            </div>
+        </div>
+        <div class="mv-card__footer">
+            <button type="submit" class="mv-btn mv-btn--primary">{% icon "scan" %} Open session</button>
+        </div>
+    </form>
+</div>
+
+{% comment %}
+data-mv-swap: the tabs, search, Clear, paging and empty-state links below are
+same-screen ?query links and a GET form, and static/merilv/js/panel_swap.js
+turns following one into fetching that URL and replacing only this card. They
+used to be plain
+navigations, so every tab click reloaded the page and threw the operator back
+to the top, above the upload form. Still real links and a real GET form, so
+with JavaScript off — or a fetch that fails — they navigate as before.
+{% endcomment %}
+<div class="mv-card mv-card--flush" id="mvSessionsPanel" data-mv-swap>
+    <div class="mv-card__head" style="padding:var(--mv-5) var(--mv-6) 0;">
+        <h2 class="mv-card__title">{% icon "box" %} Active sessions</h2>
+        <span class="mv-t-caption">
+            {% if session_q %}<span data-mv-session-total>{{ session_total }}</span> matching
+            {% else %}<span data-mv-session-total>{{ session_total }}</span> open{% endif %}
+            {% if session_page and session_page.paginator.num_pages > 1 %}
+            · page {{ session_page.number }} of {{ session_page.paginator.num_pages }}
+            {% endif %}
+        </span>
+    </div>
+    {% comment %}
+    Search and paging, because "20 of 20 shown" was the whole story: the list
+    was the twenty newest open sessions and nothing reached the ones behind
+    them. An older session somebody left open could not be opened, resumed or
+    cleaned up — and the cross-session serial guard blocks scans against
+    exactly those, telling the operator to go and undo it there.
+
+    GET, and the mode is carried through, so a search does not drop the
+    operator back onto a different tab of this page.
+    {% endcomment %}
+    {% comment %}
+    Scan-progress tabs. Server-side over every matching session, not the page
+    on screen; each badge is the count that tab will list under the current
+    search. "Completed" is scanning complete — dispatch is still Complete +
+    Finish per delivery in the console. Switching tab keeps the search;
+    Clear drops both.
+    {% endcomment %}
+    <div class="mv-field-row" style="padding:var(--mv-3) var(--mv-6) 0;gap:var(--mv-2);" role="tablist" aria-label="Scan progress">
+        {% for key, label in session_states %}
+        <a class="mv-btn mv-btn--sm{% if key == session_state %} mv-btn--primary{% endif %}" role="tab"
+           aria-selected="{% if key == session_state %}true{% else %}false{% endif %}"
+           href="?{% mv_qs state=key spage='' %}">
+            {{ label }}
+            <span class="mv-badge mv-badge--neutral">{% if key == "pending" %}{{ state_counts.pending|default:0 }}{% elif key == "completed" %}{{ state_counts.completed|default:0 }}{% else %}{{ state_counts.all|default:0 }}{% endif %}</span>
+        </a>
+        {% endfor %}
+    </div>
+    {% comment %}
+    Search on the left, the Filter panel on the right — the Stock Audit
+    dashboard's layout. One GET form, so a search keeps the panel's filters
+    and a panel change keeps the search; its dropdowns and dates apply on
+    change (data-mv-autosubmit, panel_swap.js) and the panel stays open across
+    the swap so several can be set in a row. Status is where a session is in
+    its life (views.SESSION_STATUSES) — what the scan-progress tabs above
+    cannot say. Everything here also narrows the tab badges and what
+    select-all acts on.
+    {% endcomment %}
+    <form method="get" class="mv-session-toolbar" data-mv-autosubmit>
+        <input type="hidden" name="mode" value="{{ mode }}">
+        <input type="hidden" name="state" value="{{ session_state }}">
+        <div class="mv-session-toolbar__search">
+            <input class="mv-input" type="search" name="sq" value="{{ session_q }}" aria-label="Search sessions"
+                   placeholder="Find a session by number, name or delivery…">
+            <button type="submit" class="mv-btn">{% icon "search" %} Search</button>
+            {% if session_q or session_state != "all" or panel_count %}
+            <a class="mv-btn mv-btn--ghost" href="?mode={{ mode }}">Clear</a>
+            {% endif %}
+        </div>
+        <div class="mv-sf" id="mvSessionFilter">
+            <button type="button" class="mv-btn{% if panel_count %} mv-btn--primary{% endif %}" id="mvSessionFilterBtn"
+                    aria-expanded="false" aria-controls="mvSessionFilterPanel" onclick="mvToggleSessionFilter()">
+                {% icon "filter" %} Filter
+                {% if panel_count %}<span class="mv-sf__badge">{{ panel_count }}</span>{% endif %}
+            </button>
+            <div class="mv-sf__panel" id="mvSessionFilterPanel" role="dialog" aria-label="Filter sessions" hidden>
+                <div class="mv-sf__head">
+                    <span class="mv-label" style="margin:0;">Filter sessions</span>
+                    {% if panel_count %}
+                    <a class="mv-link-btn mv-t-caption" href="?{% mv_qs status='' opened_by='' opened_from='' opened_to='' spage='' %}">Clear all</a>
+                    {% endif %}
+                </div>
+                <div class="mv-sf__body">
+                    <div class="mv-field">
+                        <label class="mv-label" for="mvSfStatus">Status</label>
+                        <select class="mv-select" id="mvSfStatus" name="status">
+                            <option value="">Any status</option>
+                            {% for value, label in session_statuses %}
+                            <option value="{{ value }}" {% if value == panel_values.status %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mv-field">
+                        <label class="mv-label" for="mvSfOpenedBy">Opened by</label>
+                        <select class="mv-select" id="mvSfOpenedBy" name="opened_by">
+                            <option value="">Anyone</option>
+                            {% for pk, name in operator_choices %}
+                            <option value="{{ pk }}" {% if pk == panel.opened_by %}selected{% endif %}>{% if pk == request.user.pk %}You{% else %}{{ name }}{% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mv-field-row" style="gap:var(--mv-3);">
+                        <div class="mv-field">
+                            <label class="mv-label" for="mvSfFrom">Opened from</label>
+                            <input class="mv-input" type="date" id="mvSfFrom" name="opened_from" value="{{ panel_values.opened_from }}">
+                        </div>
+                        <div class="mv-field">
+                            <label class="mv-label" for="mvSfTo">Opened to</label>
+                            <input class="mv-input" type="date" id="mvSfTo" name="opened_to" value="{{ panel_values.opened_to }}">
+                        </div>
+                    </div>
+                </div>
+                <div class="mv-sf__foot">
+                    <button type="button" class="mv-btn mv-btn--sm mv-btn--primary" onclick="mvToggleSessionFilter(false)">Done</button>
+                </div>
+            </div>
+        </div>
+    </form>
+    {% if sessions and session_state != "all" %}
+    {% comment %}
+    The all-matching actions. They act on EVERY session the tab and search
+    select — every page, not the ticked rows — so they post the filters, not
+    ids, and the server re-derives the set. The dialog's count comes from a
+    preview post and is sent back as confirm_count; the server refuses if the
+    set moved in between. Pending: Delete (admin only, skips sessions that
+    already shipped a delivery). Completed: Complete every open delivery,
+    releasing serials exactly as the console's Complete does.
+    {% endcomment %}
+    {% comment %}
+    Pending no longer gets a bar of its own: the header select-all below does
+    the same job ("every matching session, on every page") and, unlike this
+    bar, lets rows be unticked — two controls that both meant "all pending"
+    and behaved differently was the confusion this replaced.
+    {% endcomment %}
+    {% if session_state == "completed" and can_operate %}
+    <form class="mv-bulkbar" id="mvMatchingForm" onsubmit="return false;"
+          data-action="{% if session_state == 'pending' %}{% url 'merilv:outbound_sessions_delete_pending' %}{% else %}{% url 'merilv:outbound_sessions_complete_scanned' %}{% endif %}"
+          data-kind="{{ session_state }}">
+        {% csrf_token %}
+        <input type="hidden" name="sq" value="{{ session_q }}">
+        <input type="hidden" name="state" value="{{ session_state }}">
+        {% if entity %}<input type="hidden" name="entity" value="{{ entity.code }}">{% endif %}
+        {% for key, value in panel_values.items %}{% if value %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+        <span class="mv-label" style="margin:0;">
+            {% if session_state == "pending" %}{% icon "trash" 14 %} All pending sessions{% else %}{% icon "check" 14 %} Fully scanned deliveries not yet completed{% endif %}
+        </span>
+        <span class="mv-t-caption">Acts on all {{ session_total }} matching session(s) across every page.</span>
+        <div class="mv-table-toolbar__spacer"></div>
+        <button type="button" class="mv-btn mv-btn--sm {% if session_state == 'pending' %}mv-btn--danger{% else %}mv-btn--primary{% endif %}"
+                id="mvMatchingBtn" onclick="mvMatchingAction()">
+            {% if session_state == "pending" %}Delete all pending{% else %}Complete all{% endif %}
+        </button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if sessions %}
+    {% if is_mv_admin or can_operate %}
+    {% comment %}
+    Multi-select actions for sessions. Operators can select sessions in any
+    progress tab to complete their deliveries; the Delete action remains
+    admin-only. The per-row control in the table clears one wrong upload;
+    bulk delete clears the screenful a busy floor accumulates.
+
+    The row checkboxes carry form="mvSessionBulkForm" so they post with this
+    bar although they sit in the table below it — the arrangement
+    masters_customers.html uses, because a <table> cannot live inside a
+    <form> without breaking the markup.
+
+    No data-mv-async: that handler removes the single <tr> its form sits in,
+    and this one has to remove exactly the rows the server says it deleted
+    and leave the ones it refused on screen with their reason.
+    {% endcomment %}
+    {% comment %}
+    The header box selects every session this tab and search match, on every
+    page — not just the twenty on screen — and a row unticked afterwards is
+    left out. data-total is that match count; sq, state and entity are posted
+    with all_matching=1 so the server can re-derive the same set
+    (views._all_matching_selection). Ticking rows one by one without the header
+    selects just those, and the ticks survive paging.
+    {% endcomment %}
+    <form method="post" action="{% url 'merilv:outbound_sessions_bulk_delete' %}"
+          class="mv-bulkbar" id="mvSessionBulkForm" onsubmit="return false;"
+          data-total="{{ session_total }}" data-state="{{ session_state }}"
+          data-sq="{{ session_q }}" data-entity="{{ entity.code|default:'' }}"
+          data-panel="{% for key, value in panel_values.items %}{{ key }}={{ value }};{% endfor %}">
+        {% csrf_token %}
+        <input type="hidden" name="sq" value="{{ session_q }}">
+        <input type="hidden" name="state" value="{{ session_state }}">
+        {% if entity %}<input type="hidden" name="entity" value="{{ entity.code }}">{% endif %}
+        {% for key, value in panel_values.items %}{% if value %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+        <span class="mv-label" style="margin:0;">{% icon "check" 14 %} Selection</span>
+        <span class="mv-t-caption" id="mvSessionBulkNote">Nothing selected.</span>
+        <button type="button" class="mv-link-btn mv-t-caption" id="mvSessionClearSel" hidden
+                onclick="mvToggleAllSessions(false)">Clear selection</button>
+        <div class="mv-table-toolbar__spacer"></div>
+        {% if is_mv_admin %}
+        <button type="button" class="mv-btn mv-btn--sm mv-btn--danger" id="mvSessionBulkBtn"
+                onclick="mvBulkDeleteSessions()" disabled>
+            Delete <span id="mvSessionBulkCount">0</span> selected
+        </button>
+        {% endif %}
+        {% comment %}
+        Available on all three progress tabs. Completes EVERY open delivery
+        in the selected sessions, short ones included; the dialog says how
+        many are short and asks again before completing those.
+        {% endcomment %}
+        {% if can_operate %}
+        <button type="button" class="mv-btn mv-btn--sm mv-btn--primary" id="mvSessionCompleteBtn"
+                onclick="mvBulkCompleteSessions()" disabled>
+            Complete deliveries in <span id="mvSessionCompleteCount">0</span> selected
+        </button>
+        {% endif %}
+    </form>
+    {% endif %}
+    <div class="mv-table-wrap">
+    <table class="mv-table">
+        <thead>
+            <tr>
+                {% if is_mv_admin or can_operate %}
+                <th style="width:32px;"><input type="checkbox" class="mv-chk" id="mvSessionSelectAll"
+                        aria-label="Select every matching session, on every page"
+                        title="Select every matching session, on every page"></th>
+                {% endif %}
+                <th class="mv-num">#</th>
+                <th>Session</th>
+                <th>Entity</th>
+                <th>Focus</th>
+                <th class="mv-num">Lines</th>
+                <th class="mv-num">Scans</th>
+                <th class="mv-num">Scanned</th>
+                <th>Deliveries</th>
+                {% comment %}
+                Who uploaded it. This list is no longer only your own work: a
+                dump a manager or an admin uploads is shared with the floor
+                that picks at its plant (views.scope_outbound_sessions), so a
+                picker can be looking at four sessions and needs to know which
+                one is the supervisor's.
+                {% endcomment %}
+                <th>Opened by</th>
+                <th>Opened</th>
+                <th class="mv-col-actions"></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for s in sessions %}
+            <tr data-mv-href="{% url 'merilv:outbound_session' s.pk %}" class="mv-row-link"
+                data-session-pk="{{ s.pk }}">
+                {% comment %}
+                data-mv-no-nav on the cell, stopPropagation on the input: the
+                row navigates on click (datatable.js wireRowLinks), and ticking
+                a box for a bulk action must not open it instead. The input
+                itself is already in that handler's INTERACTIVE list; the cell
+                around it is not, and the padding either side of a 16px
+                checkbox is most of what gets clicked.
+                {% endcomment %}
+                {% if is_mv_admin or can_operate %}
+                <td data-mv-no-nav><input type="checkbox" class="mv-chk mv-session-chk"
+                        form="mvSessionBulkForm" name="pks" value="{{ s.pk }}"
+                        data-finished="{{ s.has_finished|yesno:'1,0' }}" data-label="{{ s }}"
+                        onclick="event.stopPropagation()"
+                        aria-label="Select session {{ s }}"></td>
+                {% endif %}
+                <td class="mv-num mv-t-caption">{{ s.pk }}</td>
+                <td class="mv-t-strong">{{ s }}</td>
+                <td><span class="mv-badge mv-badge--neutral">{{ s.entity.code }}</span></td>
+                <td>
+                    {% comment %}
+                    Your own focus, not the session's — focus belongs to the
+                    operator now (merilv/focus.py), so a session several people
+                    are picking has one of these per person. Blank means you
+                    have not picked a delivery in it yet.
+                    {% endcomment %}
+                    {% if s.my_focus %}<span class="mv-mono">{{ s.my_focus }}</span>
+                    {% else %}<span class="mv-t-caption">—</span>{% endif %}
+                </td>
+                {% comment %}
+                Both counts are what tells a picker whether the row in front of
+                them is the wrong upload they just made — a 0-scan session with
+                an unexpected line count is exactly that — so they are shown
+                beside the Delete control rather than only inside the console.
+                {% endcomment %}
+                <td class="mv-num mv-t-caption">{{ s.line_count|default:"0" }}</td>
+                <td class="mv-num mv-t-caption">{{ s.scan_count|default:"0" }}</td>
+                <td class="mv-num">
+                    {% if s.fully_scanned %}<span class="mv-badge mv-badge--ok">100%</span>
+                    {% else %}<span class="mv-t-caption">{{ s.scan_percent|floatformat:"-1" }}%</span>{% endif %}
+                </td>
+                {% comment %}
+                Delivery status: Completed (or Finished) of the session's
+                deliveries, and how many more are fully scanned and can be
+                completed now. This is what changes when Complete runs — Scanned
+                % measures scanning, which completing does not touch.
+                {% endcomment %}
+                <td class="mv-t-caption">
+                    {% if s.deliveries_total %}
+                    <span class="mv-badge {% if s.deliveries_done == s.deliveries_total %}mv-badge--ok{% elif s.deliveries_done %}mv-badge--info{% else %}mv-badge--neutral{% endif %}">{{ s.deliveries_done }} / {{ s.deliveries_total }} completed</span>
+                    {% if s.deliveries_ready %}<div style="color:var(--mv-ok);">{{ s.deliveries_ready }} ready to complete</div>{% endif %}
+                    {% else %}—{% endif %}
+                </td>
+                {% comment %}
+                "You" rather than the name, for your own: a column of your own
+                username repeated down the page says nothing, and what the
+                reader is scanning for is the rows that are NOT theirs.
+                {% endcomment %}
+                <td class="mv-t-caption">
+                    {% if s.operator_id == request.user.pk %}You
+                    {% elif s.operator %}{{ s.operator.get_full_name|default:s.operator.username }}
+                    {% else %}—{% endif %}
+                </td>
+                <td class="mv-t-caption">{{ s.created_at|date:"d M, H:i" }}</td>
+                <td class="mv-col-actions mv-col-actions--pair">
+                    <div class="mv-row-actions">
+                        <a href="{% url 'merilv:outbound_session' s.pk %}" class="mv-btn mv-btn--sm mv-btn--primary">Resume</a>
+                        {% comment %}
+                        The wrong-file escape hatch. A hard delete with no undo,
+                        so it demands the session name be typed — the same
+                        guard bulk-replace and delete-entity use.
+
+                        The confirm attributes sit on the BUTTON, not the form:
+                        datatable.js submits via `trigger.form`, which only
+                        exists on a form control. On a <form> it falls through
+                        to `trigger.click()`, and clicking a form submits
+                        nothing.
+
+                        A session with a finished delivery is refused by the
+                        view, and a picker may only delete one with no scans;
+                        neither is hidden here, because the view's message
+                        explains the refusal and a disabled button with no
+                        reason is worse than a clear rejection.
+
+                        No data-mv-confirm-type. It used to make the operator
+                        type the session's name — "MHPL 16 Sep 12:08" — before
+                        the button would arm, which on the screen they clear
+                        wrong uploads from is a transcription exercise, not a
+                        safety check. The confirm still names what is about to
+                        go, and the server refuses the dangerous cases outright
+                        whatever the dialog says; typing it out added nothing
+                        either of those does not already do.
+                        {% endcomment %}
+                        {% comment %}
+                        data-mv-async: posted where it stands and answered with
+                        a toast, the row removed on success. It used to submit
+                        normally, which redirected — to the outbound list on
+                        success, and to the SESSION CONSOLE on a refusal — and
+                        printed the outcome in the page-top alert block. So
+                        clicking Delete on a long list took the operator to a
+                        different screen, scrolled to the top of it, to be told
+                        why they could not.
+
+                        Still a real form with a real action: with JavaScript
+                        off it submits and the view still redirects, which is
+                        the fallback the whole confirm mechanism rests on.
+                        {% endcomment %}
+                        <form method="post" action="{% url 'merilv:outbound_session_delete' s.pk %}"
+                              class="mv-row-delete" data-mv-async>
+                            {% csrf_token %}
+                            <button type="submit" class="mv-btn mv-btn--icon mv-btn--danger" title="Delete this session and its uploaded dump"
+                                    data-mv-confirm="Delete session {{ s }} and the dump behind it? This removes {{ s.line_count|default:'0' }} delivery line(s) and {{ s.scan_count|default:'0' }} scan(s) for good. The deletion itself stays in the activity log."
+                                    data-mv-confirm-title="Delete this session?"
+                                    data-mv-confirm-ok="Delete">{% icon "trash" 16 %}</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% if session_page and session_page.paginator.num_pages > 1 %}
+    <div class="mv-field-row" style="padding:var(--mv-3) var(--mv-6) var(--mv-5);justify-content:space-between;align-items:center;">
+        <span class="mv-t-caption">
+            Showing {{ session_page.start_index }}–<span data-mv-session-end>{{ session_page.end_index }}</span>
+            of <span data-mv-session-total>{{ session_total }}</span>
+        </span>
+        <span class="mv-field-row" style="gap:var(--mv-2);">
+            {% if session_page.has_previous %}
+            <a class="mv-btn mv-btn--sm" href="?{% mv_qs spage=session_page.previous_page_number %}">Previous</a>
+            {% endif %}
+            {% if session_page.has_next %}
+            <a class="mv-btn mv-btn--sm" href="?{% mv_qs spage=session_page.next_page_number %}">Next</a>
+            {% endif %}
+        </span>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="mv-empty">
+        {% icon "box" 48 %}
+        {% if session_q or session_state != "all" %}
+        {% comment %}
+        A search that found nothing is not the same as having no sessions, and
+        saying "open one above" to somebody hunting for session #139 sends them
+        to create a second one.
+        {% endcomment %}
+        <div class="mv-empty__title">No {% if session_state == "pending" %}pending {% elif session_state == "completed" %}fully scanned {% endif %}open session{% if session_q %} matches “{{ session_q }}”{% endif %}</div>
+        <p class="mv-empty__text">
+            Try the session number on its own, or a delivery number inside it.
+            A session that has been finished is no longer listed here.
+        </p>
+        <a class="mv-btn mv-btn--sm" href="?mode={{ mode }}">Show all open sessions</a>
+        {% else %}
+        <div class="mv-empty__title">No active sessions</div>
+        <p class="mv-empty__text">Open one above to start scanning.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<script src="{% static 'merilv/js/panel_swap.js' %}"></script>
+<script>
+/* #mvSessionsPanel swaps in place (static/merilv/js/panel_swap.js). This is
+   the session list's handle on it: the two scripts below hold references to
+   the panel's own forms, so they register through onSwap and run again after
+   every swap, and reload once a bulk action has changed the rows. */
+window.mvSessionsPanel = {
+    onSwap: function (fn) { window.mvPanels.onSwap('mvSessionsPanel', fn); },
+    reload: function () { window.mvPanels.reload('mvSessionsPanel'); }
+};
+
+/* The Filter dropdown. Its state lives here rather than in the markup, which
+   a swap replaces: a dropdown applied on change would otherwise close after
+   every pick and have to be reopened to set the next one. */
+(function () {
+    'use strict';
+    var open = false;
+
+    function show() {
+        var panel = document.getElementById('mvSessionFilterPanel');
+        var button = document.getElementById('mvSessionFilterBtn');
+        if (!panel || !button) { return; }
+        panel.hidden = !open;
+        button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    window.mvToggleSessionFilter = function (state) {
+        var wasOpen = open;
+        open = typeof state === 'boolean' ? state : !open;
+        show();
+        if (open && !wasOpen) {
+            var first = document.getElementById('mvSfStatus');
+            if (first) { first.focus(); }
+        }
+    };
+
+    document.addEventListener('click', function (e) {
+        if (open && !e.target.closest('#mvSessionFilter')) { window.mvToggleSessionFilter(false); }
+    });
+    document.addEventListener('keydown', function (e) {
+        if (open && e.key === 'Escape') {
+            window.mvToggleSessionFilter(false);
+            var button = document.getElementById('mvSessionFilterBtn');
+            if (button) { button.focus(); }
+        }
+    });
+
+    window.mvSessionsPanel.onSwap(show);
+})();
+</script>
+
+<script>
+/* All-matching actions on the Pending / Completed tabs. Two posts: a preview
+   for the count the dialog states, then the action carrying that count as
+   confirm_count. The server recomputes the set both times and refuses if it
+   moved, in which case the new count is offered for a fresh confirmation. The
+   panel reloads in place afterwards: rows, tab badges and paging are all
+   server-chosen. */
+window.mvSessionsPanel.onSwap(function () {
+    'use strict';
+    var form = document.getElementById('mvMatchingForm');
+    if (!form) { return; }
+    var btn = document.getElementById('mvMatchingBtn');
+    var pending = form.dataset.kind === 'pending';
+
+    function send(extra) {
+        var fd = new FormData(form);
+        Object.keys(extra).forEach(function (key) { fd.append(key, extra[key]); });
+        return fetch(form.dataset.action, {
+            method: 'POST',
+            headers: window.mvUI.csrfHeaders({ 'X-Requested-With': 'XMLHttpRequest' }),
+            body: fd
+        }).then(function (response) {
+            return response.json().then(function (body) { return body || {}; });
+        });
+    }
+
+    function run(count) {
+        btn.disabled = true;
+        send({ confirm_count: count }).then(function (body) {
+            if (body.changed) { confirmFor(body.count, null); return; }
+            window.mvUI.toast(body.ok ? 'ok' : 'danger',
+                pending ? (body.ok ? 'Sessions deleted' : 'Not deleted')
+                        : (body.ok ? 'Deliveries completed' : 'Not completed'),
+                body.message || '');
+            if (body.ok) { window.mvSessionsPanel.reload(); }
+        }).catch(function () {
+            window.mvUI.toast('danger', 'Failed', 'Check your connection and try again.');
+        }).finally(function () { btn.disabled = false; });
+    }
+
+    function confirmFor(count, preview) {
+        if (!count) {
+            window.mvUI.toast('warn', 'Nothing to do', pending
+                ? 'No pending session here can be deleted.'
+                : 'Every fully scanned session here is already completed.');
+            return;
+        }
+        var message = pending
+            ? 'This permanently deletes ' + count + ' pending session(s) matching the current filters, '
+              + 'on every page, with their dumps, delivery lines and scans. Fully scanned sessions are never '
+              + 'included. Each deletion stays in the activity log.'
+              + (preview && preview.shipped ? ' ' + preview.shipped + ' pending session(s) that already shipped '
+                 + 'a delivery are skipped to keep their Delivery Log intact.' : '')
+            : 'This completes ' + (preview ? preview.deliveries + ' open deliver' + (preview.deliveries === 1 ? 'y' : 'ies') + ' in ' : '')
+              + count + ' fully scanned session(s) matching the current filters, on every page. Scanning ends '
+              + 'for those deliveries and their serials are released, exactly as Complete in the console. '
+              + 'Nothing is finished: each delivery still needs Finish to reach the Delivery Log.';
+        window.mvUI.confirm({
+            title: (pending ? 'Delete ' : 'Complete ') + count + ' session(s)?',
+            message: message,
+            okLabel: pending ? 'Delete all' : 'Complete all'
+        }, function () { run(count); });
+    }
+
+    window.mvMatchingAction = function () {
+        btn.disabled = true;
+        send({ preview: '1' }).then(function (body) {
+            if (!body.ok) {
+                window.mvUI.toast('danger', 'Not available', body.message || '');
+                return;
+            }
+            confirmFor(body.count, body);
+        }).catch(function () {
+            window.mvUI.toast('danger', 'Failed', 'Check your connection and try again.');
+        }).finally(function () { btn.disabled = false; });
+    };
+});
+</script>
+
+{% if is_mv_admin or can_operate %}
+<script>
+/* Session selection and the bulk bar — available to admins and operators;
+   bulk delete remains admin-only and the endpoint enforces that boundary.
+
+   A selection is one of two things:
+   - ticked rows, held as ids, so a tick on page 1 survives going to page 2;
+   - "everything this tab and search match, except these", once the header box
+     is ticked. The browser never has the other pages' ids, so it posts the
+     filters with all_matching=1 and the unticked rows as exclude; the server
+     re-derives the set (views._all_matching_selection), previews its count
+     for the dialog, and refuses if it moved before the confirm landed.
+
+   The selection lives outside onSwap so it survives paging between swapped
+   panels, and is reset when the tab, search or entity changes — a selection
+   made under one filter means nothing under another.
+
+   Hand-rolled rather than data-mv-async: the generic handler removes the one
+   row its form sits in. mvUI.csrfHeaders, mvUI.confirm and mvUI.toast are the
+   shared pieces. */
+(function () {
+    'use strict';
+    var sel = { key: null, all: false, ids: {}, excluded: {} };
+    var total = 0;
+
+    function size(set) { return Object.keys(set).length; }
+
+    function boxes() { return document.querySelectorAll('.mv-session-chk'); }
+    function isPicked(pk) { return sel.all ? !sel.excluded[pk] : !!sel.ids[pk]; }
+    function count() { return sel.all ? Math.max(total - size(sel.excluded), 0) : size(sel.ids); }
+    function clear() { sel.all = false; sel.ids = {}; sel.excluded = {}; }
+    function shippedNames() {
+        return Object.keys(sel.ids).filter(function (pk) { return sel.ids[pk].finished; })
+            .map(function (pk) { return sel.ids[pk].label; });
+    }
+    function sync() {
+        var all = boxes(), n = count(), skipped = size(sel.excluded);
+        for (var i = 0; i < all.length; i++) { all[i].checked = isPicked(all[i].value); }
+        var deleteCount = document.getElementById('mvSessionBulkCount');
+        var deleteButton = document.getElementById('mvSessionBulkBtn');
+        if (deleteCount) { deleteCount.textContent = n; }
+        if (deleteButton) { deleteButton.disabled = n === 0; }
+        var completeBtn = document.getElementById('mvSessionCompleteBtn');
+        var completeCount = document.getElementById('mvSessionCompleteCount');
+        if (completeBtn) { completeBtn.disabled = n === 0; }
+        if (completeCount) { completeCount.textContent = n; }
+        var clearButton = document.getElementById('mvSessionClearSel');
+        if (clearButton) { clearButton.hidden = n === 0; }
+        var note = document.getElementById('mvSessionBulkNote');
+        if (note) {
+            if (!n) {
+                note.textContent = 'Nothing selected. Tick the header box to select all ' + total + ' on every page.';
+            } else if (sel.all) {
+                note.textContent = 'All ' + n + ' matching session(s) selected, on every page'
+                    + (skipped ? ' (' + skipped + ' unticked)' : '') + '.';
+            } else {
+                var shipped = shippedNames().length;
+                note.textContent = n + ' selected' + (shipped ? ' — ' + shipped + ' already shipped a delivery.' : '.');
+            }
+        }
+        var head = document.getElementById('mvSessionSelectAll');
+        if (head) {
+            head.checked = sel.all && n > 0;
+            head.indeterminate = n > 0 && !(sel.all && skipped === 0);
+        }
+    }
+
+    /* Keep the handlers on document: this list is replaced in place on tab,
+       search, and paging changes, so markup-level handlers can be lost or
+       leave a checked header disconnected from the selection state. */
+    document.addEventListener('change', function (event) {
+        var box = event.target;
+        if (box && box.id === 'mvSessionSelectAll') {
+            clear();
+            sel.all = !!box.checked && total > 0;
+            sync();
+        } else if (box && box.classList && box.classList.contains('mv-session-chk')) {
+            var pk = box.value;
+            if (sel.all) {
+                if (box.checked) { delete sel.excluded[pk]; } else { sel.excluded[pk] = true; }
+                if (size(sel.excluded) >= total) { clear(); }
+            } else if (box.checked) {
+                sel.ids[pk] = { label: box.dataset.label, finished: box.dataset.finished === '1' };
+            } else {
+                delete sel.ids[pk];
+            }
+            sync();
+        }
+    });
+
+    window.mvToggleAllSessions = function (checked) {
+        clear();
+        sel.all = !!checked && total > 0;
+        sync();
+    };
+
+    window.mvSessionsPanel.onSwap(function () {
+        var form = document.getElementById('mvSessionBulkForm');
+        if (!form) { total = 0; return; }
+        total = parseInt(form.dataset.total, 10) || 0;
+        var key = [form.dataset.state, form.dataset.sq, form.dataset.entity, form.dataset.panel].join('|');
+        if (key !== sel.key) { sel = { key: key, all: false, ids: {}, excluded: {} }; }
+
+        function payload(extra) {
+            var fd = new FormData(form);
+            fd.delete('pks');
+            if (sel.all) {
+                fd.append('all_matching', '1');
+                Object.keys(sel.excluded).forEach(function (pk) { fd.append('exclude', pk); });
+            } else {
+                Object.keys(sel.ids).forEach(function (pk) { fd.append('pks', pk); });
+            }
+            Object.keys(extra || {}).forEach(function (name) { fd.append(name, extra[name]); });
+            return fd;
+        }
+
+        function send(url, extra) {
+            return fetch(url, {
+                method: 'POST',
+                headers: window.mvUI.csrfHeaders({ 'X-Requested-With': 'XMLHttpRequest' }),
+                body: payload(extra)
+            }).then(function (response) {
+                return response.json().then(function (body) { return body || {}; });
+            });
+        }
+
+        /* What the dialog states: the server's count for a select-all (it
+           alone knows the other pages), the ticks otherwise. `server` asks it
+           even for ticked rows — Complete needs the delivery counts, which
+           only the server has. */
+        function preview(url, server) {
+            if (!sel.all && !server) {
+                var names = shippedNames();
+                return Promise.resolve({ ok: true, count: size(sel.ids), shipped: names.length, names: names });
+            }
+            return send(url, { preview: '1' });
+        }
+
+        function scopeText(n) {
+            if (!sel.all) { return n + ' selected session(s)'; }
+            var skipped = size(sel.excluded);
+            return 'all ' + n + ' matching session(s), on every page'
+                + (skipped ? ' (leaving out the ' + skipped + ' you unticked)' : '');
+        }
+
+        function run(url, button, n, titles) {
+            button.disabled = true;
+            send(url, sel.all ? { confirm_count: n } : {}).then(function (body) {
+                if (body.changed) {
+                    window.mvUI.toast('warn', 'The list changed', body.message || '');
+                    window.mvSessionsPanel.reload();
+                    return;
+                }
+                window.mvUI.toast(body.ok ? 'ok' : 'danger', body.ok ? titles[0] : titles[1], body.message || '');
+                if (body.ok) {
+                    /* Rows, tab badges, percentages and paging all move, and
+                       they are server-chosen — refetch the panel in place. */
+                    clear();
+                    window.mvSessionsPanel.reload();
+                }
+            }).catch(function () {
+                window.mvUI.toast('danger', titles[1], 'Check your connection and try again.');
+            }).finally(sync);
+        }
+
+        function action(url, button, ask, server) {
+            if (!count()) { return; }
+            button.disabled = true;
+            preview(url, server).then(function (p) {
+                if (!p.ok) { window.mvUI.toast('danger', 'Not available', p.message || ''); return; }
+                if (!p.count) {
+                    window.mvUI.toast('warn', 'Nothing to do', 'No session matches any more.');
+                    clear();
+                    window.mvSessionsPanel.reload();
+                    return;
+                }
+                ask(p);
+            }).catch(function () {
+                window.mvUI.toast('danger', 'Failed', 'Check your connection and try again.');
+            }).finally(sync);
+        }
+
+        /* Two dialogs, not one. A session that has already shipped is the
+           case the per-row delete refuses outright: deleting it leaves the
+           dispatch record behind with no link back to the pick it came from.
+           Bulk allows it, so the second dialog says so and asks again. This
+           is UX — the admin-only gate on the server is what makes it safe. */
+        window.mvBulkDeleteSessions = function () {
+            var url = form.action, button = document.getElementById('mvSessionBulkBtn');
+            action(url, button, function (p) {
+                var go = function () { run(url, button, p.count, ['Sessions deleted', 'Not deleted']); };
+                window.mvUI.confirm({
+                    title: 'Delete ' + p.count + ' session(s)?',
+                    message: 'This removes ' + scopeText(p.count) + ', the dumps behind them and every '
+                        + 'delivery line and scan in them, for good. Each deletion stays in the activity log.',
+                    okLabel: 'Delete'
+                }, function () {
+                    if (!p.shipped) { go(); return; }
+                    var names = p.names || [];
+                    var named = names.length
+                        ? names.slice(0, 5).join(', ') + (names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '') + ': '
+                        : '';
+                    window.mvUI.confirm({
+                        title: p.shipped + ' of them have already shipped',
+                        message: named + p.shipped + ' session(s) already finished and shipped a delivery. '
+                            + 'Those dispatch records survive, but they lose the link back to the pick '
+                            + 'they came from. Delete them anyway?',
+                        okLabel: 'Delete anyway'
+                    }, go);
+                });
+            });
+        };
+
+        /* Completes EVERY open delivery in the selected sessions — short and
+           unscanned too — which moves those sessions to the Completed tab.
+           The preview's counts go in the dialog, and a selection with short
+           deliveries in it asks twice, naming how many, before any of them
+           is completed short. */
+        window.mvBulkCompleteSessions = function () {
+            var url = '{% url "merilv:outbound_sessions_bulk_complete" %}';
+            var button = document.getElementById('mvSessionCompleteBtn');
+            action(url, button, function (p) {
+                if (!p.deliveries) {
+                    window.mvUI.toast('warn', 'Nothing to complete',
+                        'Every delivery in the ' + p.count + ' selected session(s) is already completed.');
+                    return;
+                }
+                var go = function () { run(url, button, p.count, ['Deliveries completed', 'Not completed']); };
+                var full = p.deliveries - p.short;
+                window.mvUI.confirm({
+                    title: 'Complete ' + p.deliveries + ' deliver' + (p.deliveries === 1 ? 'y' : 'ies') + '?',
+                    message: 'Every open delivery in ' + scopeText(p.count) + ' will be marked completed'
+                        + ' (' + full + ' fully scanned' + (p.short ? ', ' + p.short + ' not fully scanned' : '') + ')'
+                        + ' and the session(s) will move to the Completed tab. Scanning ends and their serials'
+                        + ' are released, as Complete Selected in the console does. Nothing is finished:'
+                        + ' each delivery still needs Finish to reach the Delivery Log.',
+                    okLabel: 'Complete ' + p.deliveries
+                }, function () {
+                    if (!p.short) { go(); return; }
+                    window.mvUI.confirm({
+                        title: p.short + ' deliver' + (p.short === 1 ? 'y is' : 'ies are') + ' not fully scanned',
+                        message: p.short + ' of these deliver' + (p.short === 1 ? 'y has' : 'ies have')
+                            + ' units still unscanned, some possibly none at all. Completing ends scanning on'
+                            + ' them as they are — they will be finished short. Complete them anyway?',
+                        okLabel: 'Complete anyway'
+                    }, go);
+                });
+            }, true);
+        };
+
+        /* The header box: every matching session on every page, or none. */
+        sync();
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}

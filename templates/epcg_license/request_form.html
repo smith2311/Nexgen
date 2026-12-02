@@ -1,0 +1,428 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{% if req %}{{ req.request_no }}{% else %}New EPCG Request{% endif %}{% endblock %}
+{% block page_title %}EPCG &mdash; Part A{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/workflow.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page epcg-wf">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+
+      <a href="{% url 'epcg:requests' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG Requests
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-file-pen"></i>
+            {% if req %}{{ req.request_no }}{% else %}New EPCG Request{% endif %}
+          </h1>
+          <p>
+            Part A &mdash; Production Department
+            {% if req %}
+              &middot; <span class="wf-pill {{ req.stage_css }}">{{ req.stage_label }}</span>
+            {% endif %}
+          </p>
+        </div>
+        <div class="epcg-actions">
+          {% if req %}
+          <a class="btn" href="{% url 'epcg:part_a_pdf' req.pk %}">
+            <i class="fas fa-file-pdf"></i> Download Filled PDF
+          </a>
+          {% endif %}
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /.lm-header -->
+
+  <div class="lm-inner">
+
+    {% if messages %}
+      {% for msg in messages %}
+      <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+        <i class="fas fa-circle-info"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    {% if last_send_back %}
+    <div class="wf-callout amber">
+      <div class="wf-callout-hd">
+        <i class="fas fa-rotate-left"></i>
+        Rectification requested by {{ last_send_back.get_role_display }}
+      </div>
+      <p>{{ last_send_back.remark }}</p>
+      <small>{{ last_send_back.decided_by_email }} &middot;
+        {{ last_send_back.created_at|date:"d M Y, H:i" }} &middot;
+        correct Part A and resubmit &mdash; it goes back to your HOD for approval.</small>
+    </div>
+    {% endif %}
+
+    <form method="post" id="partAForm"
+          data-assignee-url="{% url 'epcg:assignee_search' %}"
+          action="{% if req %}{% url 'epcg:request_save' req.pk %}{% else %}{% url 'epcg:request_create' %}{% endif %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" id="formAction" value="draft">
+      <input type="hidden" name="machinery_json" id="machineryJson">
+
+      <!-- ═══ HEADER BLOCK ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-building"></i> Request Details</div>
+        <div class="wf-card-body wf-grid-2">
+          <label class="wf-f">
+            <span class="wf-f-label">Entity / Company <em>*</em></span>
+            <select name="company" class="wf-input" required>
+              <option value="">Select company…</option>
+              {% for c in companies %}
+              <option value="{{ c.pk }}" {% if req and req.company_id == c.pk %}selected{% endif %}>
+                {{ c.company_name }}{% if c.acronym %} - {{ c.acronym }}{% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="wf-f">
+            <span class="wf-f-label">Created By</span>
+            <input class="wf-input" value="{{ req.created_by|default:request.user.username }}" disabled>
+          </label>
+
+          <label class="wf-f">
+            <span class="wf-f-label">Created On</span>
+            <input class="wf-input"
+                   value="{% if req %}{{ req.created_at|date:'d M Y, H:i' }}{% else %}—{% endif %}" disabled>
+          </label>
+
+          <label class="wf-f">
+            <span class="wf-f-label">Request #</span>
+            <input class="wf-input" value="{{ req.request_no|default:'Assigned on first save' }}" disabled>
+          </label>
+        </div>
+      </div>
+
+      <!-- ═══ INDENT ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-hashtag"></i> Indent Details</div>
+        <div class="wf-card-body">
+          <div class="wf-grid-3">
+            <label class="wf-f">
+              <span class="wf-f-label">Indent No. <em>*</em></span>
+              <input type="text" name="indent_no" class="wf-input"
+                     value="{{ req.indent_no|default:'' }}" required>
+            </label>
+            <label class="wf-f">
+              <span class="wf-f-label">Indent Date <em>*</em></span>
+              <input type="date" name="indent_date" class="wf-input"
+                     value="{{ req.indent_date|date:'Y-m-d' }}"
+                     max="{{ indent_date_max|date:'Y-m-d' }}" required>
+            </label>
+            <div class="wf-f">
+              <span class="wf-f-label">&nbsp;</span>
+              {% comment %}
+ The brief asks for a "Fetch from SAP" button calling the connector
+                 used by Logistic Cost. No SAP connector exists anywhere on this
+                 platform — Logistic Cost has none, and the only SAP code is
+                 MeriTrack's Excel reconciliation, labelled "future". The control
+                 is rendered disabled and says so, rather than being omitted
+                 silently or wired to something that would fail on click.
+              {% endcomment %}
+              <button type="button" class="wf-btn" disabled
+                      title="No SAP connector is configured on this platform yet. Enter the indent manually — it will be flagged as a manual entry in the audit trail.">
+                <i class="fas fa-plug-circle-xmark"></i> Fetch from SAP
+              </button>
+            </div>
+          </div>
+          <p class="wf-note">
+            <i class="fas fa-circle-info"></i>
+            SAP lookup is not available yet, so indents entered here are recorded
+            as <strong>manual entries</strong> in the audit trail.
+          </p>
+        </div>
+      </div>
+
+      <!-- ═══ MACHINERY REQUIREMENT ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd">
+          <i class="fas fa-gears"></i> Machinery Requirement
+          <span class="wf-card-act wf-po-actions">
+            <a class="wf-btn" id="prTemplateLink" href="{% url 'epcg:pr_template' %}">
+              <i class="fas fa-file-arrow-down"></i> Download Template
+            </a>
+            <button type="button" class="wf-btn" id="prUploadBtn">
+              <i class="fas fa-file-arrow-up"></i> Bulk Upload
+            </button>
+            <button type="button" class="wf-btn" id="addMachineryRow">
+              <i class="fas fa-plus"></i> Add Row
+            </button>
+          </span>
+        </div>
+        <div class="wf-card-body wf-card-body-flush">
+          <div class="wf-tbl-wrap">
+            <table class="wf-tbl wf-tbl-edit" id="machineryTable">
+              <thead>
+                <tr>
+                  <th style="width:52px">Sr.</th>
+                  <th>Description of Plant &amp; Machinery <em>*</em></th>
+                  <th>Application / Function</th>
+                  <th>Goods (RM/SFG/FG) to be produced</th>
+                  <th style="width:150px">Material Code</th>
+                  <th style="width:120px">HSN Code</th>
+                  <th style="width:110px">Type <em>*</em></th>
+                  <th style="width:100px">Qty</th>
+                  <th>Plant Location (Installation Site)</th>
+                  <th style="width:150px">Used for</th>
+                  <th style="width:48px"></th>
+                </tr>
+              </thead>
+              <tbody id="machineryBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="prUploadFile" accept=".xlsx,.xlsm,.csv" hidden
+             aria-label="Bulk Upload" data-url="{% url 'epcg:pr_upload' %}">
+
+      {% comment %}
+ Upload preview: every SAP requisition row with what will happen to it
+       and why. Nothing reaches the grid until Confirm, and nothing is saved
+       until Part A is saved; every filled value stays editable.
+      {% endcomment %}
+      <div class="wf-modal-overlay" id="prPreview" hidden>
+        <div class="wf-modal" role="dialog" aria-modal="true"
+             aria-labelledby="prPreviewTitle">
+          <div class="wf-modal-hd">
+            <div class="wf-modal-icon"><i class="fas fa-eye"></i></div>
+            <div>
+              <h3 id="prPreviewTitle">Upload Preview</h3>
+              <p id="prPreviewSub"></p>
+            </div>
+            <button type="button" class="wf-modal-x" data-pr-cancel
+                    aria-label="Close">&times;</button>
+          </div>
+          <div class="wf-modal-body">
+            <div class="wf-prev-stats" id="prPreviewStats"></div>
+            <h4 class="wf-prev-h">Filled into Part A</h4>
+            <div class="wf-tbl-wrap" id="prPreviewHeader"></div>
+            <div class="wf-prev-h wf-prev-h-row">
+              <h4>Rows in the file</h4>
+              <div class="wf-prev-filter" id="prPreviewFilter" role="group"
+                   aria-label="Filter rows"></div>
+            </div>
+            <div class="wf-tbl-wrap wf-prev-rows" id="prPreviewRows"></div>
+          </div>
+          <div class="wf-modal-ft">
+            <span class="wf-modal-info" id="prPreviewInfo"></span>
+            <button type="button" class="wf-btn" data-pr-cancel>
+              <i class="fas fa-times"></i> Cancel
+            </button>
+            <button type="button" class="wf-btn wf-btn-primary" id="prPreviewConfirm">
+              <i class="fas fa-check"></i> Confirm Upload
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══ ADDITIONAL DETAILS ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-circle-question"></i> Additional Details</div>
+        <div class="wf-card-body wf-grid-2">
+          <label class="wf-f wf-span-2">
+            <span class="wf-f-label">If RM / SFG produced — FG name where it is consumed</span>
+            <input type="text" name="fg_consumed_in" class="wf-input"
+                   value="{{ req.fg_consumed_in|default:'' }}">
+          </label>
+
+          <label class="wf-f">
+            <span class="wf-f-label">Produced goods exported by self?</span>
+            <select name="exported_by_self" class="wf-input" id="exportedBySelf">
+              <option value="">—</option>
+              <option value="True"  {% if req.exported_by_self == 'True' %}selected{% endif %}>Yes</option>
+              <option value="False" {% if req.exported_by_self == 'False' %}selected{% endif %}>No</option>
+            </select>
+          </label>
+          <label class="wf-f" id="otherEntityField">
+            <span class="wf-f-label">If No — name of the other entity</span>
+            <input type="text" name="other_entity_name" class="wf-input"
+                   value="{{ req.other_entity_name|default:'' }}">
+          </label>
+
+          <label class="wf-f">
+            <span class="wf-f-label">CE Marking / USFDA available?</span>
+            <select name="ce_usfda_available" class="wf-input" id="ceAvailable">
+              <option value="">—</option>
+              <option value="True"  {% if req.ce_usfda_available == 'True' %}selected{% endif %}>Yes</option>
+              <option value="False" {% if req.ce_usfda_available == 'False' %}selected{% endif %}>No</option>
+            </select>
+          </label>
+          <label class="wf-f" id="ceExpectedField">
+            <span class="wf-f-label">If No — when will it be available</span>
+            <input type="text" name="ce_usfda_expected" class="wf-input"
+                   placeholder="MM-YYYY" value="{{ req.ce_usfda_expected|default:'' }}">
+          </label>
+
+          <label class="wf-f">
+            <span class="wf-f-label">Expected year of export</span>
+            <select name="expected_export_year" class="wf-input">
+              <option value="">Select year</option>
+              {% for label, enabled in export_years %}
+              <option value="{{ label }}"{% if not enabled %} disabled{% endif %}{% if req.expected_export_year == label %} selected{% endif %}>{{ label }}{% if not enabled %} (beyond 6 months){% endif %}</option>
+              {% endfor %}
+              {% if req.expected_export_year and req.expected_export_year not in export_years_labels %}
+              <option value="{{ req.expected_export_year }}" selected>{{ req.expected_export_year }}</option>
+              {% endif %}
+            </select>
+          </label>
+
+          <label class="wf-f wf-span-2">
+            <span class="wf-f-label">Any other remarks</span>
+            <textarea name="production_remarks" class="wf-input" rows="2">{{ req.production_remarks|default:'' }}</textarea>
+          </label>
+        </div>
+      </div>
+
+      <!-- ═══ SIGN-OFF ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-signature"></i> Sign-off</div>
+        <div class="wf-card-body wf-grid-3">
+          <label class="wf-f">
+            <span class="wf-f-label">Indent Raised By <em>*</em></span>
+            <input type="text" name="indent_raised_by" class="wf-input"
+                   value="{{ req.indent_raised_by|default:applicant_name }}" required>
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Production In-Charge <em>*</em></span>
+            <input type="text" name="production_incharge_name" class="wf-input"
+                   value="{{ req.production_incharge_name|default:'' }}" required>
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">In-Charge Phone</span>
+            <input type="text" name="production_incharge_phone" class="wf-input"
+                   value="{{ req.production_incharge_phone|default:'' }}">
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Plant Head <em>*</em></span>
+            <input type="text" name="plant_head_name" class="wf-input"
+                   value="{{ req.plant_head_name|default:'' }}" required>
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Plant Head Phone</span>
+            <input type="text" name="plant_head_phone" class="wf-input"
+                   value="{{ req.plant_head_phone|default:'' }}">
+          </label>
+        </div>
+      </div>
+
+      <!-- ═══ ASSIGN HOD ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-user-tie"></i> HOD / Reporting Head Approval</div>
+        <div class="wf-card-body wf-grid-2">
+          <label class="wf-f">
+            <span class="wf-f-label">Name</span>
+            <input type="text" name="hod_assignee_name" id="hodName"
+                   class="wf-input" value="{{ req.hod_assignee_name|default:'' }}" readonly>
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Email <em>*</em></span>
+            <input type="text" id="hodSearch" class="wf-input"
+                   list="hodPeople" autocomplete="off"
+                   placeholder="Start typing a name or email…"
+                   value="{{ req.hod_assignee_email|default:'' }}">
+            <input type="hidden" name="hod_assignee_email" id="hodEmail"
+                   value="{{ req.hod_assignee_email|default:'' }}">
+            <datalist id="hodPeople">
+              {% for p in hod_people %}
+              <option value="{{ p.email }}">{{ p.name }}</option>
+              {% endfor %}
+            </datalist>
+          </label>
+          <p class="wf-note wf-span-2">
+            <i class="fas fa-circle-info"></i>
+            Part A goes to this person first. Purchase receives it only after
+            they approve. Anyone on the platform may be named, except yourself.
+          </p>
+        </div>
+      </div>
+
+      <!-- ═══ ASSIGN PURCHASE ═══ -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-user-check"></i> Assign Purchase Person</div>
+        <div class="wf-card-body wf-grid-2">
+          <label class="wf-f">
+            <span class="wf-f-label">Name</span>
+            <input type="text" name="purchase_assignee_name" id="purchaseName"
+                   class="wf-input" value="{{ req.purchase_assignee_name|default:'' }}" readonly>
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Email <em>*</em></span>
+            <input type="text" id="purchaseSearch" class="wf-input"
+                   list="purchasePeople" autocomplete="off"
+                   placeholder="Start typing a name or email…"
+                   value="{{ req.purchase_assignee_email|default:'' }}">
+            <input type="hidden" name="purchase_assignee_email" id="purchaseEmail"
+                   value="{{ req.purchase_assignee_email|default:'' }}">
+            <datalist id="purchasePeople">
+              {% for p in purchase_people %}
+              <option value="{{ p.email }}">{{ p.name }}</option>
+              {% endfor %}
+            </datalist>
+          </label>
+          <p class="wf-note wf-span-2">
+            <i class="fas fa-circle-info"></i>
+            {% comment %}
+ The brief asks to autocomplete against the Zoho directory. No such
+               API is integrated — Zoho is authentication only. These are platform
+               users, so the address is real AND the person can sign in to open it.
+            {% endcomment %}
+            Anyone on the platform may be named. They get the Purchase role for
+            this request and can open it once the HOD approves it.
+          </p>
+        </div>
+      </div>
+
+      <!-- ═══ STICKY ACTION BAR ═══ -->
+      <div class="wf-actionbar">
+        <a href="{% url 'epcg:requests' %}" class="wf-btn">Cancel</a>
+        <div class="wf-spacer"></div>
+        {% if req %}
+        <a class="wf-btn" href="{% url 'epcg:part_a_pdf' req.pk %}">
+          <i class="fas fa-file-pdf"></i> Download Filled PDF
+        </a>
+        {% endif %}
+        <button type="submit" class="wf-btn" data-action="draft">
+          <i class="fas fa-floppy-disk"></i> Save as Draft
+        </button>
+        <button type="submit" class="wf-btn wf-btn-primary" data-action="submit">
+          <i class="fas fa-paper-plane"></i>
+          {% if req.stage == 'part_a_rectification' %}Resubmit to HOD{% else %}Submit to HOD{% endif %}
+        </button>
+      </div>
+
+    </form>
+  </div>
+</div>
+
+{% comment %}
+ Existing rows handed to the editor as JSON. json_script escapes it
+   properly for embedding; hand-built JSON in a template is how quotes in a
+   machine description end up breaking the page.
+{% endcomment %}
+{{ machinery_seed|json_script:"machinerySeed" }}
+
+<div class="lm-toast" id="lmToast"><i class="fas fa-check-circle"></i><span class="toast-msg"></span></div>
+
+<script>
+  const EPCG_GOODS_TYPES = [{% for v, l in goods_types %}"{{ v }}"{% if not forloop.last %},{% endif %}{% endfor %}];
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/epcg_license/workflow.js' %}"></script>
+{% endblock %}

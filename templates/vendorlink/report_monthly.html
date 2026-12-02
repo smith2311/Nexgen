@@ -1,0 +1,451 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+Commercial report across a year of RFIs, month by month.
+
+Built by vendorlink/reports.py:build_monthly_report. This is the report the
+"Create Report" button on Bid Analytics opens, carrying that screen's country
+and year filters so the two always describe the same set of RFIs.
+
+The question it exists to answer is the one nobody could answer from the
+analytics screen: across everything we ran this year, what did we commit, what
+was the cheapest we could have committed, and how far apart are those. The
+"Awarded vs cheapest available" chart is the whole report in one picture.
+
+Premium is measured only against the RFIs that were actually awarded — see the
+comment in build_monthly_report. Comparing awarded spend against the cheapest
+quote on every RFI, decided or not, would invent a saving on requests nobody
+has ruled on yet.
+{% endcomment %}
+
+{% block title %}{{ report_title }} | VendorLink{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+{% include "vendorlink/_report_head.html" %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/report-studio.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="vlx report-studio">
+<div class="vlx-wrap">
+
+
+<div class="vlx-ba-head">
+    <div>
+        <h1>{{ report_title }}</h1>
+        <p>
+            Cheapest quote against what we actually committed
+            {% if report_scope %}&middot; {{ report_scope }}{% endif %}
+        </p>
+    </div>
+    <div class="vlx-ba-actions vlx-rep-noprint">
+        <a href="{% url 'vendorlink:bid_analytics' %}{% if country %}?country={{ country|urlencode }}{% endif %}"
+           class="vlx-btn vlx-btn--outline">
+            <i class="fas fa-arrow-left"></i> Bid Analytics
+        </a>
+        <button type="button" class="vlx-btn vlx-btn--outline" onclick="window.print()"><i class="fas fa-file-pdf"></i> Print / Save PDF</button>
+        {% if not ai_report.requested %}
+        <a href="{{ ai_url }}" class="vlx-btn vlx-btn--outline" data-ai-loader="Generating key points…">
+            <i class="fas fa-wand-magic-sparkles"></i> Summary
+        </a>
+        {% endif %}
+        <a href="{% url 'vendorlink:report_monthly_export' 'csv' %}?{% if is_custom_report %}ids={{ selected_ids }}&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}{% else %}year={{ year }}{% endif %}{% if country %}&amp;country={{ country|urlencode }}{% endif %}{% if filter_currency %}&amp;currency={{ filter_currency|urlencode }}{% endif %}{% if query_filter %}&amp;q={{ query_filter|urlencode }}{% endif %}{% if status_filter %}&amp;request_status={{ status_filter|urlencode }}{% endif %}{% if year_filter %}&amp;year={{ year_filter }}{% endif %}" class="vlx-btn vlx-btn--outline">
+            <i class="fas fa-file-csv"></i> Export CSV
+        </a>
+        <a href="{% url 'vendorlink:report_monthly_export' 'xlsx' %}?{% if is_custom_report %}ids={{ selected_ids }}&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}{% else %}year={{ year }}{% endif %}{% if country %}&amp;country={{ country|urlencode }}{% endif %}{% if filter_currency %}&amp;currency={{ filter_currency|urlencode }}{% endif %}{% if query_filter %}&amp;q={{ query_filter|urlencode }}{% endif %}{% if status_filter %}&amp;request_status={{ status_filter|urlencode }}{% endif %}{% if year_filter %}&amp;year={{ year_filter }}{% endif %}" class="vlx-btn vlx-btn--outline">
+            <i class="fas fa-file-excel"></i> Export Excel
+        </a>
+    </div>
+</div>
+
+<div class="report-period">
+    <div><span class="report-eyebrow">APPLIED REPORT SCOPE</span><strong><i class="fas fa-calendar-days"></i> {% if date_from and date_to %}{{ date_from|date:"d M Y" }} — {{ date_to|date:"d M Y" }}{% elif date_from %}From {{ date_from|date:"d M Y" }}{% elif date_to %}Through {{ date_to|date:"d M Y" }}{% else %}{{ report_scope|default:"All time" }}{% endif %}</strong></div>
+    <a class="vlx-btn vlx-btn--outline vlx-rep-noprint" href="{% url 'vendorlink:bid_analytics' %}"><i class="fas fa-sliders"></i> Change report scope</a>
+</div>
+
+{% comment %}
+── Scope bar ──
+States the applied scope in words. The chip marked "Scope" is what the numbers
+below actually cover; the rest is description. Previously the title could say
+"2026", the body "August 2026" and the date boxes a September range, with
+nothing on the page saying which one was real.
+{% endcomment %}
+<div class="vlx-rep-scope">
+    <span class="vlx-rep-scope__chip vlx-rep-scope__chip--scope">
+        <i class="fas fa-crosshairs"></i> Scope <b>{{ report_scope|default:"All time" }}</b>
+    </span>
+    {% if country %}
+    <span class="vlx-rep-scope__chip"><i class="fas fa-earth-americas"></i> <b>{{ country }}</b></span>
+    {% endif %}
+    {% if currency %}
+    <span class="vlx-rep-scope__chip"><i class="fas fa-coins"></i> Totals in <b>{{ currency }}</b></span>
+    {% endif %}
+    <span class="vlx-rep-scope__chip"><i class="fas fa-clock"></i> Generated <b>{{ generated_at|date:"d M Y, H:i" }}</b></span>
+    <span class="vlx-rep-scope__chip"><i class="fas fa-calculator"></i> Computed from bid data, not AI-generated</span>
+</div>
+
+{% if excluded_requests %}
+<div class="vlx-alert vlx-alert--warning">
+    <i class="fas fa-triangle-exclamation"></i>
+    <div>
+        {{ excluded_requests }} RFI{{ excluded_requests|pluralize }} quoted in a currency other than
+        <strong>{{ currency }}</strong> and {{ excluded_requests|pluralize:"is,are" }} excluded from every
+        total below. Nothing here converts between currencies, so including them would invent a number.
+    </div>
+</div>
+{% endif %}
+
+{% if months %}
+<div class="vlx-ba-kpis">
+    <div class="vlx-ba-kpi">
+        <span>Requests</span>
+        <strong>{{ request_count }}</strong>
+        <small><i class="fas fa-file-contract"></i> {{ bid_count }} bids received</small>
+    </div>
+    <div class="vlx-ba-kpi">
+        <span>Vendors</span>
+        <strong>{{ vendor_count }}</strong>
+        <small><i class="fas fa-building"></i> who took part</small>
+    </div>
+    <div class="vlx-ba-kpi">
+        <span>Awarded</span>
+        <strong>{{ awarded_count }}</strong>
+        <small><i class="fas fa-award"></i> of {{ request_count }} requests</small>
+    </div>
+    <div class="vlx-ba-kpi">
+        <span>Chosen value</span>
+        <strong>{{ currency }} {{ awarded_total|floatformat:2 }}</strong>
+        <small><i class="fas fa-file-signature"></i> actual award</small>
+    </div>
+    <div class="vlx-ba-kpi">
+        <span>Extra cost</span>
+        <strong>{{ currency }} {{ premium_total|floatformat:2 }}</strong>
+        <small class="{% if premium_total > 0 %}warn{% else %}good{% endif %}">
+            {% if premium_total > 0 %}
+                <i class="fas fa-arrow-up"></i>
+                {% if premium_pct %}{{ premium_pct|floatformat:1 }}% above lowest{% else %}above lowest{% endif %}
+            {% else %}
+                <i class="fas fa-equals"></i> Lowest chosen
+            {% endif %}
+        </small>
+    </div>
+</div>
+
+<div class="vlx-rep-charts vlx-rep-charts--2">
+    <div class="vlx-ba-panel vlx-rep-chart">
+        <div class="vlx-ba-panel-head" style="padding:14px 16px 0;">
+            <div><h2>Chosen price vs lowest quote</h2><p>Monthly committed value alongside the available quote baseline.</p></div>
+        </div>
+        <div class="vlx-rep-chart__well"><canvas id="repSpend"></canvas></div>
+        <p class="vlx-rep-chart__note">Awarded value and lowest quoted value across the report scope. Unawarded requests can contribute to lowest quoted value; this gap is not a saving.</p>
+    </div>
+    <div class="vlx-ba-panel vlx-rep-chart">
+        <div class="vlx-ba-panel-head" style="padding:14px 16px 0;">
+            <div><h2>Requests and bids</h2><p>How many requests we raised and how many bids came in.</p></div>
+        </div>
+        <div class="vlx-rep-chart__well"><canvas id="repVolume"></canvas></div>
+        <p class="vlx-rep-chart__note">
+            Requests and bids share one count scale. Use the legend to show or hide a series.
+        </p>
+    </div>
+</div>
+
+<div class="vlx-rep-charts vlx-rep-charts--2">
+    <div class="vlx-ba-panel vlx-rep-chart">
+        <div class="vlx-ba-panel-head" style="padding:14px 16px 0;">
+            <div><h2>Awarded vs. open</h2><p>How many RFIs in scope have a decision.</p></div>
+        </div>
+        <div class="vlx-rep-chart__well"><canvas id="repOutcomes"></canvas></div>
+        <p class="vlx-rep-chart__note">This shows how many RFIs the requester has awarded so far.</p>
+    </div>
+    <div class="vlx-ba-panel vlx-rep-chart">
+        <div class="vlx-ba-panel-head" style="padding:14px 16px 0;">
+            <div><h2>Who won most often</h2><p>Awards by vendor.</p></div>
+        </div>
+        <div class="vlx-rep-chart__well"><canvas id="repWins"></canvas></div>
+        <p class="vlx-rep-chart__note">This shows which vendors won most often.</p>
+    </div>
+</div>
+
+{% endif %}
+<div class="vlx-ba-panel" style="margin-bottom:18px;">
+    <div class="vlx-ba-panel-head"><div><h2>Executive overview</h2></div></div>
+    <p class="vlx-rep-summary">{{ summary }}</p>
+</div>
+
+{% include "vendorlink/_ai_report_panel.html" %}
+
+{% if include_heatmap and heat.has_data %}
+{% comment %}
+The Vendor column here renders into a <th> inside <tbody> — a row header, not
+a column heading. vendorlink-ds.css used to colour EVERY .vlx-table th with
+--vlx-on-primary (white) while only the thead carried the dark background, so
+this entire column was white-on-white: the names were in the HTML and nobody
+could see them. Fixed in the stylesheet, not here, because every row-header
+table in the module had the same hole.
+
+scope="row"/"col" added while this markup was open — the premium cells are
+only meaningful as "this vendor, on that RFI", which is exactly what a screen
+reader needs the scopes to say.
+{% endcomment %}
+{% comment %}
+quoteheatmap.build() already returns a painted grid — per cell a `bg`, an
+`ink` computed to clear 4.5:1 ON that step, a `band` label, the rank, the
+amount and the winner flag; plus `steps` for the legend and headline figures.
+Bid Analytics renders all of it. This report threw every one of those away and
+printed a bare percentage, so the "Price comparison heatmap" was a table of
+numbers with no heat in it at all.
+
+The ramp is validator-certified (monotone lightness, adjacent ΔL >= 0.06, hue
+spread 7°, per-step ink contrast, and a traffic-light version explicitly
+rejected for red/green CVD) — see the module docstring. It is used exactly as
+computed; nothing here picks a colour.
+
+Colour is never the only channel: every cell prints its number, the winner
+carries a trophy and the word, and no-bid is a dash.
+{% endcomment %}
+<section class="vlx-ba-panel vlx-rep-heat" style="margin-bottom:18px;">
+    <div class="vlx-ba-panel-head">
+        <div><h2>Price comparison heatmap</h2><p>Each vendor's quote as a premium over the lowest bid for the same RFI and currency.</p></div>
+    </div>
+
+    <div class="vlx-rep-heat__stats">
+        <span class="vlx-rep-heat__stat"><b>{{ heat.vendor_count }}</b> vendors</span>
+        <span class="vlx-rep-heat__stat"><b>{{ heat.column_count }}</b> comparable RFI column{{ heat.column_count|pluralize }}</span>
+        <span class="vlx-rep-heat__stat"><b>{{ heat.winner_count }}</b> lowest-quote win{{ heat.winner_count|pluralize }}</span>
+        {% if heat.median_premium is not None %}
+        <span class="vlx-rep-heat__stat">Median miss <b>+{{ heat.median_premium|floatformat:1 }}%</b></span>
+        {% endif %}
+    </div>
+
+    <div class="vlx-rep-tablewrap">
+    <table class="vlx-table vlx-rep-heat__grid">
+        <caption class="vlx-sr-only">Each vendor's bid as a percentage above the lowest bid for the same RFI and currency. Winning bids are marked.</caption>
+        <thead>
+            <tr>
+                <th scope="col">Vendor</th>
+                {% for col in heat.columns %}
+                <th scope="col" title="{{ col.subject }}">
+                    <span class="vlx-rep-heat__colsub">{{ col.subject|truncatechars:26 }}</span>
+                    <span class="vlx-rep-heat__colcur">{{ col.currency }} · low {{ col.cheapest|floatformat:0 }}</span>
+                </th>
+                {% endfor %}
+                <th scope="col" class="vlx-rep-num">Wins</th>
+                <th scope="col" class="vlx-rep-num">Avg extra</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for row in heat.rows %}
+            <tr>
+                <th scope="row" title="{{ row.vendor }}">{{ row.vendor }}</th>
+                {% for cell in row.cells %}
+                {% if cell.has_bid %}
+                <td class="vlx-rep-heat__cell{% if cell.is_best %} is-best{% endif %}"
+                    style="background:{{ cell.bg }};color:{{ cell.ink }};"
+                    title="{{ row.vendor }} — {{ cell.subject }}&#10;{{ cell.currency }} {{ cell.amount_label }}&#10;{% if cell.is_best %}Winner — cheapest bid{% elif cell.premium is None %}Cannot compare against a zero quote{% else %}{{ cell.premium_label }} over cheapest ({{ cell.band }}){% endif %}">
+                    <span class="vlx-rep-heat__pct">
+                        {% if cell.is_best %}<i class="fas fa-trophy" aria-hidden="true"></i> Won
+                        {% elif cell.premium is None %}N/A
+                        {% else %}+{{ cell.premium|floatformat:1 }}%{% endif %}
+                    </span>
+                    <span class="vlx-rep-heat__amt">{{ cell.currency }} {{ cell.amount_label }}</span>
+                </td>
+                {% else %}
+                <td class="vlx-rep-heat__cell vlx-rep-heat__cell--none" title="No bid from this vendor on this RFI">
+                    <span class="vlx-sr-only">No bid</span><span aria-hidden="true">—</span>
+                </td>
+                {% endif %}
+                {% endfor %}
+                <td class="vlx-rep-num">{{ row.wins }}</td>
+                <td class="vlx-rep-num vlx-rep-heat__avg"
+                    {% if row.avg_bg %}style="background:{{ row.avg_bg }};color:{{ row.avg_ink }};"{% endif %}>
+                    {% if row.avg_premium is None %}<span class="vlx-rep-heat__none">—</span>
+                    {% else %}{% if row.avg_premium < 0.01 %}0.0%{% else %}+{{ row.avg_premium|floatformat:1 }}%{% endif %}{% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+
+    <div class="vlx-rep-heat__legend">
+        <span class="vlx-rep-heat__key"><i class="vlx-rep-heat__sw" style="background:#DCFCE7;"></i> Won the round</span>
+        {% for step in heat.steps %}
+        <span class="vlx-rep-heat__key"><i class="vlx-rep-heat__sw" style="background:{{ step.bg }};"></i> {{ step.label }}</span>
+        {% endfor %}
+        <span class="vlx-rep-heat__key"><i class="vlx-rep-heat__sw vlx-rep-heat__sw--none"></i> No bid</span>
+    </div>
+
+    {% if heat.truncated or heat.dropped_single %}
+    <p class="vlx-rep-heat__note">
+        {% if heat.truncated %}Showing the {{ heat.column_count }} most recent comparable RFIs; older columns are not drawn.{% endif %}
+        {% if heat.dropped_single %} {{ heat.dropped_single }} RFI{{ heat.dropped_single|pluralize }} had only one bid, so there was nothing to compare against.{% endif %}
+    </p>
+    {% endif %}
+</section>
+{% elif include_heatmap %}
+<section class="vlx-ba-panel" style="margin-bottom:18px;"><div class="vlx-ba-panel-head"><div><h2>Price comparison heatmap</h2><p>No comparable multi-bid RFI columns were found in this scope.</p></div></div></section>
+{% endif %}
+
+{% if include_variance %}
+<section class="vlx-ba-panel" style="margin-bottom:18px;">
+    <div class="vlx-ba-panel-head"><div><h2>Rate card variance</h2><p>Winning bids compared with the same vendor's current rate card in the same currency and line items.</p></div></div>
+    {% if rate_variances %}<div class="vlx-rep-tablewrap"><table class="vlx-table"><thead><tr><th>RFI</th><th>Vendor</th><th>Line item</th><th>Bid</th><th>Current rate card</th><th>Difference</th></tr></thead><tbody>
+    {% for variance in rate_variances %}{% for line in variance.lines %}<tr><td>{{ variance.request.reference_id|default:variance.request.subject }}</td><td>{{ variance.vendor.vendor_name }}</td><td>{{ line.label }}</td><td>{{ variance.currency }} {{ line.bid|floatformat:2 }}</td><td>{{ variance.currency }} {{ line.rate_card|floatformat:2 }}</td><td>{% if line.difference > 0 %}+{% endif %}{{ variance.currency }} {{ line.difference|floatformat:2 }}{% if line.difference_pct is not None %} ({{ line.difference_pct|floatformat:1 }}%){% endif %}</td></tr>{% endfor %}{% endfor %}
+    </tbody></table></div>{% else %}<p class="vlx-muted">No winning bids in this scope matched an active or expiring rate card in the same currency with comparable line items.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if months %}
+<div class="vlx-ba-panel" style="margin-bottom:18px;">
+    <div class="vlx-ba-panel-head">
+        <div><h2>Month by month</h2><p>Totals in {{ currency|default:"—" }}.</p></div>
+    </div>
+    <div class="vlx-rep-tablewrap">
+    <table class="vlx-table">
+        <thead>
+            <tr>
+                <th>Month</th>
+                <th class="vlx-rep-num">RFIs</th>
+                <th class="vlx-rep-num">Bids</th>
+                <th class="vlx-rep-num">Awarded</th>
+                <th class="vlx-rep-num">Cheapest available</th>
+                <th class="vlx-rep-num">Committed</th>
+                <th class="vlx-rep-num">Premium</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for m in months %}
+            <tr>
+                <td><strong>{{ m.name }}</strong></td>
+                <td class="vlx-rep-num">{{ m.requests }}</td>
+                <td class="vlx-rep-num">{{ m.bids }}</td>
+                <td class="vlx-rep-num">{{ m.awarded_count }}</td>
+                <td class="vlx-rep-num">{{ m.cheapest_sum|floatformat:2 }}</td>
+                <td class="vlx-rep-num">{{ m.awarded_sum|floatformat:2 }}</td>
+                <td class="vlx-rep-num">
+                    {% if m.premium > 0 %}
+                        <span class="vlx-rep-delta--up">+{{ m.premium|floatformat:2 }}{% if m.premium_pct %} ({{ m.premium_pct|floatformat:1 }}%){% endif %}</span>
+                    {% elif m.awarded_count %}
+                        <span class="vlx-rep-delta--flat">none</span>
+                    {% else %}
+                        <span class="vlx-rep-delta--none">&mdash;</span>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+<div class="vlx-ba-panel">
+    <div class="vlx-ba-panel-head">
+        <div><h2>Explore requests</h2><p>Search the report and open any request for the full comparison.</p></div><div class="report-search vlx-rep-noprint"><label for="reportSearch">Find a request or vendor</label><input id="reportSearch" type="search" placeholder="Search requests, vendors, countries…"><span id="reportSearchCount" role="status" aria-live="polite"></span></div>
+    </div>
+    <div class="vlx-rep-tablewrap">
+    <table class="vlx-table">
+        <thead>
+            <tr>
+                <th>Raised</th>
+                <th>RFI</th>
+                <th class="vlx-rep-num">Vendors</th>
+                <th class="vlx-rep-num">Bids</th>
+                <th>Cheapest</th>
+                <th>Awarded to</th>
+                <th class="vlx-rep-num">Premium</th>
+                <th class="vlx-rep-noprint"></th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for e in per_request %}
+            <tr>
+                <td style="white-space:nowrap;">{{ e.vr.created_at|date:"d M" }}</td>
+                <td>
+                    <strong>{{ e.vr.subject|truncatechars:44 }}</strong>
+                    {% if e.vr.country %}<div style="font-size:11.5px;color:var(--vlx-ink-300);">{{ e.vr.country }}</div>{% endif %}
+                </td>
+                <td class="vlx-rep-num">{{ e.vendor_count }}</td>
+                <td class="vlx-rep-num">{{ e.bid_count }}</td>
+                <td>
+                    {% if e.cheapest %}
+                        {{ e.cheapest.name|truncatechars:22 }}
+                        <div style="font-size:11.5px;color:var(--vlx-ink-300);" class="vlx-mono">{{ e.currency }} {{ e.cheapest.total|floatformat:2 }}</div>
+                    {% else %}<span class="vlx-rep-delta--none">&mdash;</span>{% endif %}
+                </td>
+                <td>
+                    {% if e.award %}
+                        {{ e.award.vendor_name|truncatechars:22 }}
+                        <div style="font-size:11.5px;"><span class="vlx-pill vlx-pill--yes">Awarded</span></div>
+                    {% else %}<span class="vlx-rep-delta--none">Not awarded</span>{% endif %}
+                </td>
+                <td class="vlx-rep-num">
+                    {% if e.awarded_row.premium_pct %}
+                        <span class="vlx-rep-delta--up">+{{ e.awarded_row.premium_pct|floatformat:1 }}%</span>
+                    {% elif e.awarded_row.is_cheapest %}
+                        <span class="vlx-rep-delta--flat">cheapest</span>
+                    {% elif e.awarded_unranked %}
+                        <span class="vlx-rep-delta--none" title="Awarded in another currency">unranked</span>
+                    {% else %}
+                        <span class="vlx-rep-delta--none">&mdash;</span>
+                    {% endif %}
+                </td>
+                <td class="vlx-rep-noprint">
+                    <a href="{% url 'vendorlink:report_request' e.vr.pk %}" class="vlx-btn vlx-btn--outline vlx-btn--sm">
+                        <i class="fas fa-chart-simple"></i> Report
+                    </a>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+{% else %}
+<div class="vlx-alert vlx-alert--info">
+    <i class="fas fa-circle-info"></i>
+
+    <div>
+        No RFI received a bid in {{ report_scope|default:"this scope" }}{% if country %} for {{ country }}{% endif %}.
+        {% if is_custom_report %}Widen the date range{% else %}Pick another year{% endif %}{% if country %} or clear the country filter{% endif %}.
+    </div>
+</div>
+{% endif %}
+
+</div>
+</div>
+
+{% if months %}
+{{ charts.volume|json_script:"repVolumeData" }}
+{{ charts.spend|json_script:"repSpendData" }}
+{{ charts.outcomes|json_script:"repOutcomesData" }}
+{{ charts.wins|json_script:"repWinsData" }}
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% include "vendorlink/_ai_loader_assets.html" %}
+<script src="{% static 'vendorlink/js/report-studio.js' %}" defer></script>
+
+{% if report_ready %}<script>if (window.VL && window.VL.toast) window.VL.toast('success', 'Report ready. Download it as CSV or Excel.');</script>{% endif %}
+{% if months %}
+
+<script src="{% static 'lib/chartjs/chart.umd.min.js' %}"></script>
+<script src="{% static 'vendorlink/js/report-charts.js' %}"></script>
+<script>
+(function () {
+    'use strict';
+    if (!window.vlxReportCharts) { return; }
+    function read(id) { return JSON.parse(document.getElementById(id).textContent); }
+    window.vlxReportCharts.monthlyReport({
+        volume: read('repVolumeData'),
+        spend: read('repSpendData'),
+        outcomes: read('repOutcomesData'),
+        wins: read('repWinsData')
+    });
+}());
+</script>
+{% endif %}
+{% endblock %}

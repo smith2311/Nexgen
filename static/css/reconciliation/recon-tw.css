@@ -1,0 +1,201 @@
+/* ===========================================================================
+   recon-tw.css — Tailwind support layer for the reconciliation module.
+   ===========================================================================
+
+   Tailwind ships a global reset ("preflight") that rewrites html, body, every
+   heading, list, button, table and form control on the page. This project
+   mounts every module inside one shared `base.html` shell, so a global reset
+   would restyle the sidebar, the top bar and the notification tray on any
+   page that loads Tailwind — and through them, the look of all 25 modules.
+
+   So preflight is switched OFF in the Tailwind config and re-implemented here,
+   scoped to `.rc-tw`. Nothing outside that element is touched.
+
+   Everything is wrapped in `:where()` on purpose. `:where()` always counts as
+   zero specificity, so these rules sit exactly where Tailwind's own preflight
+   sits: below every utility class. Written as plain `.rc-tw *` instead, the
+   reset would score higher than a utility and `border` would stop drawing a
+   border, `p-4` would stop padding, and so on.
+   =========================================================================== */
+
+/* `.rc-section-nav` is a shared partial on ten reconciliation screens, and it
+   is styled entirely by recon.css against the browser's own defaults. Resetting
+   its margins and list styling here would change how it looks on the pages that
+   load Tailwind but not on the ones that do not, so it is carved out. The
+   exclusion sits inside `:where()`, which keeps the whole selector at zero
+   specificity — exactly where preflight belongs. */
+:where(.rc-tw),
+:where(.rc-tw) :where(*:not(.rc-section-nav, .rc-section-nav *)) {
+    box-sizing: border-box;
+    /* Tailwind's `border` utility only sets a width; the style and the default
+       colour come from preflight. Without this, every `border` class in the
+       markup renders invisible. */
+    border-width: 0;
+    border-style: solid;
+    border-color: #e5e7eb;
+}
+
+/* The same reset for generated content. It cannot go in the `:where()` above:
+   a selector list inside `:where()` may not contain a pseudo-element, and a
+   forgiving list silently drops the entries that do — which would leave
+   ::before and ::after unreset while looking perfectly correct. Written out,
+   the selector scores one element, still far below any utility. */
+:where(.rc-tw) *::before,
+:where(.rc-tw) *::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: #e5e7eb;
+}
+
+/* Headings carry no size or weight of their own — the utility on the element
+   decides, which is what the design assumes. */
+:where(.rc-tw) :where(h1, h2, h3, h4, h5, h6) {
+    font-size: inherit;
+    font-weight: inherit;
+}
+
+:where(.rc-tw) :where(h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, hr, pre) {
+    margin: 0;
+}
+
+:where(.rc-tw) :where(ol, ul, menu) {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+:where(.rc-tw) :where(a) {
+    color: inherit;
+    text-decoration: inherit;
+}
+
+:where(.rc-tw) :where(b, strong) { font-weight: bolder; }
+
+:where(.rc-tw) :where(code, kbd, samp, pre) {
+    font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    font-size: 1em;
+}
+
+:where(.rc-tw) :where(small) { font-size: 80%; }
+
+:where(.rc-tw) :where(table) {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+}
+
+/* Form controls inherit the page font instead of the browser's, which is what
+   lets `text-xs font-semibold` on an <input> or <select> actually apply. */
+:where(.rc-tw) :where(button, input, optgroup, select, textarea) {
+    font-family: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    font-size: 100%;
+    font-weight: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    margin: 0;
+    padding: 0;
+}
+
+:where(.rc-tw) :where(button, [type="button"], [type="reset"], [type="submit"]) {
+    -webkit-appearance: button;
+    background-color: transparent;
+    background-image: none;
+    cursor: pointer;
+}
+
+:where(.rc-tw) :where(button:disabled, [type="button"]:disabled, [type="submit"]:disabled) {
+    cursor: not-allowed;
+}
+
+:where(.rc-tw) :where(:-moz-focusring) { outline: auto; }
+
+:where(.rc-tw) :where([type="search"]) {
+    -webkit-appearance: textfield;
+    outline-offset: -2px;
+}
+
+:where(.rc-tw) :where(::-webkit-search-decoration) { -webkit-appearance: none; }
+
+:where(.rc-tw) :where(::placeholder) {
+    opacity: 1;
+    color: #9ca3af;
+}
+
+:where(.rc-tw) :where(textarea) { resize: vertical; }
+
+:where(.rc-tw) :where(summary) { display: list-item; }
+
+/* `svg { display:block }` is what stops the inline-element baseline gap under
+   every icon. `img/video` keep their aspect ratio; svg deliberately does NOT
+   get `height:auto`, or the `h-4`/`w-4` utilities on icons would be ignored. */
+:where(.rc-tw) :where(svg) {
+    display: block;
+    vertical-align: middle;
+}
+
+:where(.rc-tw) :where(img, video) {
+    max-width: 100%;
+    height: auto;
+}
+
+:where(.rc-tw) :where(img, svg, video, canvas, audio, iframe, embed, object) {
+    display: block;
+    vertical-align: middle;
+}
+
+/* Checkboxes and radios keep the browser's own control: the design uses them
+   as-is and the forms plugin is deliberately not loaded. */
+:where(.rc-tw) :where([type="checkbox"], [type="radio"]) {
+    -webkit-appearance: auto;
+    appearance: auto;
+}
+
+/* ── beyond preflight: the two helpers the design's own <style> blocks add ── */
+
+/* Thin scrollbar for the horizontally scrolling records grid. */
+.rc-tw .custom-scrollbar::-webkit-scrollbar { height: 7px; width: 7px; }
+.rc-tw .custom-scrollbar::-webkit-scrollbar-track { background: #f3f4f6; border-radius: 4px; }
+.rc-tw .custom-scrollbar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+.rc-tw .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+.rc-tw .custom-scrollbar { scrollbar-width: thin; scrollbar-color: #d1d5db #f3f4f6; }
+
+/* Figures line up digit-for-digit down a money column. */
+.rc-tw .tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* The shell's own [hidden] handling, restated for Tailwind's display utilities:
+   `hidden` as an ATTRIBUTE must still win over `flex`/`grid` as a CLASS. */
+.rc-tw [hidden] { display: none !important; }
+
+/* ── JS-applied state classes ───────────────────────────────────────────────
+   recon.js toggles these by name. Tailwind utilities are emitted as
+   `.rc-tw .utility` (specificity 0,2,0) because of the `important` setting, so
+   a state rule has to carry at least one more id or element to win. Each
+   selector below is deliberately one notch heavier than the utilities it
+   overrides — that is the whole reason for the `#id` and bare tag names. */
+
+/* The drop zone while a file is dragged over it. */
+.rc-tw #rcDrop.rc-drag {
+    border-color: #0076c8;
+    background-color: #e8f4fd;
+}
+
+/* An import that ended in an error paints its progress bar red. */
+.rc-tw #rcBar.rc-bar-error { background-color: #dc2626; }
+
+/* The column the grid is currently sorted by. */
+.rc-tw th.rc-sortable.rc-sorted {
+    background-color: #e8f4fd;
+    color: #005a9e;
+}
+.rc-tw th.rc-sortable.rc-sorted i { color: #0076c8; }
+
+/* A soft-deleted row: still readable, visibly struck out of the working set. */
+.rc-tw tr.rc-row-removed > td {
+    background-color: #fee2e2;
+    color: #991b1b;
+}
+.rc-tw tr.rc-row-removed:hover > td { background-color: #fecaca; }

@@ -1,0 +1,401 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}EPCG – Part III{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/workflow.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/gst_queue.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/part_i.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/part_ii.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/part_iii.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'epcg:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG License
+      </a>
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-plane-departure"></i> EPCG &mdash; Part III</h1>
+          <p>Export Obligation &middot; Shipping Bills, BRC &amp; Licence Status</p>
+        </div>
+        <div class="epcg-actions" id="p3HeaderActions" hidden>
+          <a class="btn btn-ghost" id="p3PartIILink" href="#">
+            <i class="fas fa-ship"></i> Part II
+          </a>
+          <a class="btn btn-ghost" id="p3RequestLink" href="#">
+            <i class="fas fa-up-right-from-square"></i> <span id="p3RequestNo"></span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    {% if messages %}
+    {% for msg in messages %}
+    <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+      <i class="fas fa-exclamation-circle"></i> {{ msg }}
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    <div class="alert-banner pi-flash" id="p3Flash" hidden></div>
+
+    <form id="p3Form" autocomplete="off" novalidate data-data-url="{{ data_url_template }}">
+      {% csrf_token %}
+
+      <!-- Licence selection -->
+      <div class="form-block">
+        <div class="form-block-hdr"><i class="fas fa-magnifying-glass"></i> Select Indent</div>
+        <div class="form-block-body">
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label" for="p3Indent">Indent No. <span class="req">*</span></label>
+              <input class="form-input" type="search" id="p3Indent" list="p3IndentList"
+                     placeholder="Type to search Indent No., request no. or merged application no.">
+              <datalist id="p3IndentList">
+                {% for a in applications %}
+                <option value="{{ a.label }}" data-id="{{ a.id }}">{{ a.stage_label }}</option>
+                {% endfor %}
+              </datalist>
+              <span class="form-hint">
+                {% if applications %}{{ applications|length }} licence{{ applications|length|pluralize }} issued{% else %}No licence has been issued yet &mdash; Part III opens once Part I is registered and the EPCG License No. is entered{% endif %}
+              </span>
+            </div>
+            <div class="form-field pi-summary" id="p3Summary" hidden>
+              <label class="form-label">Loaded application</label>
+              <div class="pi-summary-row">
+                <span class="badge badge-blue" id="p3SumRequest"></span>
+                <span class="badge" id="p3Status"></span>
+                <span class="badge" id="p3IcStatus"></span>
+              </div>
+              <span class="form-hint" id="p3SumHint"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-block" id="p3Empty">
+        {% if queue %}
+        <div class="form-block-hdr"><i class="fas fa-list-check"></i> Licences for Part III
+          <span class="pi-hdr-note">Pick a licence to record its exports, or search the Indent No. above.</span></div>
+        <div class="form-block-body">
+          {% include "epcg_license/_gst_queue.html" with part="III" empty="Nothing here right now." %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+          <i class="fas fa-file-circle-question"></i>
+          <p>Select an Indent No. to load it.</p>
+        </div>
+        {% endif %}
+      </div>
+
+      <div id="p3Body" hidden>
+
+        <div class="alert-banner error pi-errors" id="p3Errors" hidden>
+          <i class="fas fa-exclamation-circle"></i>
+          <div>
+            <strong id="p3ErrorTitle">Please fix these before saving</strong>
+            <ul id="p3ErrorList"></ul>
+          </div>
+        </div>
+
+        <!-- Licence — once per application, from Part I and Part II -->
+        <div class="form-block">
+          <div class="form-block-hdr"><i class="fas fa-certificate"></i> EPCG License Details
+            <span class="pi-hdr-note">From Part I &amp; Part II &mdash; read-only</span></div>
+          <div class="form-block-body">
+            <div class="form-grid pi-cols-4">
+              <div class="form-field">
+                <label class="form-label">EPCG License No.</label>
+                <input class="form-input" type="text" id="p3LicNo" readonly tabindex="-1">
+              </div>
+              <div class="form-field">
+                <label class="form-label">EPCG License Date</label>
+                <input class="form-input" type="date" id="p3LicDate" readonly tabindex="-1">
+              </div>
+              <div class="form-field">
+                <label class="form-label">IC File No.</label>
+                <input class="form-input" type="text" id="p3IcFileNo" readonly tabindex="-1">
+              </div>
+              <div class="form-field">
+                <label class="form-label">I/C Status</label>
+                <input class="form-input" type="text" id="p3IcApproval" readonly tabindex="-1">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="p3Sheets"></div>
+
+        <!-- Export shipments — once per application -->
+        <div class="form-block" id="p3ExportsBlock">
+          <div class="form-block-hdr"><i class="fas fa-file-export"></i> Export Shipments
+            <span class="pi-hdr-note">Each shipping bill exported against the obligation</span>
+            <button type="button" class="btn btn-ghost btn-sm pi-hdr-btn" id="p3AddExport">
+              <i class="fas fa-plus"></i> Add Shipment
+            </button>
+          </div>
+          <div class="form-block-body">
+            <div class="pi-table-wrap">
+              <table class="pi-table p3-exp-sum">
+                <thead><tr>
+                  <th>#</th><th>SB No.</th><th>SB Date</th><th>Export Invoice No.</th>
+                  <th>Currency</th><th class="num">FOB (FC)</th>
+                  <th class="num">FOB (₹)</th><th class="num">EO (FOB in USD)</th>
+                </tr></thead>
+                <tbody id="p3ExpSumRows"></tbody>
+              </table>
+            </div>
+            <div id="p3Exports"></div>
+          </div>
+        </div>
+
+        <!-- Obligation — worked out from the machines and the shipments -->
+        <div class="form-block">
+          <div class="form-block-hdr"><i class="fas fa-scale-balanced"></i> Export Obligation
+            <span class="badge pi-hdr-badge" id="p3EoBadge"></span></div>
+          <div class="form-block-body">
+            <div class="pi-calc-grid">
+              <div class="pi-calc"><span>EO as per Lic. (₹)</span><b data-t="eo_licence_inr" data-inr>—</b></div>
+              <div class="pi-calc"><span>EO as per Lic. (USD)</span><b data-t="eo_licence_fc">—</b></div>
+              <div class="pi-calc purple"><span>EO to Fulfil (₹)</span><b data-t="eo_inr" data-inr>—</b></div>
+              <div class="pi-calc purple"><span>EO to Fulfil (USD)</span><b data-t="eo_fc">—</b></div>
+              <div class="pi-calc green"><span>EO Fulfilled (₹)</span><b data-t="fulfilled_inr" data-inr>—</b></div>
+              <div class="pi-calc green"><span>EO Fulfilled (USD)</span><b data-t="fulfilled_fc">—</b></div>
+              <div class="pi-calc blue"><span>Pending EO (₹)</span><b data-t="pending_inr" data-inr>—</b></div>
+              <div class="pi-calc blue"><span>Pending EO (USD)</span><b data-t="pending_fc">—</b></div>
+            </div>
+            <p class="form-hint p3-eo-hint">
+              The obligation to fulfil is the actual one (actual duty saved as per BoE &times; the
+              multiplier) where it is entered, and the licence&rsquo;s otherwise, machine by machine.
+            </p>
+          </div>
+        </div>
+
+        <!-- Licence status — once per application -->
+        <div class="form-block" id="p3StatusBlock">
+          <div class="form-block-hdr"><i class="fas fa-flag-checkered"></i> Licence Status
+            <span class="pi-hdr-note">GST team</span></div>
+          <div class="form-block-body">
+            <p class="form-hint pi-lic-shared" id="p3StatusShared" hidden>
+              <i class="fas fa-link"></i> Applies to every request in this application.
+            </p>
+            <div class="form-grid pi-cols-4">
+              <div class="form-field">
+                <label class="form-label">Status of EPCG License</label>
+                <input class="form-input p3-st" type="text" name="license_status" maxlength="120"
+                       list="p3LicenceStatuses" placeholder="e.g. EO Running">
+              </div>
+              <div class="form-field">
+                <label class="form-label">File No.</label>
+                <input class="form-input p3-st" type="text" name="file_no" maxlength="100">
+              </div>
+              <div class="form-field pi-span-2">
+                <label class="form-label">Action Remarks</label>
+                <textarea class="form-textarea p3-st" name="action_remarks" rows="2"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pi-form-actions" id="p3Actions">
+          <button type="button" class="btn btn-navy" id="p3Save">
+            <i class="fas fa-save"></i> Save
+          </button>
+          <a class="btn btn-ghost" id="p3Export" href="#">
+            <i class="fas fa-file-excel"></i> Export to Excel
+          </a>
+          <span class="pi-dirty" id="p3Dirty" hidden><i class="fas fa-circle"></i> Unsaved changes</span>
+          <span class="form-hint" id="p3Saved" hidden></span>
+          <button type="button" class="btn btn-ghost pi-reset" id="p3Reset">
+            <i class="fas fa-arrow-rotate-left"></i> Reset
+          </button>
+        </div>
+      </div><!-- /#p3Body -->
+    </form>
+  </div>
+</div>
+
+<!-- One request's sheet: the machines and what was saved on them -->
+<template id="p3SheetTpl">
+  <section class="p3-sheet">
+    <div class="pi-sheet-bar" hidden>
+      <i class="fas fa-file-lines"></i>
+      <a class="pi-sheet-no" href="#" target="_blank" rel="noopener"></a>
+      <span class="pi-sheet-sub"></span>
+    </div>
+
+    <div class="form-block">
+      <div class="form-block-hdr"><i class="fas fa-gears"></i> Machinery &amp; Duty Saved
+        <span class="pi-hdr-note">Licence figures from Part I &middot; received qty from Part II</span></div>
+      <div class="form-block-body">
+        <div class="form-grid cols-3 p2-ref">
+          <div class="form-field">
+            <label class="form-label">DGFT Lic. Sr. No.</label>
+            <input class="form-input p3-dgft" type="text" readonly tabindex="-1">
+          </div>
+          <div class="form-field pi-span-2">
+            <label class="form-label">Name &amp; Address of Supplier</label>
+            <textarea class="form-textarea pi-auto p3-supplier" rows="1" readonly tabindex="-1"></textarea>
+          </div>
+        </div>
+        <div class="pi-table-wrap">
+          <table class="pi-table p3-lines">
+            <thead><tr>
+              <th>#</th><th>Description of Imported Goods (Machine)</th>
+              <th class="num">Qty.</th><th class="num">Received</th>
+              <th class="num">Duty Saved as per Lic. (₹)</th>
+              <th class="num">Duty Saved as per Lic. (USD)</th>
+              <th class="num">EO as per Lic. (₹)</th>
+              <th class="num">EO as per Lic. (FC)</th>
+              <th class="p3-in-col">Actual Duty Saved as per BoE (₹)</th>
+              <th class="num">Actual Duty Saved (USD)</th>
+              <th class="num">Actual EO (₹)</th>
+              <th class="num">Actual EO (USD)</th>
+              <th class="p3-in-col">Date of Installation</th>
+            </tr></thead>
+            <tbody class="p3-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<template id="p3LineTpl">
+  <tr class="p3-line">
+    <td class="p3-no"></td>
+    <td class="p2-t-desc p3-desc"></td>
+    <td class="num" data-c="pi_quantity" data-qty></td>
+    <td class="num" data-c="received_qty" data-qty></td>
+    <td class="num" data-c="pi_duty_saved_inr" data-inr></td>
+    <td class="num" data-c="pi_duty_saved_fc"></td>
+    <td class="num" data-c="pi_export_obligation_inr" data-inr></td>
+    <td class="num" data-c="pi_export_obligation_fc"></td>
+    <td><input class="form-input pi-num" data-f="actual_duty_saved_inr" inputmode="decimal"></td>
+    <td class="num" data-d="actual_duty_saved_fc"></td>
+    <td class="num" data-d="actual_export_obligation_inr" data-inr></td>
+    <td class="num" data-d="actual_export_obligation_fc"></td>
+    <td><input class="form-input" type="date" data-f="installation_date"></td>
+  </tr>
+</template>
+
+<template id="p3ExportTpl">
+  <div class="form-block pi-machine p3-export">
+    <div class="form-block-hdr pi-m-hd">
+      <i class="fas fa-chevron-down pi-m-toggle"></i>
+      <span class="pi-m-no"></span>
+      <span class="pi-m-title"><span class="pi-m-name"></span><span class="pi-m-sub"></span></span>
+      <button type="button" class="btn btn-ghost btn-sm p3-remove" title="Remove this shipment">
+        <i class="fas fa-trash"></i>
+      </button>
+    </div>
+    <div class="form-block-body pi-m-body">
+      <div class="pi-sub-hdr">Shipping Bill &amp; Invoice</div>
+      <div class="form-grid pi-cols-4">
+        <div class="form-field pi-span-3">
+          <label class="form-label">Description of Goods Exported (SB)</label>
+          <input class="form-input" data-e="goods_description" maxlength="500">
+        </div>
+        <div class="form-field">
+          <label class="form-label">HSN Code</label>
+          <input class="form-input" data-e="hsn_code" maxlength="20">
+        </div>
+        <div class="form-field">
+          <label class="form-label">SB No.</label>
+          <input class="form-input" data-e="sb_no" maxlength="100">
+        </div>
+        <div class="form-field">
+          <label class="form-label">SB Date</label>
+          <input class="form-input" type="date" data-e="sb_date">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Port Code</label>
+          <input class="form-input" data-e="port_code" maxlength="60" list="p3Ports">
+        </div>
+        <div class="form-field"></div>
+        <div class="form-field">
+          <label class="form-label">Export Invoice No.</label>
+          <input class="form-input" data-e="invoice_no" maxlength="100">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Export Invoice Date</label>
+          <input class="form-input" type="date" data-e="invoice_date">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Export Invoice Value</label>
+          <input class="form-input pi-num" data-e="invoice_value" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Currency</label>
+          <input class="form-input" data-e="currency" maxlength="20" list="p3Currencies">
+        </div>
+      </div>
+
+      <div class="pi-sub-hdr">Realisation (BRC)</div>
+      <div class="form-grid pi-cols-4">
+        <div class="form-field">
+          <label class="form-label">BRC No.</label>
+          <input class="form-input" data-e="brc_no" maxlength="100">
+        </div>
+        <div class="form-field">
+          <label class="form-label">BRC Date</label>
+          <input class="form-input" type="date" data-e="brc_date">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Export Proceeds</label>
+          <input class="form-input pi-num" data-e="export_proceeds" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Difference in Receipt</label>
+          <input class="form-input pi-num" data-x="difference_in_receipt" readonly tabindex="-1">
+          <span class="form-hint">Invoice value &minus; proceeds</span>
+        </div>
+      </div>
+
+      <div class="pi-sub-hdr">FOB counted towards the obligation</div>
+      <div class="form-grid pi-cols-4">
+        <div class="form-field">
+          <label class="form-label">Export (FOB Value)</label>
+          <input class="form-input pi-num" data-e="fob_value_fc" inputmode="decimal">
+          <span class="form-hint">In the currency above</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Exchange Rate FC</label>
+          <input class="form-input pi-num" data-e="exchange_rate_fc" inputmode="decimal">
+          <span class="form-hint">INR per unit of the currency</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Exchange Rate in USD</label>
+          <input class="form-input pi-num" data-e="exchange_rate_usd" inputmode="decimal">
+          <span class="form-hint">INR per USD</span>
+        </div>
+        <div class="form-field"></div>
+      </div>
+      <div class="pi-calc-grid">
+        <div class="pi-calc blue"><span>Export (FOB Value ₹)</span><b data-x="fob_value_inr" data-inr>—</b></div>
+        <div class="pi-calc green"><span>EO (FOB in USD)</span><b data-x="fob_value_usd">—</b></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<datalist id="p3Currencies">{% for c in currencies %}<option value="{{ c }}">{% endfor %}</datalist>
+<datalist id="p3Ports">{% for code, name in ports %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</datalist>
+<datalist id="p3LicenceStatuses">{% for s in license_statuses %}<option value="{{ s }}">{% endfor %}</datalist>
+{{ initial_json|json_script:"p3Initial" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/epcg_license/part_iii.js' %}"></script>
+{% endblock %}

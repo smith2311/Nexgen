@@ -1,0 +1,119 @@
+/* VendorLink — the module-wide Back control.
+   ===========================================================================
+   One Back button for the whole module, rendered above the page content from
+   templates/base.html via templates/vendorlink/_back.html.
+
+   It replaces 23 hand-rolled buttons that used four different styles and
+   labels ("Back", "Cancel", "Back to countries"; ghost vs outline vs small)
+   and were missing entirely from the other 30 screens.
+
+   WHY ITS OWN FILE
+   ----------------
+   Only 32 of VendorLink's 53 screens load vendorlink-ds.css. The other 21 are
+   the .vl-scope consoles (t3/t4, admin) which load vendorlink-tokens.css and
+   vendorlink-ui.css instead. A back bar styled inside either design system
+   would therefore be unstyled on roughly half the module. This file is loaded
+   once from base.html's head whenever the shared Back control is present.
+
+   Every colour is read through var() with a literal fallback, so the bar is
+   correct whether or not a --vlx-* token block is on the page: inside .vlx it
+   picks up the module's palette; outside it, it falls back to the same
+   platform values those tokens hold (Meril blue #0076c8, platform greys).
+   =========================================================================== */
+
+.vlx-backbar {
+    display: block;
+    background: transparent;
+    /* This is navigation, not a viewport-height page wrapper. */
+    min-height: 0;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    flex: 0 0 auto;
+    font-family: inherit;
+    line-height: 1;
+}
+
+.vlx-backbar,
+.vlx-backbar * {
+    box-sizing: border-box;
+}
+
+.vlx-backbar__inner {
+    width: 100%;
+    max-width: 1440px;
+    margin: 0 auto;
+    /* Lines up with .vlx-wrap's 24px/32px so the button sits on the same left
+       edge as the page heading below it rather than floating off-grid. */
+    padding: 16px 32px 0;
+}
+
+.vlx-backbar__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 14px 0 11px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--vlx-primary, #0076c8);
+    text-decoration: none;
+    background: var(--vlx-surface, #ffffff);
+    border: 1px solid var(--vlx-divider, #e5e7eb);
+    border-radius: var(--vlx-r-md, 10px);
+    box-shadow: var(--vlx-sh-1, 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05));
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.vlx-backbar__btn:hover {
+    background: var(--vlx-brand-tint, #e8f4fd);
+    border-color: var(--vlx-secondary-container, #5fd4f5);
+    color: var(--vlx-primary, #0076c8);
+    text-decoration: none;
+}
+
+.vlx-backbar__btn:focus-visible {
+    outline: 2px solid var(--vlx-secondary, #00748f);
+    outline-offset: 2px;
+}
+
+/* The arrow nudges, not the button. Moving the control itself would shift the
+   page content under the pointer, which is the hover anti-pattern the rest of
+   this module was cleaned of. */
+.vlx-backbar__btn i {
+    font-size: 12px;
+    transition: transform .15s ease;
+}
+
+.vlx-backbar__btn:hover i {
+    transform: translateX(-2px);
+}
+
+@media (max-width: 768px) {
+    .vlx-backbar__inner {
+        padding: 14px 16px 0;
+    }
+    /* Keep the module's Back control easy to tap on a phone. */
+    .vlx-backbar__btn {
+        width: 100%;
+        justify-content: center;
+        height: 42px;
+    }
+}
+
+@media (pointer: coarse) {
+    .vlx-backbar__btn { min-height: 44px; }
+}
+
+/* Navigation chrome is not part of a printed report. */
+@media print {
+    .vlx-backbar { display: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vlx-backbar__btn,
+    .vlx-backbar__btn i { transition: none !important; }
+    .vlx-backbar__btn:hover i { transform: none; }
+}

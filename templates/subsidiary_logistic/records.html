@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Manage Records — Subsidiary Logistics{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/subsidiary_logistic/sl_dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'css/subsidiary_logistic/sl_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="sl-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-list-ol"></i> Manage Records</h1>
+          <p>
+            Every uploaded row, numbered &mdash; find and fix what is wrong,
+            remove what you don&rsquo;t need.
+            <span id="slCounts"></span>
+          </p>
+        </div>
+        <div class="sl-actions">
+          <a class="btn" href="{% url 'sub:dashboard' %}">
+            <i class="fas fa-gauge-high"></i> Dashboard
+          </a>
+          {% if can_delete %}
+          <a class="btn" href="{% url 'sub:upload' %}">
+            <i class="fas fa-cloud-arrow-up"></i> Upload Data
+          </a>
+          {% endif %}
+          <button class="btn" id="slRefresh"><i class="fas fa-sync-alt"></i> Refresh</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    <div class="sl-banner" id="slError" hidden>
+      <i class="fas fa-circle-exclamation"></i><span id="slErrorText"></span>
+    </div>
+
+    {% if can_delete %}
+    <div class="sl-banner is-info">
+      <i class="fas fa-circle-info"></i>
+      <span>
+        Use <strong>Edit</strong> to correct a row in place &mdash; the
+        dashboard picks the new figures up straight away. Removing a record
+        takes it out of every dashboard figure too, but nothing is erased
+        &mdash; switch <strong>Status</strong> to <em>Removed</em> to see it
+        again and restore it.
+      </span>
+    </div>
+    {% endif %}
+
+    <!-- ═══ REMOVE A WHOLE UPLOAD ═══ -->
+    {% if can_delete %}
+    <div class="sl-panel">
+      <div class="sl-panel-hdr">
+        <i class="fas fa-layer-group"></i> Remove an entire upload
+      </div>
+      <div class="sl-panel-body">
+        <div class="sl-filters" style="margin:0;border:none;box-shadow:none;padding:0">
+          <div class="sl-field" style="flex:1 1 380px">
+            <span class="sl-field-label">Uploaded on</span>
+            <select class="sl-select" id="fBatch" style="width:100%"></select>
+          </div>
+          <button class="sl-btn" id="slViewBatch">
+            <i class="fas fa-eye"></i> View these rows
+          </button>
+          <button class="sl-btn sl-btn-danger" id="slDeleteBatch">
+            <i class="fas fa-trash"></i> Remove this upload
+          </button>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- ═══ FILTERS ═══ -->
+    <div class="sl-filters">
+      <div class="sl-field" style="flex:1 1 240px">
+        <span class="sl-field-label">Search</span>
+        <input type="text" class="sl-select" id="fSearch"
+               placeholder="Subsidiary or country…" style="width:100%">
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Status</span>
+        <select class="sl-select" id="fStatus">
+          <option value="active" selected>Active</option>
+          <option value="deleted">Removed</option>
+          <option value="all">All</option>
+        </select>
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Country</span>
+        <select class="sl-select" id="fCountry"></select>
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Subsidiary</span>
+        <select class="sl-select" id="fSubsidiary"></select>
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Period from</span>
+        <input type="date" class="sl-select" id="fFrom">
+      </div>
+      <div class="sl-field">
+        <span class="sl-field-label">Period to</span>
+        <input type="date" class="sl-select" id="fTo">
+      </div>
+      <div class="sl-spacer"></div>
+      <button class="sl-btn" id="slReset"><i class="fas fa-rotate-left"></i> Reset</button>
+    </div>
+
+    <!-- ═══ ACTIONS ═══ -->
+    <div class="sl-actions-bar">
+      <span class="sl-muted" id="slRecordCount">—</span>
+      {% if can_delete %}
+      <button class="sl-btn sl-btn-danger sl-btn-sm" id="slDelete" hidden>
+        <i class="fas fa-trash"></i> Remove selected (<span id="slSelCount">0</span>)
+      </button>
+      <button class="sl-btn sl-btn-green sl-btn-sm" id="slRestore" hidden>
+        <i class="fas fa-rotate-left"></i> Restore selected (<span id="slResCount">0</span>)
+      </button>
+      {% endif %}
+      <span class="sl-spacer"></span>
+      <select class="sl-select sl-btn-sm" id="fPageSize" aria-label="Rows per page"></select>
+    </div>
+
+    <!-- ═══ TABLE ═══ -->
+    <div class="sl-panel">
+      <div class="sl-panel-body sl-panel-body-flush">
+        <div class="sl-tbl-scroll">
+          <table class="sl-tbl">
+            <thead><tr id="slHead"></tr></thead>
+            <tbody id="slBody">
+              <tr><td class="sl-loading" colspan="13">
+                <span class="sl-spinner"></span> Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="sl-pagi">
+      <span class="sl-muted" id="slPagiInfo"></span>
+      <div class="sl-pagi-btns" id="slPagiBtns"></div>
+    </div>
+
+  </div>
+</div>
+
+<div class="sl-toast" id="slToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+<!-- ═══ EDIT MODAL (same shared modal the LP masters use) ═══ -->
+{% if can_edit %}
+<div class="lmodal-overlay" id="slEditOverlay">
+  <form class="lmodal" id="slEditForm" style="max-width:640px"
+        onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)">
+        <i class="fas fa-pencil-alt"></i>
+      </div>
+      <div>
+        <h3 style="color:var(--blue)" id="slEditTitle">Edit Record</h3>
+        <p style="color:var(--navy)" id="slEditSubtitle">
+          Update this subsidiary&rsquo;s logistics cost figures
+        </p>
+      </div>
+      <button type="button" id="slEditClose"
+              style="margin-left:auto;background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-muted)">&times;</button>
+    </div>
+
+    <div class="lmodal-body" style="max-height:65vh;overflow-y:auto">
+      <div class="form-grid">
+
+        <div class="form-field">
+          <label class="form-label" for="efield_subsidiary_name">Name of Subsidiary</label>
+          <input type="text" id="efield_subsidiary_name" name="subsidiary_name"
+                 class="form-input" autocomplete="off">
+          <span class="form-error" data-err="subsidiary_name"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_country">Country <span class="req">*</span></label>
+          <input type="text" id="efield_country" name="country"
+                 class="form-input" required autocomplete="off">
+          <span class="form-error" data-err="country"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_total_sales">Total Sales (In Cr.) <span class="req">*</span></label>
+          <input type="number" step="0.01" id="efield_total_sales" name="total_sales"
+                 class="form-input" required>
+          <span class="form-error" data-err="total_sales"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_import_cha_cost">Import CHA Cost (In Cr.)</label>
+          <input type="number" step="0.01" id="efield_import_cha_cost"
+                 name="import_cha_cost" class="form-input">
+          <span class="form-error" data-err="import_cha_cost"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_ob_logistics_cost">OB Logistics Cost (In Cr.)</label>
+          <input type="number" step="0.01" id="efield_ob_logistics_cost"
+                 name="ob_logistics_cost" class="form-input">
+          <span class="form-error" data-err="ob_logistics_cost"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_wh_cost">Warehouse Cost (In Cr.)</label>
+          <input type="number" step="0.01" id="efield_wh_cost" name="wh_cost"
+                 class="form-input">
+          <span class="form-error" data-err="wh_cost"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_wh_type">WH (Own / 3PL)</label>
+          <select id="efield_wh_type" name="wh_type" class="form-select">
+            <option value="">&mdash; not set &mdash;</option>
+            <option value="Own">Own</option>
+            <option value="3PL">3PL</option>
+          </select>
+          <span class="form-error" data-err="wh_type"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_inventory_value">Inventory (In Cr.)</label>
+          <input type="number" step="0.01" id="efield_inventory_value"
+                 name="inventory_value" class="form-input">
+          <span class="form-error" data-err="inventory_value"></span>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="efield_period_date">Period Date <span class="req">*</span></label>
+          <input type="date" id="efield_period_date" name="period_date"
+                 class="form-input" required>
+          <span class="form-error" data-err="period_date"></span>
+        </div>
+
+      </div>
+
+      <!-- Log Cost % and Overall % are derived on read, never stored, so the
+           modal shows where the edited figures land rather than asking for
+           them. -->
+      <div class="lmodal-record" id="slEditDerived"></div>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" id="slEditCancel">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="slEditSave">
+        <i class="fas fa-save"></i> Save Changes
+      </button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<script>
+  const SL_REC = {
+    list:        "{% url 'sub:records_api' %}",
+    remove:      "{% url 'sub:records_delete' %}",
+    restore:     "{% url 'sub:records_restore' %}",
+    removeBatch: "{% url 'sub:records_delete_batch' %}",
+    // "0" is a placeholder the record id replaces — reversing the URL needs
+    // some integer, and building it by hand would drift from urls.py.
+    update:      "{% url 'sub:records_update' 0 %}",
+    canDelete:   {% if can_delete %}true{% else %}false{% endif %},
+    canEdit:     {% if can_edit %}true{% else %}false{% endif %}
+  };
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/subsidiary_logistic/sl_records.js' %}"></script>
+{% endblock %}

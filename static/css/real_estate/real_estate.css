@@ -1,0 +1,1214 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Real Estate Management
+
+   Same palette, radii and rhythm as the Grocery Stock module, so the two read
+   as one design system. Layout classes are prefixed re- to avoid collisions;
+   the page frame reuses the shared master_page component (.lm-page /
+   .lm-header / .lm-inner) and the modal component (.lmodal-*), exactly as the
+   grocery screens do.
+═══════════════════════════════════════════════════════════════════════ */
+
+/* .re-toast too: the toast sits outside .re-wrap/.re-page in _shell and home,
+   so var(--re-navy) resolved to nothing and success toasts were white text on
+   a transparent box — invisible. */
+.re-wrap,
+.re-page,
+.re-toast {
+    --re-navy:      #0b1f3a;
+    --re-blue:      #0076c8;
+    --re-blue-lt:   #e6f2fb;
+    --re-teal:      #00c2a8;
+    --re-teal-lt:   #e0f8f5;
+    --re-green:     #10b981;
+    --re-green-lt:  #d1fae5;
+    --re-amber:     #f59e0b;
+    --re-amber-lt:  #fef3c7;
+    --re-orange:    #f97316;
+    --re-orange-lt: #ffedd5;
+    --re-red:       #ef4444;
+    --re-red-lt:    #fee2e2;
+    --re-purple:    #8b5cf6;
+    --re-purple-lt: #ede9fe;
+    --re-yellow:    #eab308;
+    --re-yellow-lt: #fef9c3;
+    --re-text:      #0b1f3a;
+    --re-text-2:    #4a5568;
+    --re-muted:     #9ca3af;
+    --re-bg:        #f0f4f9;
+    --re-surface:   #ffffff;
+    --re-border:    rgba(11, 31, 58, 0.10);
+    --re-border-md: rgba(11, 31, 58, 0.16);
+    --re-radius:    12px;
+    --re-radius-sm: 8px;
+}
+
+/* The module hides and shows panels with the `hidden` attribute. The browser's
+   default `[hidden] { display: none }` lives in the UA stylesheet, so ANY
+   author rule that sets `display` on the same element wins over it — e.g.
+   `.re-chart-empty { display: flex }` would paint every empty state underneath
+   its rendered chart. Restate the rule at author origin. */
+.re-wrap [hidden],
+.re-page [hidden] { display: none !important; }
+
+
+/* ═══ MODULE HOME ═══════════════════════════════════════════════════════ */
+
+.re-wrap {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 28px 24px 56px;
+    color: var(--re-text);
+}
+
+.re-home-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 26px 28px;
+    margin-bottom: 30px;
+    border-radius: 16px;
+    background: linear-gradient(120deg, var(--re-navy) 0%, #123a63 60%, #0d4f6d 100%);
+    color: #fff;
+}
+
+.re-home-title h1 {
+    margin: 0 0 6px;
+    font-size: 22px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+.re-home-title h1 i { color: var(--re-teal); }
+
+.re-home-title p {
+    margin: 0;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.re-home-stats { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.re-hstat {
+    padding: 12px 18px;
+    border-radius: var(--re-radius);
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    text-align: center;
+    min-width: 96px;
+}
+
+.re-hstat b { display: block; font-size: 20px; font-weight: 700; line-height: 1.1; }
+
+.re-hstat span {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.66);
+}
+
+.re-section-hdr {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 30px 0 14px;
+}
+
+.re-section-hdr h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--re-text);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.re-section-hdr h2 i { color: var(--re-blue); font-size: 14px; }
+
+.re-section-hdr::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--re-border);
+}
+
+.re-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+}
+
+/* Cards: white surface, per-card tone tinting the icon square, and a 3px
+   accent bar in the tone colour revealed along the bottom edge on hover. The
+   card's `color` IS the tone — icon tint and accent bar both read it. */
+.re-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 22px;
+    border-radius: 16px;
+    background: var(--re-surface);
+    border: 1px solid var(--re-border);
+    text-decoration: none;
+    color: var(--re-blue);
+    position: relative;
+    overflow: hidden;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.re-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+a.re-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(11, 31, 58, 0.12);
+    border-color: currentColor;
+}
+
+a.re-card:hover::after { opacity: 1; }
+
+.re-card-icon {
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    font-size: 17px;
+    background: var(--re-blue-lt);
+    color: var(--re-blue);
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+a.re-card:hover .re-card-icon { transform: scale(1.08); }
+
+.re-card-body { flex: 1; min-width: 0; }
+
+.re-card-body h3 {
+    margin: 0 0 5px;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--re-text);
+}
+
+.re-card-body p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--re-text-2);
+}
+
+.re-card-meta {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    text-align: right;
+}
+
+.re-count { font-size: 20px; font-weight: 700; color: var(--re-navy); line-height: 1; }
+
+/* Card tones */
+.re-tone-blue   { color: var(--re-blue); }
+.re-tone-teal   { color: var(--re-teal); }
+.re-tone-green  { color: var(--re-green); }
+.re-tone-amber  { color: var(--re-amber); }
+.re-tone-purple { color: var(--re-purple); }
+.re-tone-red    { color: var(--re-red); }
+.re-tone-navy   { color: var(--re-navy); }
+
+.re-tone-blue   .re-card-icon { background: var(--re-blue-lt);   color: var(--re-blue); }
+.re-tone-teal   .re-card-icon { background: var(--re-teal-lt);   color: #059c88; }
+.re-tone-green  .re-card-icon { background: var(--re-green-lt);  color: var(--re-green); }
+.re-tone-amber  .re-card-icon { background: var(--re-amber-lt);  color: var(--re-amber); }
+.re-tone-purple .re-card-icon { background: var(--re-purple-lt); color: var(--re-purple); }
+.re-tone-red    .re-card-icon { background: var(--re-red-lt);    color: var(--re-red); }
+.re-tone-navy   .re-card-icon { background: #e6ebf2;             color: var(--re-navy); }
+
+
+/* ═══ PAGE FRAME ════════════════════════════════════════════════════════ */
+
+.re-page { color: var(--re-text); }
+
+.re-doc-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Buttons sitting on the dark page header. .btn-ghost is a light-surface
+   control and reads as a heavy white slab on the navy gradient; this variant
+   is built for the dark header instead. Apply alongside .btn, never instead. */
+.re-doc-actions .btn,
+.btn.re-on-dark {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+
+.re-doc-actions .btn:hover,
+.btn.re-on-dark:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: rgba(255, 255, 255, 0.45);
+    color: #ffffff;
+}
+
+.re-doc-actions .btn:active,
+.btn.re-on-dark:active { transform: translateY(1px); }
+
+.re-doc-actions .btn:disabled,
+.btn.re-on-dark:disabled { opacity: .55; cursor: not-allowed; }
+
+/* The one confident action in a header keeps a solid fill. */
+.re-doc-actions .btn-primary {
+    background: var(--re-teal);
+    border-color: transparent;
+    color: var(--re-navy);
+}
+
+.re-doc-actions .btn-primary:hover { background: #00d9bc; border-color: transparent; }
+
+.re-doc-actions .re-spinner {
+    border-color: rgba(255, 255, 255, 0.35);
+    border-top-color: #ffffff;
+}
+
+/* Sub-navigation between the module's three sections. */
+.re-tabs {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+}
+
+.re-tab {
+    padding: 8px 16px;
+    border-radius: 8px 8px 0 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.72);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    transition: background .16s ease, color .16s ease;
+}
+
+.re-tab:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+.re-tab.is-active {
+    background: var(--re-bg);
+    color: var(--re-navy);
+    border-color: var(--re-border);
+}
+
+/* Live Data / Uploaded Data switch on the Real Estate Master page. */
+.re-view-tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 16px;
+    background: var(--re-surface);
+    border: 1px solid var(--re-border);
+    border-radius: var(--re-radius);
+    max-width: 100%;
+    flex-wrap: wrap;
+}
+
+.re-view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 16px;
+    border: none;
+    border-radius: var(--re-radius-sm);
+    background: transparent;
+    color: var(--re-text-2);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .16s ease, color .16s ease;
+}
+
+.re-view-tab:hover { background: var(--re-blue-lt); color: var(--re-blue); }
+
+.re-view-tab.is-active { background: var(--re-blue); color: #fff; }
+
+.re-view-count {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: 11px;
+    background: rgba(11, 31, 58, 0.08);
+}
+
+.re-view-tab.is-active .re-view-count { background: rgba(255, 255, 255, 0.22); }
+
+/* Live Data filters are generated into one wrapper; let them flow in the bar. */
+.re-filter-group { display: contents; }
+
+/* .btn sets its own display, which would beat the hidden attribute. */
+.re-doc-actions [hidden],
+.re-pane[hidden] { display: none !important; }
+
+
+/* ═══ ALERT BANNER ══════════════════════════════════════════════════════ */
+
+.re-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border-radius: var(--re-radius-sm);
+    font-size: 13px;
+    background: var(--re-red-lt);
+    color: #991b1b;
+    border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.re-banner.is-info {
+    background: var(--re-blue-lt);
+    color: #075985;
+    border-color: rgba(0, 118, 200, 0.24);
+}
+
+.re-banner i { margin-top: 2px; }
+
+
+/* ═══ PANELS ════════════════════════════════════════════════════════════ */
+
+.re-panel {
+    background: var(--re-surface);
+    border: 1px solid var(--re-border);
+    border-radius: var(--re-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04);
+    margin-bottom: 18px;
+    overflow: hidden;
+}
+
+.re-panel-hdr {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 12px 16px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--re-text-2);
+    background: #f6f9fc;
+    border-bottom: 1px solid var(--re-border);
+}
+
+.re-panel-hdr i { color: var(--re-blue); }
+.re-panel-hdr .re-panel-tools { margin-left: auto; display: flex; gap: 6px; }
+
+.re-panel-body { padding: 18px; }
+.re-panel-body-flush { padding: 0; }
+
+
+/* ═══ KPI TILES ═════════════════════════════════════════════════════════ */
+
+.re-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+.re-kpi {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 16px;
+    background: var(--re-surface);
+    border: 1px solid var(--re-border);
+    border-radius: var(--re-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04);
+    text-decoration: none;
+    color: inherit;
+}
+
+.re-kpi-link { transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+
+.re-kpi-link:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(11, 31, 58, 0.11);
+    border-color: var(--re-blue);
+}
+
+.re-kpi-loading {
+    grid-column: 1 / -1;
+    justify-content: center;
+    color: var(--re-muted);
+    font-size: 13px;
+}
+
+.re-kpi-icon {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    font-size: 15px;
+}
+
+.re-kpi-body { display: flex; flex-direction: column; min-width: 0; }
+
+.re-kpi-value {
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--re-navy);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.re-kpi-label {
+    margin-top: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--re-muted);
+}
+
+.re-kpi-note { margin-top: 2px; font-size: 10.5px; color: var(--re-text-2); }
+
+/* Tone variants shared by KPI icons and alert tiles. */
+.re-fill-blue   { background: var(--re-blue-lt);   color: var(--re-blue); }
+.re-fill-teal   { background: var(--re-teal-lt);   color: #059c88; }
+.re-fill-green  { background: var(--re-green-lt);  color: var(--re-green); }
+.re-fill-amber  { background: var(--re-amber-lt);  color: var(--re-amber); }
+.re-fill-orange { background: var(--re-orange-lt); color: var(--re-orange); }
+.re-fill-red    { background: var(--re-red-lt);    color: var(--re-red); }
+.re-fill-purple { background: var(--re-purple-lt); color: var(--re-purple); }
+.re-fill-yellow { background: var(--re-yellow-lt); color: #a16207; }
+.re-fill-slate  { background: #f1f5f9;             color: #64748b; }
+.re-fill-muted  { background: #f1f5f9;             color: #64748b; }
+
+
+/* ═══ CHARTS ════════════════════════════════════════════════════════════ */
+
+.re-chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+    gap: 18px;
+}
+
+.re-chart-grid .re-panel { margin-bottom: 0; }
+.re-chart-wide { grid-column: 1 / -1; }
+
+/* Two-up: a table beside its chart, which is how panels A, B and D read. */
+.re-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+/* Fixed height: Chart.js with maintainAspectRatio:false needs a sized parent,
+   otherwise the canvas grows on every resize event. */
+.re-chart-box { position: relative; height: 260px; }
+.re-chart-box-sm { height: 220px; }
+
+.re-chart-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 260px;
+    color: var(--re-muted);
+}
+
+.re-chart-empty i { font-size: 30px; margin-bottom: 10px; opacity: 0.35; }
+.re-chart-empty p { margin: 0; font-size: 13px; }
+
+
+/* ═══ TABLES ════════════════════════════════════════════════════════════ */
+
+.re-tbl-wrap {
+    background: var(--re-surface);
+    border: 1px solid var(--re-border);
+    border-radius: var(--re-radius);
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04);
+}
+
+.re-tbl-scroll { overflow-x: auto; }
+
+.re-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.re-tbl thead th {
+    padding: 11px 14px;
+    text-align: left;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--re-text-2);
+    background: #f6f9fc;
+    border-bottom: 1px solid var(--re-border);
+    white-space: nowrap;
+}
+
+.re-tbl thead th.re-sortable { cursor: pointer; user-select: none; }
+.re-tbl thead th.re-sortable:hover { color: var(--re-blue); }
+.re-tbl thead th .re-sort-ind { margin-left: 5px; opacity: 0.45; font-size: 10px; }
+.re-tbl thead th.re-sorted .re-sort-ind { opacity: 1; color: var(--re-blue); }
+
+.re-tbl tbody td {
+    padding: 11px 14px;
+    border-bottom: 1px solid rgba(11, 31, 58, 0.06);
+    vertical-align: middle;
+}
+
+.re-tbl tbody tr:last-child td { border-bottom: none; }
+.re-tbl tbody tr:hover { background: #f8fbfe; }
+
+.re-tbl tfoot td {
+    padding: 11px 14px;
+    font-weight: 700;
+    background: #f6f9fc;
+    border-top: 1px solid var(--re-border);
+}
+
+.re-cell-muted { color: var(--re-text-2); }
+.re-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
+.re-cell-code { font-weight: 600; color: var(--re-navy); }
+.re-cell-strong { font-weight: 600; color: var(--re-navy); }
+
+/* The currency code sits beside every amount, at a lighter weight so the
+   number still leads. */
+.re-cur { color: var(--re-muted); font-size: 11px; margin-left: 4px; }
+
+.re-pos { color: var(--re-green); font-weight: 600; font-variant-numeric: tabular-nums; }
+.re-neg { color: var(--re-red);   font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.re-row-link { cursor: pointer; }
+.re-row-link:hover { background: var(--re-blue-lt) !important; }
+
+.re-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+.re-icon-btn {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--re-border-md);
+    border-radius: 7px;
+    background: var(--re-surface);
+    color: var(--re-text-2);
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.re-icon-btn:hover { border-color: var(--re-blue); color: var(--re-blue); background: var(--re-blue-lt); }
+.re-icon-btn.re-danger:hover { border-color: var(--re-red); color: var(--re-red); background: var(--re-red-lt); }
+
+.re-loading,
+.re-empty {
+    padding: 46px 20px !important;
+    text-align: center;
+    color: var(--re-muted);
+    font-size: 13px;
+}
+
+.re-empty i { display: block; font-size: 30px; margin-bottom: 10px; opacity: 0.4; }
+
+.re-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 7px;
+    vertical-align: -2px;
+    border: 2px solid var(--re-border-md);
+    border-top-color: var(--re-blue);
+    border-radius: 50%;
+    animation: re-spin 0.7s linear infinite;
+}
+
+@keyframes re-spin { to { transform: rotate(360deg); } }
+
+
+/* ═══ BADGES ════════════════════════════════════════════════════════════ */
+
+.re-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border-radius: 20px;
+    white-space: nowrap;
+}
+
+.re-badge-green  { color: #065f46;           background: var(--re-green-lt); }
+.re-badge-amber  { color: #92400e;           background: var(--re-amber-lt); }
+.re-badge-orange { color: #9a3412;           background: var(--re-orange-lt); }
+.re-badge-yellow { color: #854d0e;           background: var(--re-yellow-lt); }
+.re-badge-red    { color: #991b1b;           background: var(--re-red-lt); }
+.re-badge-blue   { color: var(--re-blue);    background: var(--re-blue-lt); }
+.re-badge-purple { color: #5b21b6;           background: var(--re-purple-lt); }
+.re-badge-muted  { color: var(--re-muted);   background: #f1f5f9; }
+
+
+/* ═══ ALERT TILES (dashboard panel E) ═══════════════════════════════════ */
+
+.re-alert-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+}
+
+.re-alert {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: var(--re-radius-sm);
+    border: 1px solid var(--re-border);
+    background: var(--re-surface);
+}
+
+/* A zero count is good news and should not shout. Only non-zero tiles take
+   their warning tone — otherwise the panel is a wall of red on a clean data
+   set, and the colour stops meaning anything. */
+.re-alert.is-clear { opacity: 0.72; }
+.re-alert.is-raised { border-color: currentColor; }
+
+.re-alert-icon {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    font-size: 14px;
+}
+
+.re-alert-value { font-size: 20px; font-weight: 700; line-height: 1; color: var(--re-navy); }
+.re-alert-label { margin-top: 4px; font-size: 11px; color: var(--re-text-2); line-height: 1.35; }
+
+
+/* ═══ FILTER BAR ════════════════════════════════════════════════════════ */
+
+.re-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-end;
+    padding: 14px 16px;
+    margin-bottom: 18px;
+    background: var(--re-surface);
+    border: 1px solid var(--re-border);
+    border-radius: var(--re-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04);
+}
+
+.re-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+
+.re-field-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--re-muted);
+}
+
+.re-input,
+.re-select,
+.re-textarea {
+    padding: 7px 11px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--re-text);
+    background: var(--re-surface);
+    border: 1px solid var(--re-border-md);
+    border-radius: var(--re-radius-sm);
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.re-input:focus,
+.re-select:focus,
+.re-textarea:focus {
+    border-color: var(--re-blue);
+    box-shadow: 0 0 0 3px rgba(0, 118, 200, 0.12);
+}
+
+.re-input.is-invalid,
+.re-select.is-invalid { border-color: var(--re-red); }
+
+.re-textarea { resize: vertical; min-height: 70px; }
+
+.re-field-error { font-size: 11px; color: var(--re-red); min-height: 14px; }
+
+.re-search-wrap { position: relative; flex: 1 1 240px; }
+.re-search-wrap i {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--re-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+.re-search-wrap .re-input { width: 100%; padding-left: 32px; }
+
+.re-filter-spacer { flex: 1 1 auto; }
+
+/* Multi-select rendered as a dropdown of checkboxes — a native multi-select is
+   unusable on touch and hides the current selection. */
+.re-multi { position: relative; }
+
+.re-multi-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 150px;
+    padding: 7px 11px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--re-text);
+    background: var(--re-surface);
+    border: 1px solid var(--re-border-md);
+    border-radius: var(--re-radius-sm);
+    cursor: pointer;
+}
+
+.re-multi-toggle:hover { border-color: var(--re-blue); }
+.re-multi-toggle .re-chevron { font-size: 10px; color: var(--re-muted); }
+
+.re-multi-count {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 20px;
+    background: var(--re-blue);
+    color: #fff;
+}
+
+.re-multi-menu {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 220px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 6px;
+    background: var(--re-surface);
+    border: 1px solid var(--re-border-md);
+    border-radius: var(--re-radius-sm);
+    box-shadow: 0 12px 28px rgba(11, 31, 58, 0.16);
+}
+
+.re-multi-opt {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.re-multi-opt:hover { background: var(--re-blue-lt); }
+.re-multi-opt input { accent-color: var(--re-blue); cursor: pointer; }
+
+.re-multi-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px 2px;
+    border-top: 1px solid var(--re-border);
+    margin-top: 4px;
+}
+
+.re-link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--re-blue);
+    cursor: pointer;
+}
+
+.re-link-btn:hover { text-decoration: underline; }
+
+
+/* ═══ ACTIONS BAR + PAGINATION ══════════════════════════════════════════ */
+
+.re-actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.re-actions-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+.re-record-count { font-size: 12px; color: var(--re-text-2); }
+
+.re-pagi {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 4px 0;
+}
+
+.re-pagi-btns { display: flex; gap: 4px; }
+
+.re-pagi-btn {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--re-text-2);
+    background: var(--re-surface);
+    border: 1px solid var(--re-border-md);
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.re-pagi-btn:hover:not(:disabled) { border-color: var(--re-blue); color: var(--re-blue); }
+.re-pagi-btn.is-active { background: var(--re-navy); color: #fff; border-color: var(--re-navy); }
+.re-pagi-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+
+/* ═══ MODAL ═════════════════════════════════════════════════════════════ */
+
+.re-modal-back {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 40px 16px;
+    overflow-y: auto;
+    background: rgba(11, 31, 58, 0.52);
+    backdrop-filter: blur(2px);
+}
+
+.re-modal {
+    width: 100%;
+    max-width: 760px;
+    background: var(--re-surface);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(11, 31, 58, 0.3);
+    overflow: hidden;
+}
+
+.re-modal-lg { max-width: 1100px; }
+
+.re-modal-hdr {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 20px;
+    background: linear-gradient(120deg, var(--re-navy) 0%, #123a63 100%);
+    color: #fff;
+}
+
+.re-modal-hdr h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.re-modal-hdr i { color: var(--re-teal); }
+
+.re-modal-close {
+    margin-left: auto;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.re-modal-close:hover { background: rgba(255, 255, 255, 0.28); }
+
+.re-modal-body { padding: 20px; max-height: 68vh; overflow-y: auto; }
+
+.re-modal-foot {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 14px 20px;
+    background: #f6f9fc;
+    border-top: 1px solid var(--re-border);
+}
+
+.re-modal-foot .re-foot-note { margin-right: auto; font-size: 12px; color: var(--re-text-2); }
+
+.re-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+}
+
+.re-form-grid .re-field-full { grid-column: 1 / -1; }
+
+.re-req { color: var(--re-red); margin-left: 2px; }
+
+/* Read-only derived value inside a form — visibly not an input. */
+.re-derived {
+    padding: 7px 11px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--re-navy);
+    background: #f1f5f9;
+    border: 1px dashed var(--re-border-md);
+    border-radius: var(--re-radius-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* ═══ BUTTONS (module-local, light surfaces) ════════════════════════════ */
+
+.re-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 15px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    border-radius: var(--re-radius-sm);
+    border: 1px solid var(--re-border-md);
+    background: var(--re-surface);
+    color: var(--re-text-2);
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: all .15s ease;
+}
+
+.re-btn:hover { border-color: var(--re-blue); color: var(--re-blue); background: var(--re-blue-lt); }
+.re-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.re-btn-primary {
+    background: var(--re-blue);
+    border-color: var(--re-blue);
+    color: #fff;
+}
+.re-btn-primary:hover { background: var(--re-navy); border-color: var(--re-navy); color: #fff; }
+
+.re-btn-green { background: var(--re-green); border-color: var(--re-green); color: #fff; }
+.re-btn-green:hover { background: #059669; border-color: #059669; color: #fff; }
+
+.re-btn-red { background: var(--re-red); border-color: var(--re-red); color: #fff; }
+.re-btn-red:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
+
+.re-btn-sm { padding: 5px 11px; font-size: 11.5px; }
+
+
+/* ═══ UPLOAD FLOW ═══════════════════════════════════════════════════════ */
+
+.re-steps {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+}
+
+.re-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--re-muted);
+}
+
+.re-step-num {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #f1f5f9;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.re-step.is-on { color: var(--re-navy); font-weight: 600; }
+.re-step.is-on .re-step-num { background: var(--re-blue); color: #fff; }
+.re-step.is-done .re-step-num { background: var(--re-green); color: #fff; }
+.re-step-sep { flex: 1; height: 1px; background: var(--re-border); min-width: 16px; }
+
+.re-drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 40px 20px;
+    border: 2px dashed var(--re-border-md);
+    border-radius: var(--re-radius);
+    background: #fafcfe;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+}
+
+.re-drop:hover,
+.re-drop.is-over { border-color: var(--re-blue); background: var(--re-blue-lt); }
+
+.re-drop i { font-size: 34px; color: var(--re-blue); opacity: 0.7; }
+.re-drop b { font-size: 14px; color: var(--re-navy); }
+.re-drop span { font-size: 12px; color: var(--re-text-2); }
+
+.re-preview-stats {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.re-pstat {
+    flex: 1 1 120px;
+    padding: 12px 14px;
+    border-radius: var(--re-radius-sm);
+    border: 1px solid var(--re-border);
+    background: var(--re-surface);
+}
+
+.re-pstat b { display: block; font-size: 20px; font-weight: 700; line-height: 1.1; }
+.re-pstat span { font-size: 11px; color: var(--re-text-2); }
+.re-pstat.is-ok b  { color: var(--re-green); }
+.re-pstat.is-bad b { color: var(--re-red); }
+
+/* Invalid preview rows are tinted and carry their reasons in the last column,
+   so a user can see what to fix without opening the spreadsheet again. */
+.re-tbl tbody tr.re-row-bad { background: #fff5f5; }
+.re-tbl tbody tr.re-row-bad:hover { background: #ffecec; }
+.re-tbl tbody tr.re-row-bad td { border-bottom-color: rgba(239, 68, 68, 0.18); }
+
+.re-row-errs { color: #991b1b; font-size: 11.5px; line-height: 1.5; }
+.re-row-errs li { margin-left: 14px; }
+
+.re-preview-scroll { max-height: 42vh; overflow: auto; }
+
+
+/* ═══ ATTACHMENTS ═══════════════════════════════════════════════════════ */
+
+.re-attach-list { display: flex; flex-direction: column; gap: 8px; }
+
+.re-attach {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--re-border);
+    border-radius: var(--re-radius-sm);
+    font-size: 12.5px;
+    background: var(--re-surface);
+}
+
+.re-attach i { color: var(--re-blue); }
+.re-attach a { color: var(--re-navy); text-decoration: none; font-weight: 600; }
+.re-attach a:hover { text-decoration: underline; }
+.re-attach .re-attach-meta { margin-left: auto; color: var(--re-muted); font-size: 11px; }
+
+
+/* ═══ TOAST ═════════════════════════════════════════════════════════════ */
+
+.re-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 1400;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    border-radius: var(--re-radius-sm);
+    background: var(--re-navy);
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 12px 30px rgba(11, 31, 58, 0.28);
+    opacity: 0;
+    transform: translateY(12px);
+    pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease;
+}
+
+.re-toast.show { opacity: 1; transform: translateY(0); }
+
+
+/* ═══ RESPONSIVE ════════════════════════════════════════════════════════ */
+
+@media (max-width: 980px) {
+    .re-split { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+    .re-wrap { padding: 20px 14px 44px; }
+    .re-grid { grid-template-columns: 1fr; }
+    .re-home-header { padding: 20px; }
+    .re-home-stats { width: 100%; }
+    .re-hstat { flex: 1; min-width: 0; }
+
+    .re-kpi-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); }
+    .re-kpi { padding: 13px; gap: 10px; }
+    .re-kpi-value { font-size: 16px; }
+
+    .re-chart-box, .re-chart-empty { height: 220px; }
+
+    .re-tbl-scroll { overflow-x: auto; }
+    .re-tbl { min-width: 720px; }
+
+    .re-filter-bar { flex-direction: column; align-items: stretch; }
+    .re-multi-toggle { width: 100%; }
+    .re-actions-bar { flex-direction: column; align-items: stretch; }
+    .re-actions-right { justify-content: space-between; }
+
+    .re-modal-body { max-height: 60vh; }
+    .re-form-grid { grid-template-columns: 1fr; }
+
+    .re-toast { left: 16px; right: 16px; bottom: 16px; }
+}

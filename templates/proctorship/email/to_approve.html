@@ -1,0 +1,15 @@
+{% extends "proctorship/email/_layout.html" %}
+{% block heading %}Request to approve{% endblock %}
+{% block body %}
+{% if req.red_flag %}<tr><td style="background:#fee4e2;color:#b42318;font-size:14px;font-weight:600;padding:10px 24px;">⚑ {% if req.urgent %}URGENT{% else %}{{ req.flag_label|upper }}{% endif %}: first case on {{ req.first_date|date:"l j F" }}, less than 7 days away.</td></tr>{% endif %}
+<tr><td style="padding:24px 24px 4px;font-size:15px;line-height:1.55;">
+  <p style="margin:0 0 14px;"><strong>{{ req.completed_by }}</strong> sent <strong>{{ req.reference }}</strong> for <strong>{{ req.hospital }}</strong>, {{ req.city }}, on <strong>{{ req.dates_label }}</strong>.{% if not offers %} No proctor was chosen: please choose one when you approve.{% endif %}</p>
+  {% if offers %}<p style="margin:0 0 6px;">Proctors requested:</p>
+  {% include "proctorship/email/_chosen.html" %}{% endif %}
+  {% if accepted %}<p style="margin:14px 0 0;padding:10px 14px;background:#ecf8f2;border-radius:6px;color:#0d5a3c;"><strong>Already accepted: {{ accepted.proctor.name }}.</strong><br>Reason for contacting them directly: <em>“{{ req.direct_reason|default:"—" }}”</em></p>{% endif %}
+  {% for n in new_entries %}<p style="margin:14px 0 0;padding:10px 14px;background:#fff8e1;border-radius:6px;color:#664d03;"><strong>New {{ n.what }} to approve:</strong> {{ n.name }}{% if n.details %} – {{ n.details }}{% endif %}{% if n.similar %}<br>Similar existing entry: {{ n.similar }}{% endif %}</p>{% endfor %}
+  {% if offers %}<p style="margin:14px 0 0;">No proctor is contacted until you approve.</p>{% endif %}
+</td></tr>
+<tr><td align="center" style="padding:16px 24px 4px;">{% include "proctorship/email/_button.html" with href=page label="Review and approve" %}</td></tr>
+{% endblock %}
+{% block footer %}Myval Proctorship Programme · NexGen{% endblock %}

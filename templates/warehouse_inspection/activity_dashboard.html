@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Warehouse Inspection Activity{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/warehouse_inspection.css' %}">
+<style>
+  .wi-activity { max-width: 1500px; margin: 0 auto; padding: 28px 20px 60px; }
+  .wi-activity-header { display:flex; justify-content:space-between; gap:20px; align-items:flex-end;
+    background:linear-gradient(135deg,#0f172a,#075985 55%,#0891b2); color:#fff; border-radius:18px; padding:30px; margin-bottom:18px; box-shadow:0 14px 32px rgba(15,23,42,.18); }
+  .wi-activity-header h1 { margin:0 0 6px; font-size:1.65rem; }
+  .wi-activity-header p { margin:0; opacity:.85; }
+  .wi-filter-card { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:16px; margin-bottom:20px; box-shadow:0 5px 18px rgba(15,23,42,.06); }
+  .wi-filter-grid { display:grid; grid-template-columns:repeat(6,minmax(130px,1fr)); gap:12px; align-items:end; }
+  .wi-filter label { display:block; font-size:.72rem; text-transform:uppercase; letter-spacing:.05em; font-weight:800; color:#64748b; margin-bottom:5px; }
+  .wi-filter input,.wi-filter select { width:100%; box-sizing:border-box; padding:10px 11px; border:1px solid #cbd5e1; border-radius:9px; background:#fff; color:#0f172a; }
+  .wi-filter-actions { display:flex; gap:8px; }
+  .wi-filter-btn { padding:10px 14px; border:0; border-radius:9px; background:#0e7490; color:#fff; font-weight:800; cursor:pointer; }
+  .wi-clear-btn { padding:10px 14px; border:1px solid #cbd5e1; border-radius:9px; color:#334155; text-decoration:none; font-weight:700; background:#fff; }
+  .wi-range-note { margin-top:10px; color:#64748b; font-size:.82rem; }
+  .wi-card { background:#fff; border-radius:12px; box-shadow:0 2px 12px rgba(15,23,42,.08); margin:18px 0; overflow:hidden; }
+  .wi-kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:0 0 18px; }
+  .wi-kpi { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:16px 18px; box-shadow:0 5px 18px rgba(15,23,42,.05); }
+  .wi-kpi-label { color:#64748b; font-size:.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; }
+  .wi-kpi-value { color:#0f172a; font-size:1.65rem; font-weight:900; margin-top:5px; }
+  .wi-card h2 { margin:0; padding:16px 18px; font-size:1.05rem; border-bottom:1px solid #e5e7eb; color:#0f172a; }
+  .wi-table { width:100%; border-collapse:collapse; }
+  .wi-table th,.wi-table td { padding:11px 14px; border-bottom:1px solid #eef2f7; text-align:left; vertical-align:top; font-size:.9rem; }
+  .wi-table th { background:#f8fafc; color:#475569; font-size:.76rem; text-transform:uppercase; letter-spacing:.04em; }
+  .wi-table tr:last-child td { border-bottom:0; }
+  .wi-chip { display:inline-block; padding:3px 8px; border-radius:999px; font-size:.75rem; font-weight:700; }
+  .wi-chip.ok { background:#dcfce7; color:#166534; }
+  .wi-chip.bad { background:#fee2e2; color:#991b1b; }
+  .wi-chip.warn { background:#fef3c7; color:#92400e; }
+  .wi-muted { color:#64748b; }
+  .wi-empty { padding:22px 18px; color:#64748b; }
+  .wi-retry { border:0; border-radius:7px; padding:7px 10px; background:#0e7490; color:#fff; font-weight:700; cursor:pointer; white-space:nowrap; }
+  @media(max-width:1050px) { .wi-filter-grid { grid-template-columns:repeat(3,minmax(130px,1fr)); } }
+  @media(max-width:800px) { .wi-activity-header { display:block; } .wi-filter-grid { grid-template-columns:1fr 1fr; } .wi-table { min-width:1100px; } .wi-card { overflow-x:auto; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="wi-activity">
+  {% csrf_token %}
+  <section class="wi-activity-header">
+    <div>
+      <h1><i class="fas fa-chart-line"></i> Warehouse Inspection Activity</h1>
+      <p>Inspection records, checkpoint outcomes and email delivery monitoring.</p>
+    </div>
+  </section>
+
+  <form method="get" class="wi-filter-card">
+    <div class="wi-filter-grid">
+      <div class="wi-filter"><label for="wiFromDate">From date</label><input id="wiFromDate" type="date" name="from_date" value="{{ report_date|date:'Y-m-d' }}"></div>
+      <div class="wi-filter"><label for="wiToDate">To date</label><input id="wiToDate" type="date" name="to_date" value="{{ report_end_date|date:'Y-m-d' }}"></div>
+      <div class="wi-filter"><label for="wiBuilding">Building</label><select id="wiBuilding" name="building"><option value="">All buildings</option>{% for building in buildings %}<option value="{{ building.building_id }}" {% if selected_building == building.building_id|stringformat:'s' %}selected{% endif %}>{{ building.building_name }}</option>{% endfor %}</select></div>
+      <div class="wi-filter"><label for="wiFloor">Floor</label><select id="wiFloor" name="floor"><option value="">All floors</option>{% for floor in floors %}<option value="{{ floor.floor_id }}" {% if selected_floor == floor.floor_id|stringformat:'s' %}selected{% endif %}>{{ floor.floor_name }} — {{ floor.building.building_name }}</option>{% endfor %}</select></div>
+      <div class="wi-filter"><label for="wiInspector">Inspector</label><input id="wiInspector" type="search" name="inspector" value="{{ selected_inspector }}" placeholder="Name or email"></div>
+      <div class="wi-filter"><label for="wiEmailStatus">Email status</label><select id="wiEmailStatus" name="email_status"><option value="">All statuses</option><option value="sent" {% if selected_email_status == 'sent' %}selected{% endif %}>Triggered</option><option value="not_sent" {% if selected_email_status == 'not_sent' %}selected{% endif %}>Not triggered</option></select></div>
+      <div class="wi-filter-actions"><button type="submit" class="wi-filter-btn"><i class="fas fa-filter"></i> Apply</button><a class="wi-clear-btn" href="{% url 'warehouse_inspection:activity_dashboard' %}">Clear</a></div>
+    </div>
+    <div class="wi-range-note">Showing {{ report_date|date:'d M Y' }} to {{ report_end_date|date:'d M Y' }}. Select both dates for a range report.</div>
+  </form>
+
+  <section class="wi-kpis">
+    <div class="wi-kpi"><div class="wi-kpi-label">Inspections recorded</div><div class="wi-kpi-value">{{ inspections|length }}</div></div>
+    <div class="wi-kpi"><div class="wi-kpi-label">Open issues</div><div class="wi-kpi-value">{{ open_tickets|length }}</div></div>
+    <div class="wi-kpi"><div class="wi-kpi-label">Active buildings</div><div class="wi-kpi-value">{{ building_status|length }}</div></div>
+  </section>
+
+  <section class="wi-card">
+    <h2>Building status</h2>
+    <table class="wi-table"><thead><tr><th>Building</th><th>Open issues</th><th>Status</th></tr></thead><tbody>
+      {% for item in building_status %}<tr><td>{{ item.building.building_name }}</td><td>{{ item.open_ticket_count }}</td><td>{% if item.is_open %}<span class="wi-chip bad">Open issues</span>{% else %}<span class="wi-chip ok">Clear</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="3" class="wi-empty">No active buildings found.</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+
+  <section class="wi-card">
+    <h2>Inspections recorded ({{ inspections|length }})</h2>
+    <table class="wi-table"><thead><tr><th>Recorded at</th><th>Building</th><th>Floor</th><th>Condition</th><th>Concluded by</th><th>Responses/details</th><th>Email status</th><th>Backup action</th></tr></thead><tbody>
+      {% for item in inspections %}
+      <tr>
+        <td>{{ item.event.created_at|date:'d M Y H:i' }}</td>
+        <td>{{ item.submission.building.building_name }}</td>
+        <td>{{ item.submission.floor.floor_name }}</td>
+        <td>{{ item.submission.condition_category.condition_category_name }}</td>
+        <td>{{ item.event.submitted_by_name|default:item.event.submitted_by_email }}<br><span class="wi-muted">{{ item.event.submitted_by_email }}</span></td>
+        <td>
+          <details><summary>{{ item.responses|length }} checkpoint{{ item.responses|length|pluralize }} recorded</summary>
+            <ul style="margin:8px 0 0;padding-left:18px">
+            {% for response in item.responses %}<li><b>{{ response.checkpoint.checkpoint_name }}</b>: {{ response.response|title }}{% if response.comments %} — {{ response.comments }}{% endif %}{% if response.photo %} <span class="wi-muted">(photo)</span>{% endif %}</li>{% endfor %}
+            </ul>
+          </details>
+        </td>
+        <td>{% if item.submission.email_sent %}<span class="wi-chip ok">Triggered</span><br><span class="wi-muted">{{ item.submission.email_sent_at|date:'d M Y H:i' }}</span>{% else %}<span class="wi-chip bad">Not triggered</span>{% if item.submission.email_error %}<br><span class="wi-muted">{{ item.submission.email_error }}</span>{% endif %}{% endif %}{% if item.submission.email_to %}<br><span class="wi-muted">To: {{ item.submission.email_to|join:', ' }}</span>{% endif %}</td>
+        <td><form method="post" action="{% url 'warehouse_inspection:activity_resend_email' item.submission.submission_id %}">{% csrf_token %}<button type="submit" class="wi-retry" onclick="return confirm('Trigger this inspection report email again?')"><i class="fas fa-paper-plane"></i> Send again</button></form></td>
+      </tr>
+      {% empty %}<tr><td colspan="8" class="wi-empty">No inspection events were recorded for this date.</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+
+  <section class="wi-card">
+    <h2>Open issues ({{ open_tickets|length }})</h2>
+    <table class="wi-table"><thead><tr><th>Building</th><th>Floor</th><th>Condition</th><th>Checkpoint</th><th>Opened</th><th>Age</th><th>Last comment</th></tr></thead><tbody>
+      {% for item in open_tickets %}<tr><td>{{ item.building_name }}</td><td>{{ item.floor_name }}</td><td>{{ item.condition_name }}</td><td>{{ item.checkpoint_name }}</td><td>{{ item.opened_on|date:'d M Y' }}</td><td>{{ item.days_open }} day{{ item.days_open|pluralize }}</td><td>{{ item.last_comment|default:'—' }}</td></tr>
+      {% empty %}<tr><td colspan="7" class="wi-empty">No open issues.</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,163 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="same-origin">
+    <title>Clinical Specialist - Case Feedback | Meril</title>
+    <link rel="icon" type="image/jpeg" href="{% static 'img/Meril-logo-bluebg.jpg' %}">
+    <link rel="stylesheet" href="{% static 'proctorship/css/follow_up.css' %}">
+</head>
+<body>
+{% comment %}
+The programme's Clinical Specialist - Case Feedback, after a visit (views_public._case_feedback). case_feedback.js
+builds it from the request's details (or what was sent) and posts it back as one JSON payload, which
+case_feedback.py checks the way the programme's own form does. Once sent, the same link reads it back.
+{% endcomment %}
+<div class="wrap">
+<header class="masthead">
+    <h1>Clinical Specialist - Case Feedback</h1>
+    <p>Myval Proctorship Programme &middot; {{ req.hospital }}, {{ req.city }} &middot; {{ req.dates_label }} &middot; complete within 48 hours of the visit</p>
+</header>
+<div class="sheet">
+{% if not editing %}
+{% include "proctorship/public/_follow_up_sent.html" %}
+{% else %}
+{% if problems %}
+<div class="note warn problems" role="alert"><b>{{ problems|length }} required answer{{ problems|length|pluralize }} still missing:</b>
+    <ul>{% for p in problems|slice:":12" %}<li>{{ p }}</li>{% endfor %}{% if problems|length > 12 %}<li>…</li>{% endif %}</ul></div>
+{% endif %}
+<form method="post" id="cfForm" novalidate>
+{% csrf_token %}
+<input type="hidden" name="payload" id="cfPayload">
+
+<section>
+  <h2><span class="num">1</span>Case identification</h2>
+  <div class="note" style="margin-bottom:16px">These details come from the request. Correct them here only if what actually happened differed.</div>
+  <div class="grid g2">
+    <div class="f"><label for="hospital">Hospital<span class="req">*</span></label><input type="text" id="hospital" list="hospitals" data-req></div>
+    <div class="f"><label for="visitDate">Visit date<span class="req">*</span></label><input type="date" id="visitDate" data-req></div>
+  </div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="f"><label for="operator">Operator<span class="req">*</span></label><input type="text" id="operator" data-req></div>
+    <div class="f"><label for="proctor">Proctor who attended<span class="req">*</span></label><input type="text" id="proctor" list="proctors" data-req></div>
+    <div class="f"><label for="cs">Your name (clinical specialist)<span class="req">*</span></label><input type="text" id="cs" list="specialists" data-req></div>
+  </div>
+  {# Regrouped (Vishesh, 18 Nov): the series and the delivery system, then the cases performed, cancelled, declined. #}
+  <div class="grid g2" style="margin-top:14px">
+    <div class="f"><label for="series">Myval series used<span class="req">*</span></label><select id="series" data-list="series" data-req></select></div>
+    <div class="f"><label for="delivery">Delivery system used<span class="req">*</span><span class="hint">Once for the visit</span></label>
+      <select id="delivery" data-list="delivery" data-req></select></div>
+  </div>
+  <div class="cond hide" id="deliveryOtherBlk">
+    <div class="f"><label for="deliveryOther">Which sheath was used?<span class="req">*</span></label>
+      <input type="text" id="deliveryOther" placeholder="e.g. Dryseal 26F"></div>
+  </div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="f"><label for="nCases">Cases actually performed<span class="req">*</span><span class="hint">Drives the case blocks below</span></label>
+      <input type="number" id="nCases" min="0" max="8" value="1" data-req></div>
+    <div class="f"><label for="nCancelled">Cases cancelled or not done<span class="hint">Logistics, patient or site reasons</span></label>
+      <input type="number" id="nCancelled" min="0" value="0"></div>
+    <div class="f"><label for="nDeclined">Cases the proctor declined on the day<span class="hint">Counted separately from cancellations</span></label>
+      <input type="number" id="nDeclined" min="0" value="0"></div>
+  </div>
+  <div class="cond hide" id="cancelBlk">
+    <div class="f"><label for="cancelWhy">Why were cases not done?<span class="req">*</span></label>
+      <input type="text" id="cancelWhy" placeholder="e.g. valve did not arrive in time; patient deferred by heart team"></div>
+  </div>
+  <div class="cond hide" id="declineBlk">
+    <div class="grid g2">
+      <div class="f"><label for="declineReason">Main reason the proctor declined<span class="req">*</span></label>
+        <select id="declineReason" data-list="declineReason"></select></div>
+      <div class="f"><label for="declineWhat">What was agreed instead?<span class="req">*</span></label>
+        <input type="text" id="declineWhat" placeholder="e.g. deferred for surgical review; rescheduled with a larger valve"></div>
+    </div>
+  </div>
+  {# Fewer performed than the request planned: what happened to each one (Vishesh's review). #}
+  <div class="cond hide" id="missingBlk">
+    <p class="hint" id="missingNote"></p>
+    <div class="grid g2" id="missingList"></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">2</span>Pre-case preparation <span class="sub">- visit level</span></h2>
+  <div class="grid g3">
+    <div class="f"><span class="lbl">CT / 3mensio shared with the proctor before the case?<span class="req">*</span></span>
+      <div class="seg" id="ctShared" data-seg="Yes,No,N/A" data-req></div></div>
+    <div class="f"><span class="lbl">Online case discussion held before the case?<span class="req">*</span><span class="hint">Between proctor and operator</span></span>
+      <div class="seg" id="onlineDisc" data-seg="Yes,No,N/A" data-req></div></div>
+    <div class="f"><span class="lbl">Case discussed on site before the procedure?<span class="req">*</span></span>
+      <div class="seg" id="onsiteDisc" data-seg="Yes,No,N/A" data-req></div></div>
+  </div>
+  <div class="cond hide" id="prepWhyBlk">
+    <div class="f"><label for="prepWhy">What prevented the step(s) above?<span class="req">*</span>
+      <span class="hint">One line - this is the programme's most common process gap, so the reason matters</span></label>
+      <input type="text" id="prepWhy" placeholder="e.g. CT exported 12 h before the case, no time for a call"></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">3</span>Case detail and outcome</h2>
+  <div class="note" style="margin-bottom:16px">Record what was <strong>actually done</strong>, not what was requested. Each case starts from the request's answers - correct anything that changed. Every field marked <span style="color:var(--warn)">*</span> is needed.</div>
+  <div id="cases"></div>
+  <div class="note warn">These are <strong>Major by programme definition</strong> and are tagged automatically, whatever the outcome:
+    death · moderate or severe paravalvular leak · valve embolisation or migration · pericardial effusion or tamponade ·
+    new permanent pacemaker · annular or root injury · coronary obstruction or dissection · stroke or TIA · conversion to surgery.
+    Each one requires an IRF.</div>
+</section>
+
+<section>
+  <h2><span class="num">4</span>Proctor - what you observed</h2>
+  <div id="attrs"></div>
+</section>
+
+<section>
+  <h2><span class="num">5</span>Learnings and site feedback</h2>
+  <div class="grid g2">
+    <div class="f"><label for="wentWell">What went well</label><textarea id="wentWell"></textarea></div>
+    <div class="f"><label for="challenges">Challenges</label><textarea id="challenges"></textarea></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="f"><label for="suggestions">Suggestions for improvement</label><textarea id="suggestions"></textarea></div>
+    <div class="f"><label for="siteFeedback">Feedback from the site, in their words
+      <span class="hint">Verbatim if possible, including anything they said about the proctor</span></label>
+      <textarea id="siteFeedback"></textarea></div>
+  </div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="f"><span class="lbl">Fluoroscopic images shared?<span class="req">*</span><span class="hint">Deployment and final result</span></span>
+      <div class="seg" id="images" data-seg="Yes,No,Pending" data-req></div></div>
+    <div class="f" style="grid-column:span 2"><label for="imagesWhere">Where were the images shared?</label>
+      <input type="text" id="imagesWhere" placeholder="e.g. programme SharePoint folder, 4 Aug"></div>
+  </div>
+  <div class="cond hide" id="imagesWhyBlk">
+    <div class="f"><label for="imagesWhy">Why weren't they shared?<span class="req">*</span></label>
+      <input type="text" id="imagesWhy" placeholder="e.g. the cath lab system couldn't export them"></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="f"><label for="changes">Any changes vs the original request
+      <span class="hint">Cases added or dropped, proctor substituted, date moved</span></label><textarea id="changes"></textarea></div>
+    <div class="f"><label for="other">Any comments</label><textarea id="other"></textarea></div>
+  </div>
+</section>
+</form>
+<p class="foot">This page is for you alone, so please don't forward it. Questions? Ask {{ contact.name }}{% if contact.email %} - <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% endif %}.</p>
+{% endif %}
+</div></div>
+
+{% if editing %}
+<datalist id="proctors">{% for name in lists.proctors %}<option value="{{ name }}">{% endfor %}<option value="N/A"></datalist>
+{# Type-ahead, as on the request form (Vishesh, 18 Nov): the hospital and clinical specialist lists. #}
+<datalist id="hospitals">{% for name in lists.hospitals %}<option value="{{ name }}">{% endfor %}</datalist>
+<datalist id="specialists">{% for name in lists.specialists %}<option value="{{ name }}">{% endfor %}</datalist>
+<div class="bar">
+  <button type="button" class="act" id="btnSend">{% if fu.answered_at %}Check and save my changes{% else %}Check and send{% endif %}</button>
+  <span class="spacer"></span><span class="status" id="barState"></span>
+</div>
+{{ lists|json_script:"cf-lists" }}
+{{ payload|json_script:"cf-payload" }}
+<script src="{% static 'proctorship/js/case_feedback.js' %}"></script>
+{% endif %}
+</body>
+</html>

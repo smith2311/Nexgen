@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+Proctorship dashboard — one page, a tab at a time (views_admin.py builds only the open one).
+Every action is a POST from a dialog or a row button, and comes back here. A requester (`team` false) has only
+the calendar — one number a day, no names (Vishesh's review) — plus their own requests. A proctor's phone and
+email show only to admins (`contacts`).
+{% endcomment %}
+
+{% block title %}Proctorship{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'proctorship/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/requests.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="px-page">
+    <header class="px-hero">
+        <div class="px-hero-row">
+            <h1>Proctorship</h1>
+            {% if test_recipient %}<span class="px-test" title="Every proctorship email goes to {{ test_recipient }} instead">Test mode</span>{% endif %}
+            {% if test_blocked %}{% if team %}<a href="?tab=masters&amp;m=settings" class="px-test is-blocked" title="Test mode is on but has no test inboxes — add them in Masters → Request settings.">Test mode — nothing is sent</a>{% else %}<span class="px-test is-blocked" title="Test mode is on but has no test inboxes, so no email goes out.">Test mode — nothing is sent</span>{% endif %}{% endif %}
+            {% if not team %}<a href="{% url 'proctorship:request_new' %}" class="px-back"><i class="fas fa-plus"></i> New request</a>{% endif %}
+            <a href="{% url 'proctorship:guide' %}#{{ guide_section }}" class="px-back" title="How to use this tab, step by step"><i class="fas fa-book-open"></i> Guide</a>
+            <a href="{% url 'landing_page' %}" class="px-back"><i class="fas fa-arrow-left"></i> Home</a>
+        </div>
+        {% if not team %}
+        <p class="px-progress-text">How many proctors are available or tentative each day. You choose the proctors themselves on the request form.</p>
+        {% elif progress.total %}
+        <p class="px-progress-text"><b>{{ progress.responded }} of {{ progress.total }}</b> proctors have shared their availability</p>
+        <div class="px-progress" role="img" aria-label="{{ progress.responded }} responded, {{ progress.opened }} opened, {{ progress.sent }} link sent, {{ progress.not_sent }} not sent">
+            {% for s in progress.stages %}{% if s.count %}<i class="g-{{ s.key }}" style="flex: {{ s.count }}" title="{{ s.label }}: {{ s.count }}"></i>{% endif %}{% endfor %}
+        </div>
+        <div class="px-progress-key">
+            {% for s in progress.stages %}{% if team %}<a href="?tab=proctors&stage={{ s.key }}"><i class="g-{{ s.key }}"></i>{{ s.label }} <b>{{ s.count }}</b></a>{% else %}<span><i class="g-{{ s.key }}"></i>{{ s.label }} <b>{{ s.count }}</b></span>{% endif %}{% endfor %}
+        </div>
+        {% else %}
+        <p class="px-progress-text">Add your proctors to start collecting their availability.</p>
+        {% endif %}
+    </header>
+
+    {% if messages %}
+    <div class="px-messages">
+        {% for message in messages %}
+        <div class="px-msg px-msg-{{ message.tags|default:'info' }}">{{ message }}<button type="button" class="px-msg-x" aria-label="Dismiss">&times;</button></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <nav class="px-tabs">
+        {% if team %}
+        <a href="?tab=calendar" class="{% if tab == 'calendar' %}is-on{% endif %}">Calendar</a>
+        <a href="?tab=availability" class="{% if tab == 'availability' %}is-on{% endif %}">Who's available</a>
+        <a href="?tab=requests" class="{% if tab == 'requests' %}is-on{% endif %}">Requests{% if needs_approval %} <span class="px-count px-count-warn" title="Waiting on you: to approve, tentative, or nobody left to ask">{{ needs_approval }}</span>{% endif %}</a>
+        <a href="?tab=proctors" class="{% if tab == 'proctors' %}is-on{% endif %}">Proctors</a>
+        <a href="?tab=holidays" class="{% if tab == 'holidays' or tab == 'congresses' %}is-on{% endif %}">Holidays &amp; congresses</a>
+        <a href="?tab=masters" class="{% if tab == 'masters' %}is-on{% endif %}">Masters</a>
+        {% else %}
+        <a href="?tab=calendar" class="{% if tab == 'calendar' %}is-on{% endif %}">Calendar</a>
+        <a href="{% url 'proctorship:my_requests' %}">My requests</a>
+        {% endif %}
+    </nav>
+
+    {% if tab == "calendar" %}{% include "proctorship/_tab_calendar.html" %}
+    {% elif tab == "availability" %}{% include "proctorship/_tab_availability.html" %}
+    {% elif tab == "requests" %}{% include "proctorship/_tab_requests.html" %}
+    {% elif tab == "proctors" %}{% if team %}{% include "proctorship/_tab_proctors.html" %}{% else %}{% include "proctorship/_tab_proctors_view.html" %}{% endif %}
+    {% elif tab == "holidays" %}{% include "proctorship/_tab_holidays.html" %}
+    {% elif tab == "congresses" %}{% include "proctorship/_tab_congresses.html" %}
+    {% elif tab == "masters" %}{% include "proctorship/_tab_masters.html" %}
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'proctorship/js/dashboard.js' %}"></script>
+{% endblock %}

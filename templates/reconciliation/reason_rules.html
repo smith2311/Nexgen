@@ -1,0 +1,288 @@
+{% extends "base.html" %}
+{% load static recon_tags %}
+
+{% comment %}Reason Rules Master — portal-authored dynamic classification rules.{% endcomment %}
+
+{% block title %}Reason rules — 3 Way Reconciliation{% endblock %}
+{% block page_title %}Reason rules{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}?v=20261121-bulk-panel">
+{% endblock %}
+
+{% block content %}
+<div class="rc-app" id="rcRrApp">
+
+  <header class="rc-header">
+    <div class="rc-header-inner">
+      <a href="{% url 'reconciliation:master_data' %}" class="rc-back">
+        <i class="fas fa-arrow-left"></i> Master Data
+      </a>
+      <div class="rc-header-top">
+        <div>
+          <h1><i class="fas fa-sliders"></i> Reason rules</h1>
+          <p>
+            {{ rows|length }} dynamic rule{{ rows|length|pluralize }}
+          </p>
+        </div>
+        <div class="rc-header-actions">
+          <a class="rc-btn rc-btn-ghost" href="{% url 'reconciliation:billing_types' %}">
+            <i class="fas fa-list-check"></i> Billing type master
+          </a>
+          <a class="rc-btn rc-btn-ghost" href="{% url 'reconciliation:sales_types' %}">
+            <i class="fas fa-tags"></i> Sales type master
+          </a>
+          <a class="rc-btn rc-btn-ghost" href="{% url 'reconciliation:dashboard' %}">
+            <i class="fas fa-chart-column"></i> Filing summary
+          </a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="rc-inner">
+
+    <section class="rc-card">
+      <div class="rc-card-body" style="padding-bottom:6px">
+        <div class="rc-note" style="max-width:none;margin:0">
+          <b>Dynamic rules customize the classification.</b>
+          Matching rules override the standard classification; blank output
+          fields keep the existing value. The lowest priority number wins.
+          Source-presence and source-amount validation remain system safeguards
+          so missing documents cannot be counted as verified amounts. Hand-pinned
+          classifications remain unchanged.
+          <b>Saving a rule changes nothing already imported</b> &mdash; press
+          <em>Re-run reason rules</em> on the Records page to apply it.
+        </div>
+      </div>
+    </section>
+
+    {% if recon_perms.masters %}
+    {% url 'reconciliation:reason_rule_bulk_template' as bulk_template_url %}
+    {% url 'reconciliation:reason_rule_bulk_upload' as bulk_upload_url %}
+    {% url 'reconciliation:master_backup' 'reason-rules' as bulk_backup_url %}
+    {% include "reconciliation/_bulk_master.html" with template_url=bulk_template_url upload_url=bulk_upload_url backup_url=bulk_backup_url what="reason rules" show_banner=True %}
+    {% endif %}
+
+    <section class="rc-card">
+      <div class="rc-card-hdr">
+        <h2><i class="fas fa-table-list"></i> Rules</h2>
+        <div style="display:flex;gap:10px;align-items:center">
+          <input type="search" class="rc-input" id="rcRrSearch"
+                 placeholder="Filter by name, criteria or output" style="width:280px">
+          {% if recon_perms.admin %}
+          <button type="button" class="rc-btn rc-btn-primary" id="rcRrAdd">
+            <i class="fas fa-plus"></i> Add rule
+          </button>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="rc-table-wrap">
+        <table class="rc-table rc-rr-table">
+          <thead>
+            <tr>
+              <th scope="col" class="rc-col-index">#</th>
+              <th class="rc-col-priority">Priority</th>
+              <th>Name</th>
+              <th>Criteria</th>
+              <th>Output</th>
+              <th>Author</th>
+              <th style="width:80px">Active</th>
+              <th style="text-align:right">&nbsp;</th>
+            </tr>
+          </thead>
+          <tbody id="rcRrBody">
+            {% for row in rows %}
+            <tr data-id="{{ row.rule.pk }}"
+                data-name="{{ row.rule.name }}"
+                data-priority="{{ row.rule.priority }}"
+                data-active="{{ row.rule.is_active|yesno:'1,0' }}"
+                data-billing-type-code="{{ row.rule.billing_type_code }}"
+                data-document-type="{{ row.rule.document_type }}"
+                data-presence-mask="{{ row.rule.presence_mask }}"
+                data-gstr1-section-in="{{ row.rule.gstr1_section_in }}"
+                data-gst-txn-type="{{ row.rule.gst_txn_type }}"
+                data-is-credit-note="{% if row.rule.is_credit_note is None %}any{% elif row.rule.is_credit_note %}1{% else %}0{% endif %}"
+                data-gst-value-sign="{{ row.rule.gst_value_sign }}"
+                data-condition-expr="{{ row.rule.condition_expr }}"
+                data-segment="{{ row.rule.segment }}"
+                data-gstr1-section="{{ row.rule.gstr1_section }}"
+                data-reason-remark="{{ row.rule.reason_remark }}"
+                data-health="{{ row.rule.health }}"
+                class="{% if not row.rule.is_active %}rc-inactive{% endif %}">
+              <td class="rc-col-index">{{ forloop.counter }}</td>
+              <td class="rc-num">{{ row.rule.priority }}</td>
+              <td><b>{{ row.rule.name }}</b></td>
+              <td>{{ row.criteria }}</td>
+              <td>{{ row.outputs }}</td>
+              <td>{% if row.rule.created_by %}{{ row.rule.created_by.email|default:row.rule.created_by.username }}{% else %}<span class="rc-dash">&mdash;</span>{% endif %}</td>
+              <td>
+                {% if row.rule.is_active %}<span class="rc-chip ok">Active</span>
+                {% else %}<span class="rc-chip">Inactive</span>{% endif %}
+              </td>
+              <td>
+                <div class="rc-row-actions">
+                  {% if recon_perms.admin %}
+                  <button type="button" class="rc-icon-btn" data-edit="{{ row.rule.pk }}"
+                          title="Edit this rule"><i class="fas fa-pen-to-square"></i></button>
+                  <button type="button" class="rc-icon-btn" data-delete="{{ row.rule.pk }}"
+                          title="Delete this rule"><i class="fas fa-trash"></i></button>
+                  {% else %}
+                  <span class="rc-dash">read only</span>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7">
+              <div class="rc-empty">
+                <i class="fas fa-sliders"></i>
+                <h3>No portal rules yet</h3>
+                <p>Add one above to override a segment, a remark, or both for
+                   rows that match a shape.</p>
+              </div>
+            </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="rc-card-body" style="padding-top:0">
+        <div class="rc-kpi-hint">
+          Changing a rule here moves the rules fingerprint. Open Records and
+          press <em>Re-run rules</em> so stored records pick the new verdict up.
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="rc-toasts" id="rcToasts"></div>
+</div>
+{% endblock %}
+
+{% block extra_modals %}
+{% if recon_perms.admin %}
+<div class="rc-modal" id="rcRrModal" hidden>
+  <div class="rc-modal-box">
+    <div class="rc-modal-hdr">
+      <h2><i class="fas fa-sliders"></i> <span id="rcRrTitle">Reason rule</span></h2>
+      <button type="button" class="rc-icon-btn" data-rr-close aria-label="Close">
+        <i class="fas fa-xmark"></i>
+      </button>
+    </div>
+    <div class="rc-modal-body">
+      <div class="rc-form-grid">
+        <div class="rc-field rc-span-2">
+          <label for="rrName">Name *</label>
+          <input type="text" class="rc-input" id="rrName"
+                 placeholder="e.g. ZSP export challan to Lincotek">
+        </div>
+        <div class="rc-field">
+          <label for="rrPriority">Priority</label>
+          <input type="number" class="rc-input" id="rrPriority" min="0" value="100">
+        </div>
+        <div class="rc-field">
+          <label for="rrActive" style="visibility:hidden">Active</label>
+          <label class="rc-check"><input type="checkbox" id="rrActive"> Rule is active</label>
+        </div>
+
+        <div class="rc-field rc-span-2"><label>Match criteria &mdash; leave a field blank for &ldquo;don't care&rdquo;</label></div>
+
+        <div class="rc-field">
+          <label for="rrBillingTypeCode">Billing type code</label>
+          <input type="text" class="rc-input" id="rrBillingTypeCode" placeholder="e.g. ZSP">
+        </div>
+        <div class="rc-field">
+          <label for="rrDocumentType">Document type</label>
+          <select class="rc-select" id="rrDocumentType">
+            <option value=""></option>
+            {% for option in document_types %}<option value="{{ option }}">{{ option }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="rc-field">
+          <label for="rrPresenceMask">Presence mask (3 of G, E, W, -)</label>
+          <input type="text" class="rc-input" id="rrPresenceMask" maxlength="3" placeholder="e.g. GEW">
+        </div>
+        <div class="rc-field">
+          <label for="rrGstTxnType">GST transaction type</label>
+          <input type="text" class="rc-input" id="rrGstTxnType" placeholder="e.g. B2B, EXPWP">
+        </div>
+        <div class="rc-field rc-span-2">
+          <label for="rrGstr1SectionIn">GSTR-1 section is one of (comma separated)</label>
+          <input type="text" class="rc-input" id="rrGstr1SectionIn" placeholder="e.g. B2B, B2CS">
+        </div>
+        <div class="rc-field">
+          <label for="rrIsCreditNote">Is credit note?</label>
+          <select class="rc-select" id="rrIsCreditNote">
+            <option value="any">Any</option>
+            <option value="1">Yes</option>
+            <option value="0">No</option>
+          </select>
+        </div>
+        <div class="rc-field">
+          <label for="rrGstValueSign">GST value sign</label>
+          <select class="rc-select" id="rrGstValueSign">
+            {% for value, label in sign_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+
+        <div class="rc-field rc-span-2">
+          <label>Extra checks</label>
+          <small class="rc-kpi-hint">Choose any extra checks this rule must meet. If you select more than one, all selected checks must be true.</small>
+          <div class="rc-form-grid" style="margin-top:8px">
+            <label class="rc-check rc-span-2"><input type="checkbox" id="rrCondAllSourcesPresent"><span>GST, E-Invoice and EWB documents are all present</span></label>
+            <label class="rc-check rc-span-2"><input type="checkbox" id="rrCondAllThreeMatch"><span>All three amounts match within the allowed difference</span></label>
+            <label class="rc-check"><input type="checkbox" id="rrCondGstMissingEvidence"><span>GST amount exists but GST document evidence is missing</span></label>
+            <label class="rc-check"><input type="checkbox" id="rrCondEinvMissingEvidence"><span>E-Invoice amount exists but E-Invoice evidence is missing</span></label>
+            <label class="rc-check"><input type="checkbox" id="rrCondEwbMissingEvidence"><span>EWB amount exists but EWB document evidence is missing</span></label>
+            <label class="rc-check rc-span-2"><input type="checkbox" id="rrCondGatepass"><span>EWB transaction is OTH and no billing type code is entered (Gatepass)</span></label>
+          </div>
+        </div>
+
+        <div class="rc-field rc-span-2"><label>Output &mdash; blank fields keep the chain's answer for that slot</label></div>
+
+        <div class="rc-field">
+          <label for="rrSegment">Segment *</label>
+          <select class="rc-select" id="rrSegment">
+            {% for value, label in segment_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="rc-field">
+          <label for="rrHealth">Health</label>
+          <select class="rc-select" id="rrHealth">
+            {% for value, label in health_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="rc-field">
+          <label for="rrGstr1Section">GSTR-1 section</label>
+          <input type="text" class="rc-input" id="rrGstr1Section"
+                 placeholder="blank keeps the chain's section">
+        </div>
+        <div class="rc-field">
+          <label for="rrReasonRemark">Reason remark</label>
+          <input type="text" class="rc-input" id="rrReasonRemark"
+                 placeholder="blank keeps the chain's remark">
+        </div>
+      </div>
+    </div>
+    <div class="rc-modal-foot">
+      <span class="rc-kpi-hint">
+        Records already imported keep their current verdict until the rules
+        are re-run.
+      </span>
+      <span class="rc-spacer"></span>
+      <button type="button" class="rc-btn" data-rr-close>Cancel</button>
+      <button type="button" class="rc-btn rc-btn-primary" id="rrSave">
+        <i class="fas fa-floppy-disk"></i> Save rule
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/reconciliation/confirm.js' %}?v=20261113-1"></script>
+<script src="{% static 'js/reconciliation/recon_reason_rules.js' %}"></script>
+{% endblock %}

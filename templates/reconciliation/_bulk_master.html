@@ -1,0 +1,83 @@
+{% comment %}
+Bulk upload and backup for one master. Each master page includes this once with
+its own endpoints, so the masters stay separate: own template, own upload, own
+rules.
+
+  template_url  — download the template (pre-filled with the current rows)
+  upload_url    — POST the filled-in file here
+  backup_url    — download a backup of this master (every row, every field)
+  what          — "billing types", "sales types", …
+  show_banner   — True on pages that do not already show ?msg= banners
+
+Collapsed by default so the master's own table stays the first thing on the
+page. Works without script; the script only names the chosen file and keeps
+Upload disabled until there is one. Styles: .rc-bulk in recon.css.
+{% endcomment %}
+{% if show_banner and request.GET.msg %}
+<div class="rc-users-banner rc-users-banner-{% if request.GET.tone == 'bad' %}warn{% else %}ok{% endif %}" role="status">
+  <i class="fas {% if request.GET.tone == 'bad' %}fa-triangle-exclamation{% else %}fa-circle-check{% endif %}" aria-hidden="true"></i>
+  <span>{{ request.GET.msg }}</span>
+</div>
+{% endif %}
+<details class="rc-bulk">
+  <summary class="rc-bulk__summary">
+    <span class="rc-bulk__badge" aria-hidden="true"><i class="fas fa-file-excel"></i></span>
+    <span class="rc-bulk__title">
+      <strong>Bulk upload &amp; backup</strong>
+      <small>Edit the {{ what }} in Excel, or download a copy to keep</small>
+    </span>
+    <span class="rc-bulk__toggle"><span class="rc-bulk__toggle-show">Open</span><span class="rc-bulk__toggle-hide">Close</span> <i class="fas fa-chevron-down" aria-hidden="true"></i></span>
+  </summary>
+
+  <div class="rc-bulk__body">
+    <div class="rc-bulk__steps">
+      <div class="rc-bulk__step">
+        <div class="rc-bulk__step-head"><span class="rc-bulk__num">1</span><h3>Download</h3></div>
+        <p>The template already holds the current {{ what }}. Change rows or add new ones in Excel.</p>
+        <div class="rc-bulk__actions">
+          <a class="rc-btn rc-btn-primary" href="{{ template_url }}"><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Template</a>
+          {% if backup_url %}<a class="rc-btn" href="{{ backup_url }}" title="Every row and every field — upload it here to restore"><i class="fas fa-box-archive" aria-hidden="true"></i> Backup</a>{% endif %}
+        </div>
+      </div>
+
+      <div class="rc-bulk__step">
+        <div class="rc-bulk__step-head"><span class="rc-bulk__num">2</span><h3>Upload</h3></div>
+        <p>Upload the edited template{% if backup_url %}, or a backup to restore{% endif %}.</p>
+        <form method="post" action="{{ upload_url }}" enctype="multipart/form-data" class="rc-bulk__form" data-bulk-form>
+          {% csrf_token %}
+          <label class="rc-bulk__file">
+            <input type="file" name="file" accept=".xlsx,.csv" required data-bulk-file>
+            <i class="fas fa-paperclip" aria-hidden="true"></i>
+            <span class="rc-bulk__file-name" data-bulk-name>Choose an Excel or CSV file…</span>
+          </label>
+          <button type="submit" class="rc-btn rc-btn-primary" data-bulk-submit><i class="fas fa-upload" aria-hidden="true"></i> Upload</button>
+        </form>
+      </div>
+    </div>
+
+    <ul class="rc-bulk__rules">
+      <li><i class="fas fa-shield-halved" aria-hidden="true"></i> Every row is checked first. If any row has a problem, nothing is saved and the rows are listed.</li>
+      <li><i class="fas fa-code-merge" aria-hidden="true"></i> Rows are added or updated, never deleted.</li>
+      {% if backup_url %}<li><i class="fas fa-clock-rotate-left" aria-hidden="true"></i> Take a backup before a large upload.</li>{% endif %}
+    </ul>
+  </div>
+</details>
+<script>
+(function () {
+  document.querySelectorAll('[data-bulk-form]:not([data-bulk-ready])').forEach(function (form) {
+    form.setAttribute('data-bulk-ready', '');
+    var input = form.querySelector('[data-bulk-file]');
+    var name = form.querySelector('[data-bulk-name]');
+    var submit = form.querySelector('[data-bulk-submit]');
+    var empty = name.textContent;
+    function sync() {
+      var file = input.files && input.files[0];
+      name.textContent = file ? file.name : empty;
+      form.classList.toggle('rc-bulk__form--chosen', !!file);
+      submit.disabled = !file;
+    }
+    input.addEventListener('change', sync);
+    sync();
+  });
+})();
+</script>

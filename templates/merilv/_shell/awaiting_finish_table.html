@@ -1,0 +1,58 @@
+{% load merilv_ui %}
+{% comment %}
+Deliveries Completed in the Outbound Scanner but not yet Finished: picking is
+over (scanning ended, serials released) and there is no dispatch record yet.
+Nothing to export or fill — the action is to open the session and Finish it,
+which moves the delivery into the dispatch rows.
+
+Shared by Delivery History's two places for them: the section above the log
+(paged by ?apage=) and the whole table under Status = Awaiting Finish (paged
+by ?page=). `rows_page` is the Page, `page_param` the key it pages by.
+{% endcomment %}
+<div class="mv-table-wrap">
+<table class="mv-table mv-table--dense">
+    <thead>
+        <tr>
+            <th>Completed</th>
+            <th class="mv-num">Session #</th>
+            <th>Delivery No</th>
+            <th>Customer</th>
+            <th>Plant</th>
+            <th>Completed by</th>
+            <th class="mv-num">Lines</th>
+            <th class="mv-num">Scans</th>
+            <th>Status</th>
+            <th class="mv-col-actions">Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for c in rows_page %}
+        <tr>
+            <td class="mv-t-caption">{{ c.completed_at|date:"d M Y" }}<div class="mv-fg-3">{{ c.completed_at|date:"H:i" }}</div></td>
+            <td class="mv-num mv-t-caption">{{ c.session_id }}</td>
+            <td class="mv-mono mv-t-strong">{{ c.delivery_no }}</td>
+            <td>{{ c.customer_name|default:"—"|truncatechars:28 }}
+                <div class="mv-t-caption mv-mono mv-fg-3">{{ c.customer_code|default:"" }}</div></td>
+            <td class="mv-mono">{{ c.plant|default:"—" }}</td>
+            <td class="mv-t-caption">
+                {% if c.completed_by %}{{ c.completed_by.get_full_name|default:c.completed_by.username }}{% else %}—{% endif %}
+            </td>
+            <td class="mv-num">{{ c.line_count }}</td>
+            <td class="mv-num">{{ c.scanned_count }}</td>
+            <td>
+                <span class="mv-badge mv-badge--warn">Awaiting Finish</span>
+                {% if c.short_line_count %}<div class="mv-t-caption" style="color:var(--mv-danger);">short</div>{% endif %}
+            </td>
+            <td class="mv-col-actions">
+                <a href="{% url 'merilv:outbound_session' c.session_id %}" class="mv-btn mv-btn--sm mv-btn--primary"
+                   title="Open the session and Finish this delivery">Open to finish</a>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+<div class="mv-table-footer">
+    <span>Showing {{ rows_page.start_index }}–{{ rows_page.end_index }} of {{ rows_page.paginator.count }}</span>
+    {% pagination_links rows_page page_param %}
+</div>

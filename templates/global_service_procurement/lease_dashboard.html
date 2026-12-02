@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+Lease dashboard — ORIX or MIZZO, administrators only.
+
+The Domestic / Subsidiaries dashboard page with three additions, all driven by
+the LeaseRegister views_pages hands in:
+
+  * the lease cards after the primary three (Total Lease Value, Annual
+    Rental, Gross Cost, Stamping, Active Leases …), from GSP_DASH.extraCards;
+  * the lease lifecycle strip — PO → Invoice → Delivery → Payment — under the
+    cards, recalculated with them on every filter change;
+  * Financial Year as one of the dimensions in the single Filters modal (the
+    separate row of year pills was removed — one filter button per dashboard);
+  * a header coloured for the register, carrying three live figures (leases
+    in scope, share through to payment, average PO → payment days).
+
+gsp_dashboard.js gives the lease variants the livelier treatment — cards
+that count up, gradient charts that filter the page when a bar is clicked,
+panels that expand and download.
+
+The panels are the shared body's, with the lease metrics (quarterly rental,
+lease value) added to what a panel may draw.
+{% endcomment %}
+
+{% block title %}{{ register.title }} Dashboard — Global Service Procurement{% endblock %}
+{% block page_title %}{{ register.title }} Dashboard{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/grocery_stock/grocery.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+
+{{ filters|json_script:"gsp-filters" }}
+{{ dimensions|json_script:"gsp-dimensions" }}
+{{ chart_types|json_script:"gsp-chart-types" }}
+{{ panel_metrics|json_script:"gsp-panel-metrics" }}
+{{ panel_orders|json_script:"gsp-panel-orders" }}
+{{ panel_limits|json_script:"gsp-panel-limits" }}
+{{ default_panels|json_script:"gsp-default-panels" }}
+{{ extra_cards|json_script:"gsp-extra-cards" }}
+<script>
+  const GSP_DASH = {
+    variant:    "lease-{{ register.key }}",
+    cardsUrl:   "{{ urls.cards }}",
+    panelUrl:   "{{ urls.panel }}",
+    filtersUrl: "{{ urls.filters }}",
+    // The filter the quick selector on the filter card drives.
+    quickFilter: "year",
+
+    filters:       JSON.parse(document.getElementById('gsp-filters').textContent),
+    dimensions:    JSON.parse(document.getElementById('gsp-dimensions').textContent),
+    chartTypes:    JSON.parse(document.getElementById('gsp-chart-types').textContent),
+    metrics:       JSON.parse(document.getElementById('gsp-panel-metrics').textContent),
+    orders:        JSON.parse(document.getElementById('gsp-panel-orders').textContent),
+    limits:        JSON.parse(document.getElementById('gsp-panel-limits').textContent),
+    defaultPanels: JSON.parse(document.getElementById('gsp-default-panels').textContent),
+    extraCards:    JSON.parse(document.getElementById('gsp-extra-cards').textContent),
+  };
+</script>
+
+<div class="lm-page gs-master gs-master-wide gsp-page gsp-lease gsp-lease-{{ register.tone }}">
+
+  <div class="lm-header gsp-hero">
+    <div class="lm-header-inner">
+      <a href="{% url 'gsp:lease_home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        Lease Management
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><span class="gsp-hero-badge"><i class="{{ register.icon }}"></i></span> {{ register.title }}</h1>
+          <p>Lease commitment, rental outflow and negotiation savings — <span id="gspAsOf">…</span></p>
+        </div>
+        <div class="gs-doc-actions">
+          <a class="btn gs-on-dark" href="{{ urls.records }}">
+            <i class="fas fa-table-list"></i> Records &amp; Upload
+          </a>
+        </div>
+      </div>
+
+      {# Three live figures, redrawn with the cards and the lifecycle strip #}
+      {# on every filter change, so the header always describes the selection. #}
+      <div class="gsp-hero-stats">
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-laptop"></i></span>
+          <span>
+            <strong id="gspHeroLeases">—</strong>
+            <small>Leases in scope</small>
+          </span>
+        </div>
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-circle-check"></i></span>
+          <span>
+            <strong id="gspHeroDone">—</strong>
+            <small>Through to payment</small>
+          </span>
+        </div>
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-stopwatch"></i></span>
+          <span>
+            <strong id="gspHeroDays">—</strong>
+            <small>Avg PO → payment</small>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% include "global_service_procurement/_dashboard_body.html" with lease=True %}
+
+</div>
+
+<div class="lm-toast" id="gsToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"
+        integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF"
+        crossorigin="anonymous"></script>
+{# SheetJS, for each chart's Excel download — the copy Material Rework loads. #}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
+        integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw"
+        crossorigin="anonymous"></script>
+<script src="{% static 'js/grocery_stock/grocery_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_dashboard.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Feedback Inbox{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboard-backdrop.css' %}">
+<link rel="stylesheet" href="{% static 'css/feedback.css' %}">
+{% endblock %}
+
+{% block content %}
+{% include "_ocean_backdrop.html" %}
+<div class="fb is-inbox" id="fbInbox" data-api="{{ api_base }}" data-csrf="{{ csrf_token }}">
+
+  <header class="fb-head">
+    <div>
+      <span class="fb-kicker"><i class="fas fa-life-ring" aria-hidden="true"></i> Support</span>
+      <h1>Feedback Inbox</h1>
+      <p>Every ticket from across NexGen. Reply, add internal notes and move tickets through to resolved.</p>
+    </div>
+    <div class="fb-head-actions">
+      <a href="{{ back_url|default:'/dashboard/' }}" class="fb-btn fb-btn-glass"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back</span></a>
+      <a href="{% url 'feedback_portal_global' %}" class="fb-btn fb-btn-light"><i class="fas fa-pen" aria-hidden="true"></i><span>New ticket</span></a>
+    </div>
+  </header>
+
+  {# The counts double as quick views: each tile sets the view below #}
+  <div class="fb-kpis">
+    <button type="button" class="fb-kpi is-active" data-view="all" aria-pressed="true">
+      <span class="fb-kpi-ico" aria-hidden="true"><i class="fas fa-layer-group"></i></span>
+      <span><span class="fb-kpi-val" data-kpi="all">{{ total }}</span><span class="fb-kpi-label">All tickets</span></span>
+    </button>
+    <button type="button" class="fb-kpi" data-view="open" aria-pressed="false">
+      <span class="fb-kpi-ico" aria-hidden="true"><i class="fas fa-circle-dot"></i></span>
+      <span><span class="fb-kpi-val" data-kpi="open">{{ open_count }}</span><span class="fb-kpi-label">Open</span></span>
+    </button>
+    <button type="button" class="fb-kpi" data-view="critical" aria-pressed="false">
+      <span class="fb-kpi-ico" aria-hidden="true"><i class="fas fa-fire"></i></span>
+      <span><span class="fb-kpi-val" data-kpi="critical">{{ critical_count }}</span><span class="fb-kpi-label">Critical, active</span></span>
+    </button>
+    <button type="button" class="fb-kpi" data-view="unread" aria-pressed="false">
+      <span class="fb-kpi-ico" aria-hidden="true"><i class="fas fa-bell"></i></span>
+      <span><span class="fb-kpi-val" data-kpi="unread">{{ unread_count }}</span><span class="fb-kpi-label">Unread</span></span>
+    </button>
+  </div>
+
+  <div class="fb-work" id="fbWork">
+
+    <section class="fb-sheet fb-inbox-list" aria-label="Tickets">
+      <div class="fb-filters">
+        <div class="fb-search">
+          <i class="fas fa-search" aria-hidden="true"></i>
+          <label class="fb-sr" for="fbSearch">Search tickets</label>
+          <input type="search" id="fbSearch" class="fb-input" placeholder="Search title, ID, person or app" autocomplete="off">
+        </div>
+        <label class="fb-sr" for="fbView">View</label>
+        <select id="fbView" class="fb-select">
+          <option value="all">All tickets</option>
+          {% for val, label in status_choices %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+          <option value="critical">Critical, active</option>
+          <option value="unread">Unread</option>
+        </select>
+        <label class="fb-sr" for="fbCat">Type</label>
+        <select id="fbCat" class="fb-select">
+          <option value="">All types</option>
+          {% for val, label in category_choices %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="fb-list" id="fbInboxList" aria-live="polite"></div>
+      <div class="fb-list-foot" id="fbListFoot"></div>
+    </section>
+
+    <section class="fb-sheet fb-inbox-detail" aria-label="Ticket">
+      <div class="fb-detail" id="fbDetail"></div>
+    </section>
+
+  </div>
+</div>
+
+<div class="fb-toast" id="fbToast" role="status" aria-live="polite"></div>
+<div class="fb-lightbox" id="fbLightbox"><img src="" alt="Screenshot, full size"></div>
+{{ status_choices|json_script:"fbStatusChoices" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/feedback.js' %}"></script>
+{% endblock %}

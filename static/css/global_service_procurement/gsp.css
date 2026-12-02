@@ -1,0 +1,2433 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Global Service Procurement
+   ─────────────────────────────────────────────────────────────────────────
+   This module's design language IS the Grocery Stock module's. Every page
+   here loads css/grocery_stock/grocery.css first and uses its classes —
+   .gs-kpi tiles, .gs-panel charts, .gs-tbl tables, .gs-filter-bar controls,
+   the .gs-tone-* palette — on top of the shared master_page / data_table /
+   modal components. Cloning those thousand lines under a gsp- prefix would
+   have guaranteed the two modules drifted apart the first time either was
+   touched; sharing the file guarantees they cannot.
+
+   What lives here is only what Grocery has no equivalent of:
+
+     * a three-up KPI row (Grocery's auto-fill grid spreads ten tiles; this
+       module has exactly three cards and they should read as three)
+     * the wide, horizontally-scrolling register with a frozen first column —
+       35 columns do not fit any screen
+     * locked vs editable cells, which is how the Coll. No. User's grid shows
+       that one column is theirs and the rest are not
+     * the sticky Submit bar under that grid
+     * the upload summary chips (new / update / error)
+
+   Class prefix is gsp- so nothing here can collide with a gs- rule.
+═══════════════════════════════════════════════════════════════════════ */
+
+/* Inherit Grocery's tokens. The variables are declared on .gs-wrap /
+   .gs-master, so a .gsp- element outside those two would resolve them to
+   nothing; every page in this module puts .gs-master (or .gs-wrap) on the
+   page root, and this line makes that requirement explicit rather than
+   accidental. */
+.gsp-page { color: var(--gs-text); }
+
+
+/* ═══ THE THREE CARDS ════════════════════════════════════════════════════
+   Same .gs-kpi tile as the Grocery dashboard, three across instead of an
+   auto-filled row. Below 900px they stack, which is where a rupee figure of
+   this length stops fitting two-up. */
+
+.gsp-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+/* The card values are the headline of the page, so they run a size larger
+   than Grocery's ten-tile row — the tile itself is untouched. */
+.gsp-kpi-grid .gs-kpi { padding: 18px; }
+.gsp-kpi-grid .gs-kpi-value { font-size: 23px; }
+.gsp-kpi-grid .gs-kpi-icon { width: 44px; height: 44px; font-size: 17px; }
+
+@media (max-width: 900px) {
+    .gsp-kpi-grid { grid-template-columns: 1fr; }
+}
+
+
+/* ═══ THE WIDE REGISTER ══════════════════════════════════════════════════
+   35 columns. The table scrolls sideways inside its own card rather than
+   scrolling the page, and the first column is frozen so a row stays
+   identifiable at column 30. */
+
+.gsp-tbl-scroll {
+    overflow-x: auto;
+    overflow-y: visible;
+    /* A visible track: without one, a table that scrolls looks like a table
+       that is simply cut off. */
+    scrollbar-width: thin;
+}
+
+.gsp-tbl-scroll .gs-tbl { min-width: max-content; }
+.gsp-tbl-scroll .gs-tbl thead th,
+.gsp-tbl-scroll .gs-tbl tbody td { white-space: nowrap; }
+
+/* Free text can be long; cap it and let the title attribute carry the rest. */
+.gsp-cell-clip {
+    display: inline-block;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+}
+
+/* Frozen leading columns — tick box, row number, Edit button. Both the header
+   and the body cell need the sticky, and the header needs the higher z-index
+   or the body cells scroll over it.
+
+   `left` is written inline by gsp_records.js, which knows which of the three
+   this role actually has; the 0 here is only the fallback for a lone frozen
+   column. Only the rightmost one carries the divider — see .gsp-lead-edge. */
+.gsp-tbl-scroll .gs-tbl th.gsp-sticky,
+.gsp-tbl-scroll .gs-tbl td.gsp-sticky {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--gs-surface);
+}
+
+.gsp-tbl-scroll .gs-tbl th.gsp-lead-edge,
+.gsp-tbl-scroll .gs-tbl td.gsp-lead-edge {
+    box-shadow: 1px 0 0 var(--gs-border);
+}
+
+.gsp-lead { padding-left: 10px; padding-right: 10px; }
+
+/* The row number. Muted and tabular: it is a landmark people read out to each
+   other, not a figure anyone does arithmetic with. */
+.gsp-row-idx {
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--gs-muted);
+}
+
+.gsp-chk {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--gs-blue);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+/* A ticked row, and it must win over the zebra and hover tints or a selection
+   disappears the moment the cursor moves across it. */
+.gs-tbl tbody tr.gsp-row-picked td,
+.gs-tbl tbody tr.gsp-row-picked td.gsp-sticky,
+.gsp-tbl-scroll .gs-tbl tbody tr.gsp-row-picked:hover td.gsp-sticky {
+    background: var(--gs-blue-lt);
+}
+
+.gsp-tbl-scroll .gs-tbl thead th.gsp-sticky {
+    z-index: 3;
+    background: #f6f9fc;
+}
+
+/* The hover tint must follow onto the frozen cell, otherwise the row appears
+   to break in two under the cursor. */
+.gsp-tbl-scroll .gs-tbl tbody tr:hover td.gsp-sticky { background: #f8fbfe; }
+
+
+/* ═══ LOCKED VS EDITABLE CELLS ═══════════════════════════════════════════
+   The specification gives a Coll. No. User exactly one writable column. The
+   grid has to make that obvious at a glance, so a locked cell is tinted and
+   carries a padlock, and the one editable cell is a real input.
+
+   An admin's grid has no inputs at all — a whole row is edited in the modal,
+   from the Edit button in the frozen action column — so these rules apply
+   only to the Coll. No. User's screen. */
+
+.gsp-cell-locked {
+    background: #fafbfd;
+    color: var(--gs-text-2);
+}
+
+.gsp-lock-hint {
+    margin-left: 6px;
+    font-size: 10px;
+    opacity: 0.35;
+}
+
+.gsp-edit-input {
+    width: 100%;
+    min-width: 90px;
+    padding: 5px 8px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--gs-navy);
+    background: #fff;
+    border: 1px solid var(--gs-border-md);
+    border-radius: var(--gs-radius-sm);
+    outline: none;
+}
+
+.gsp-edit-input:focus {
+    border-color: var(--gs-blue);
+    box-shadow: 0 0 0 3px rgba(0, 118, 200, 0.12);
+}
+
+/* Coll. No. is a dropdown of the User Master, not a text box — see the
+   Coll. No. master block in gsp_records.js. Wider than the other inline
+   controls because its options carry a name after the code, and with the
+   native arrow kept: a select that does not look like one gets typed into. */
+.gsp-coll-select {
+    min-width: 168px;
+    cursor: pointer;
+}
+
+td .gsp-coll-select { max-width: 240px; }
+
+/* Unsaved change. Amber rather than green: the row is pending, not saved. */
+.gsp-edit-input.gsp-dirty {
+    border-color: var(--gs-amber);
+    background: var(--gs-amber-lt);
+}
+
+.gs-tbl tbody tr.gsp-row-dirty td.gsp-sticky,
+.gs-tbl tbody tr.gsp-row-dirty { background: #fffdf5; }
+
+
+
+/* ═══ STICKY SUBMIT BAR ══════════════════════════════════════════════════
+   Sits at the bottom of the viewport while there are unsaved edits. Hidden
+   entirely when there is nothing to save, so it never covers the last row of
+   a grid nobody is editing. */
+
+.gsp-submit-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding: 14px 18px;
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-amber);
+    border-radius: var(--gs-radius);
+    box-shadow: 0 -6px 20px rgba(11, 31, 58, 0.10);
+}
+
+.gsp-submit-info {
+    font-size: 13px;
+    color: var(--gs-text-2);
+}
+
+.gsp-submit-info strong { color: var(--gs-navy); }
+
+.gsp-submit-actions { display: flex; gap: 8px; }
+
+
+/* ═══ SELECTION BAR ══════════════════════════════════════════════════════
+   Appears above the grid the moment a row is ticked, and vanishes with the
+   last one — the same rule the submit bar follows, for the same reason.
+
+   Above the table rather than below it, unlike the submit bar: a selection is
+   something you are building as you scroll down, and an action bar that keeps
+   moving below the last row is one you have to hunt for. */
+
+.gsp-select-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    padding: 11px 16px;
+    background: var(--gs-blue-lt);
+    border: 1px solid rgba(0, 118, 200, 0.28);
+    border-radius: var(--gs-radius);
+}
+
+.gsp-select-info {
+    font-size: 13px;
+    color: var(--gs-navy);
+}
+
+.gsp-select-info strong { font-weight: 700; }
+
+.gsp-select-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Destructive, and it has to look it. The filter-wide purge is the quieter of
+   the two on purpose: it is the more dangerous button, so it should be the
+   one you have to mean to press rather than the one your eye lands on. */
+.gsp-danger {
+    color: #fff;
+    background: #dc2626;
+    border-color: #dc2626;
+}
+
+.gsp-danger:hover { filter: brightness(0.94); }
+
+.gsp-danger-ghost {
+    color: var(--gs-red, #ef4444);
+    border-color: rgba(239, 68, 68, 0.45);
+}
+
+.gsp-danger-ghost:hover { background: rgba(239, 68, 68, 0.08); }
+
+
+/* ═══ READ-ONLY / SCOPE BANNER ═══════════════════════════════════════════
+   Tells a Coll. No. User, in one line, exactly which rows they are looking at
+   and which column they may change. */
+
+.gsp-scope-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--gs-navy);
+    background: var(--gs-blue-lt);
+    border: 1px solid rgba(0, 118, 200, 0.22);
+    border-radius: var(--gs-radius);
+}
+
+.gsp-scope-banner i { margin-top: 2px; color: var(--gs-blue); }
+.gsp-scope-banner code {
+    padding: 1px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #fff;
+    border-radius: 4px;
+}
+
+
+/* ═══ FILTER BAR ═════════════════════════════════════════════════════════
+   Grocery's .gs-filter-bar, with a searchable checkbox dropdown per
+   dimension instead of a plain <select>. They wrap rather than shrink, so a
+   long vendor name is still readable.
+
+   The control looks like .gs-select-sm on purpose — it sits in the same bar
+   as the page-size select and should not read as a different kind of thing. */
+
+.gsp-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.gsp-filters .gs-select-sm {
+    min-width: 150px;
+    max-width: 220px;
+}
+
+/* The User Master's per-row role picker: Admin reads blue, Buyer neutral. */
+.gsp-role-select {
+    width: 100%;
+    font-weight: 600;
+    cursor: pointer;
+}
+.gsp-role-select.is-admin {
+    color: var(--gs-blue);
+    background-color: var(--gs-blue-lt);
+    border-color: rgba(0, 118, 200, 0.35);
+}
+
+.gsp-ms { position: relative; }
+
+.gsp-ms-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 160px;
+    max-width: 230px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--gs-text-2);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: var(--gs-radius-sm);
+    cursor: pointer;
+}
+
+.gsp-ms-toggle:hover { border-color: var(--gs-blue); }
+
+.gsp-ms-sum {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.gsp-ms-chev { font-size: 9px; color: var(--gs-muted); }
+.gsp-ms-open .gsp-ms-chev { transform: rotate(180deg); }
+
+/* An active filter is outlined and counts itself, so which of five
+   dropdowns is narrowing the page is visible without opening any of them. */
+.gsp-ms-on .gsp-ms-toggle {
+    border-color: var(--gs-blue);
+    color: var(--gs-blue);
+    font-weight: 600;
+}
+
+.gsp-ms-count {
+    display: inline-block;
+    min-width: 17px;
+    padding: 0 5px;
+    margin-left: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    color: #fff;
+    background: var(--gs-blue);
+    border-radius: 9px;
+}
+
+.gsp-ms-menu {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 4px);
+    left: 0;
+    width: 268px;
+    max-width: 80vw;
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: var(--gs-radius-sm);
+    box-shadow: 0 10px 28px rgba(11, 31, 58, 0.16);
+    overflow: hidden;
+}
+
+.gsp-ms-search {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--gs-border);
+}
+
+.gsp-ms-search i { font-size: 11px; color: var(--gs-muted); }
+
+.gsp-ms-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 0;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--gs-navy);
+    border: none;
+    outline: none;
+    background: transparent;
+}
+
+/* Capped so a thousand vendors cannot make a menu taller than the screen;
+   the list itself is capped in JS and says how to reach the rest. */
+.gsp-ms-list { max-height: 240px; overflow-y: auto; }
+
+.gsp-ms-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 11px;
+    font-size: 12.5px;
+    color: var(--gs-text-2);
+    cursor: pointer;
+}
+
+.gsp-ms-opt:hover { background: var(--gs-blue-lt); }
+.gsp-ms-opt input { accent-color: var(--gs-blue); cursor: pointer; }
+.gsp-ms-opt span { overflow-wrap: anywhere; }
+
+/* An option that carries a name as well as a code — Coll. No. "HKP" is Hetal
+   Keyur Patel. The code keeps the emphasis: it is what the sheet, the grid
+   and the export all say, and the name is there to identify it, not to
+   replace it. The name is allowed to be clipped; the code never is. */
+.gsp-ms-code {
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--gs-navy);
+}
+
+.gsp-ms-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11.5px;
+    color: var(--gs-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gsp-ms-note {
+    padding: 9px 11px;
+    font-size: 11.5px;
+    color: var(--gs-muted);
+}
+
+.gsp-ms-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-top: 1px solid var(--gs-border);
+    background: #f8fafc;
+}
+
+.gsp-ms-link {
+    padding: 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--gs-blue);
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.gsp-ms-link:disabled { color: var(--gs-muted); cursor: default; }
+
+
+/* ═══ ROW ACTION COLUMN ══════════════════════════════════════════════════
+   Frozen alongside the tick box and the row number: an Edit button that has
+   scrolled away at column 30 is an Edit button nobody uses.
+
+   The width is written inline by gsp_records.js from the same number the
+   sticky offsets are computed from, so the column cannot be one width and be
+   offset by another. */
+
+.gsp-row-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--gs-text-2);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.gsp-row-edit i { font-size: 10px; }
+
+.gsp-row-edit:hover {
+    color: #fff;
+    background: var(--gs-blue);
+    border-color: var(--gs-blue);
+}
+
+
+/* ═══ EDIT MODAL ═════════════════════════════════════════════════════════
+   The shared lmodal- component, widened: this form is the whole row, and
+   the Domestic register has thirty-five columns of it.
+
+   NOTE the tokens. The modal is rendered outside .gs-master, where the
+   --gs-* variables are declared, so everything here uses the :root tokens
+   the data_table component defines. */
+
+.gsp-edit-modal { max-width: 860px; }
+
+.gsp-edit-body {
+    max-height: 68vh;
+    overflow-y: auto;
+    padding-top: 14px;
+}
+
+/* Thirty-five labelled fields is a lot to scan; this jumps to one. */
+.gsp-edit-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 7px 11px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.gsp-edit-search i { font-size: 11px; color: var(--text-muted); }
+
+.gsp-edit-search input {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--text-primary);
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
+/* Sits at the left of the footer, opposite Cancel and Save. */
+.gsp-edit-dirty {
+    margin-right: auto;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.gsp-edit-dirty.is-dirty { color: var(--amber); font-weight: 600; }
+
+/* The field search hides the fields it does not match. .form-field is
+   display:flex at author origin, which beats the UA's [hidden] rule, so the
+   hiding has to be restated here. */
+.gsp-edit-modal .form-field[hidden] { display: none !important; }
+
+@media (max-width: 720px) {
+    .gsp-edit-modal .form-grid { grid-template-columns: 1fr; }
+    .gsp-edit-modal .form-field.span-2 { grid-column: auto; }
+}
+
+
+/* ═══ UPLOAD SUMMARY ═════════════════════════════════════════════════════
+   The specification asks the upload to report rows inserted, rows updated and
+   rows failed — four tiles counting the total. The data_table component
+   already styles .prev-stat in total / ok / warn and the per-row .prev-status
+   badge in ok / upd / dup / err, so all this module adds is the fourth tile's
+   tone, matching that component's own blue. */
+
+.prev-stat.upd .prev-icon { background: var(--blue-lt); color: var(--blue); }
+
+/* A file-level rejection — a missing column — is reported as a list, one
+   line per column, so "Missing column: Coll. No." is readable rather than
+   run together with the others. */
+.gsp-upload-errors {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    line-height: 1.7;
+}
+
+.gsp-upload-note {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--gs-text-2);
+}
+
+/* The Column | Type | Description grid of the upload schema reference. Wider
+   first column than Grocery's because these headers are long
+   ("Total Order Value (INR)"). */
+.gsp-page .schema-row { grid-template-columns: 210px 90px 1fr; }
+
+
+/* ═══ HOME PAGE ══════════════════════════════════════════════════════════
+   Grocery's .gs-wrap / .gs-grid / .gs-card verbatim; only the sub-title row
+   under a card's heading is new. */
+
+.gsp-card-links {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.gsp-card-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: var(--gs-text-2);
+}
+
+
+/* ═══ COLL. NO. SUMMARY — the name beside the code ═══════════════════════
+   The Domestic dashboard's summary table names whoever holds each Collective
+   Number, from the User Master. Long names are clipped rather than allowed to
+   wrap: the row is a line of figures, and one two-line cell makes every
+   number in that row sit at a different height from its neighbours. */
+
+.gsp-breakdown-name {
+    max-width: 260px;
+    overflow: hidden;
+    color: var(--gs-text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   DASHBOARD — FILTER CARD, GATE AND PANELS
+   ───────────────────────────────────────────────────────────────────────
+   The row of inline dropdowns is gone from the two dashboards (the register
+   grids still use it, where it works well against a table). In its place a
+   single card-shaped button that nobody can mistake for anything else, the
+   applied selection as chips, and a gate standing where the charts will be
+   until something is applied.
+═══════════════════════════════════════════════════════════════════════ */
+
+.gsp-filter-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border);
+    border-radius: var(--gs-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04);
+}
+
+/* The Filters card and one card per dimension, all the same size. */
+.gsp-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+}
+
+.gsp-filter-grid .gsp-filter-btn {
+    width: 100%;
+    min-width: 0;
+}
+
+.gsp-filter-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.gsp-filter-card-foot .gsp-filter-chips { flex: 1 1 auto; }
+
+/* THE button. Card-shaped, with an icon square and two lines of text — the
+   complaint that started this was that nobody read the old controls as
+   filters, so this one is built to be read as one thing and clicked. */
+.gsp-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px 10px 12px;
+    font-family: inherit;
+    text-align: left;
+    color: var(--gs-navy);
+    background: var(--gs-surface);
+    border: 1.5px solid var(--gs-border-md);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.gsp-filter-btn:hover {
+    border-color: var(--gs-blue);
+    box-shadow: 0 2px 10px rgba(0, 118, 200, 0.12);
+}
+
+.gsp-filter-btn.is-on {
+    border-color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+}
+
+.gsp-filter-btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+    color: #fff;
+    background: var(--gs-blue);
+    border-radius: 9px;
+    flex: 0 0 auto;
+}
+
+.gsp-filter-btn-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.3;
+}
+.gsp-filter-btn-text strong { font-size: 14px; font-weight: 700; }
+.gsp-filter-btn-text small {
+    font-size: 11.5px;
+    color: var(--gs-text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gsp-filter-btn-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--gs-blue);
+    border-radius: 11px;
+}
+
+/* ── chips ── */
+
+.gsp-filter-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.gsp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 280px;
+    padding: 4px 4px 4px 9px;
+    font-size: 12px;
+    color: var(--gs-navy);
+    background: var(--gs-blue-lt);
+    border: 1px solid rgba(0, 118, 200, 0.28);
+    border-radius: 14px;
+}
+
+/* Which filter this value belongs to. Without it "Apr-26" and "Acme" sit
+   side by side as if they were the same kind of thing. */
+.gsp-chip-dim {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--gs-blue);
+}
+
+.gsp-chip-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--gs-text-2);
+    background: rgba(11, 31, 58, 0.06);
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.gsp-chip-x:hover { color: #fff; background: var(--gs-red); }
+
+.gsp-chip-none { font-size: 12px; color: var(--gs-muted); }
+
+
+/* ── the gate ──
+   Stands where the charts will be until Apply. It says what to do rather
+   than being merely empty, and it offers the escape hatch: a dashboard that
+   refuses to show the whole picture is its own kind of broken. */
+
+.gsp-gate {
+    padding: 44px 24px;
+    margin-bottom: 18px;
+    text-align: center;
+    background: var(--gs-surface);
+    border: 1px dashed var(--gs-border-md);
+    border-radius: var(--gs-radius);
+}
+
+.gsp-gate-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    height: 58px;
+    margin-bottom: 14px;
+    font-size: 22px;
+    color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+    border-radius: 50%;
+}
+
+.gsp-gate h3 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    color: var(--gs-navy);
+}
+
+.gsp-gate p {
+    max-width: 560px;
+    margin: 0 auto 20px;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--gs-text-2);
+}
+
+.gsp-gate-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+
+/* ── the panels bar ── */
+
+.gsp-panels-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.gsp-panels-bar-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--gs-navy);
+}
+
+.gsp-panels-bar-title small {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--gs-muted);
+}
+
+.gsp-panels-bar-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+
+/* ── one panel ── */
+
+.gsp-panel-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.gsp-panel-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.gsp-panel-name { overflow-wrap: anywhere; }
+
+/* A panel that does not follow the page filter has to say so on its face.
+   Reading a figure off a chart that is filtered differently from the one
+   beside it, with nothing to indicate it, is how a dashboard misleads. */
+.gsp-panel-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--gs-amber);
+    background: var(--gs-amber-lt);
+    border-radius: 10px;
+}
+
+.gsp-panel-acts { display: flex; gap: 4px; flex: 0 0 auto; }
+
+.gsp-panel-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    font-size: 12.5px;
+    color: var(--gs-text-2);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.gsp-panel-icon:hover {
+    color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+    border-color: rgba(0, 118, 200, 0.28);
+}
+
+/* What the panel is actually showing, spelled out: which metric, by which
+   dimension, capped where, and whose filter. A configurable panel whose
+   heading is free text needs this or nobody can tell two apart. */
+.gsp-panel-sub {
+    padding: 7px 16px;
+    font-size: 11.5px;
+    color: var(--gs-muted);
+    background: #fbfcfe;
+    border-bottom: 1px solid var(--gs-border);
+}
+
+.gsp-panel-body { min-height: 260px; }
+
+.gsp-panel-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 240px;
+    font-size: 13px;
+    color: var(--gs-muted);
+}
+
+/* A panel drawn as a table scrolls inside its own card rather than widening
+   the page. */
+.gsp-panel-tbl {
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+    max-height: 420px;
+    overflow: auto;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   FILTER MODAL
+   Dimensions down the left, that dimension's values as a searchable
+   checkbox list on the right, one Apply for the lot. The ticks are a draft
+   until Apply — which is what makes Cancel mean something, and is the thing
+   the old apply-on-every-tick dropdowns could not offer.
+═══════════════════════════════════════════════════════════════════════ */
+
+.gsp-fm-overlay {
+    position: fixed;
+    inset: 0;
+    /* Above the shared modal component's 9999: this picker is opened from on
+       top of the panel settings card, and anything lower would open behind
+       the card that opened it. */
+    z-index: 10050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(11, 31, 58, 0.45);
+    backdrop-filter: blur(2px);
+}
+
+.gsp-fm-overlay[hidden] { display: none; }
+
+.gsp-fm {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 780px;
+    max-height: 88vh;
+    overflow: hidden;
+    background: var(--gs-surface);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(11, 31, 58, 0.28);
+}
+
+.gsp-fm-hdr {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 18px;
+    background: var(--gs-blue-lt);
+    border-bottom: 1px solid rgba(0, 118, 200, 0.22);
+}
+
+.gsp-fm-hdr-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    font-size: 15px;
+    color: #fff;
+    background: var(--gs-blue);
+    border-radius: 10px;
+    flex: 0 0 auto;
+}
+
+.gsp-fm-hdr-text { min-width: 0; }
+.gsp-fm-hdr-text h3 { margin: 0; font-size: 16px; color: var(--gs-blue); }
+.gsp-fm-hdr-text p { margin: 2px 0 0; font-size: 12px; color: var(--gs-navy); }
+
+.gsp-fm-x {
+    margin-left: auto;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--gs-text-2);
+    background: none;
+    border: none;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.gsp-fm-body {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+/* One tab per filter dimension, each carrying how many of its values are
+   ticked — so a selection three dimensions deep is legible without clicking
+   through all three. */
+.gsp-fm-rail {
+    display: flex;
+    flex-direction: column;
+    width: 190px;
+    flex: 0 0 190px;
+    padding: 10px 8px;
+    overflow-y: auto;
+    background: #f8fafc;
+    border-right: 1px solid var(--gs-border);
+}
+
+.gsp-fm-tab {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 11px;
+    margin-bottom: 3px;
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    color: var(--gs-text-2);
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.gsp-fm-tab:hover { background: rgba(0, 118, 200, 0.08); }
+
+.gsp-fm-tab.is-active {
+    font-weight: 700;
+    color: var(--gs-blue);
+    background: var(--gs-surface);
+    box-shadow: 0 1px 3px rgba(11, 31, 58, 0.10);
+}
+
+.gsp-fm-tab.has-any { color: var(--gs-navy); }
+
+.gsp-fm-tab-n {
+    min-width: 19px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    color: #fff;
+    background: var(--gs-blue);
+    border-radius: 9px;
+}
+
+.gsp-fm-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.gsp-fm-search {
+    position: relative;
+    padding: 12px 14px 8px;
+}
+
+.gsp-fm-search i {
+    position: absolute;
+    top: 21px;
+    left: 24px;
+    font-size: 12px;
+    color: var(--gs-muted);
+}
+
+.gsp-fm-search input {
+    width: 100%;
+    padding: 8px 10px 8px 32px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--gs-navy);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: 8px;
+    outline: none;
+}
+
+.gsp-fm-search input:focus {
+    border-color: var(--gs-blue);
+    box-shadow: 0 0 0 3px rgba(0, 118, 200, 0.12);
+}
+
+.gsp-fm-list {
+    flex: 1 1 auto;
+    min-height: 220px;
+    padding: 2px 6px 6px;
+    overflow-y: auto;
+}
+
+.gsp-fm-opt {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    font-size: 13px;
+    color: var(--gs-text-2);
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.gsp-fm-opt:hover { background: var(--gs-blue-lt); }
+.gsp-fm-opt span { overflow-wrap: anywhere; }
+
+.gsp-fm-note {
+    padding: 14px 12px;
+    font-size: 12px;
+    color: var(--gs-muted);
+}
+
+.gsp-fm-pane-acts {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--gs-border);
+    background: #f8fafc;
+}
+
+.gsp-fm-ftr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-top: 1px solid var(--gs-border);
+    background: var(--gs-surface);
+}
+
+.gsp-fm-total {
+    flex: 1 1 auto;
+    font-size: 12.5px;
+    color: var(--gs-text-2);
+}
+
+@media (max-width: 640px) {
+    /* The rail becomes a scrolling strip along the top — 190px of tabs plus
+       a value list does not fit a phone side by side. */
+    .gsp-fm-body { flex-direction: column; }
+    .gsp-fm-rail {
+        flex: 0 0 auto;
+        width: auto;
+        flex-direction: row;
+        gap: 6px;
+        overflow-x: auto;
+        border-right: none;
+        border-bottom: 1px solid var(--gs-border);
+    }
+    .gsp-fm-tab { margin-bottom: 0; white-space: nowrap; }
+}
+
+
+/* ═══ PANEL CARD — the per-chart settings ════════════════════════════════ */
+
+.gsp-panel-modal { max-width: 680px; }
+
+.gsp-type-picker {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.gsp-type {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 78px;
+    padding: 9px 4px;
+    font-family: inherit;
+    font-size: 10.5px;
+    color: var(--gs-text-2);
+    background: var(--gs-surface);
+    border: 1.5px solid var(--gs-border-md);
+    border-radius: 9px;
+    cursor: pointer;
+}
+
+.gsp-type i { font-size: 15px; }
+.gsp-type:hover { border-color: var(--gs-blue); }
+
+.gsp-type.is-on {
+    font-weight: 700;
+    color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+    border-color: var(--gs-blue);
+}
+
+.gsp-radio-row { display: flex; gap: 16px; flex-wrap: wrap; }
+
+.gsp-radio {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--gs-text-2);
+    cursor: pointer;
+}
+
+.gsp-radio input { accent-color: var(--gs-blue); cursor: pointer; }
+
+.gsp-panel-ownfilters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    padding: 11px 12px;
+    background: #f8fafc;
+    border: 1px solid var(--gs-border);
+    border-radius: 9px;
+}
+
+.gsp-panel-ownsum { font-size: 12px; color: var(--gs-text-2); }
+
+
+/* ═══ LEASE MANAGEMENT ═══════════════════════════════════════════════════
+   The ORIX and MIZZO dashboards and registers. Same tiles, panels and grid
+   as the purchase screens; only what the lease pages add is styled here. */
+
+/* Headers are the source workbook's exact spelling, "4  Qtr in a year" and
+   its double space included — so white space is preserved, not collapsed. */
+.gsp-lease .gsp-tbl-scroll .gs-tbl thead th,
+.gsp-lease .schema-col { white-space: pre; }
+
+.gsp-schema-note {
+    display: inline-block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--amber, #b45309);
+}
+
+/* Eight or nine cards instead of three: four across, or three across when
+   there are nine, so neither register ends on a lone tile. */
+.gsp-kpi-grid-lease { grid-template-columns: repeat(4, 1fr); }
+.gsp-kpi-grid-lease:has(> :nth-child(9):last-child) {
+    grid-template-columns: repeat(3, 1fr);
+}
+.gsp-kpi-grid-lease .gs-kpi-value { font-size: 21px; }
+
+@media (max-width: 1200px) {
+    .gsp-kpi-grid-lease,
+    .gsp-kpi-grid-lease:has(> :nth-child(9):last-child) {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+@media (max-width: 700px) {
+    .gsp-kpi-grid-lease,
+    .gsp-kpi-grid-lease:has(> :nth-child(9):last-child) {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ═══ FINANCIAL YEAR PILLS ═══════════════════════════════════════════════
+   The "year" filter as one pill per year under the filter card. Several
+   years chosen in the modal light up together. */
+.gsp-fy-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: -4px 0 16px;
+}
+.gsp-fy-strip[hidden] { display: none; }
+.gsp-fy-strip-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--gs-text-2);
+}
+.gsp-fy-strip-label i { color: var(--gsp-accent, var(--gs-blue)); }
+.gsp-fy-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.gsp-fy-pill {
+    padding: 6px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--gs-text-2);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease,
+                transform .15s ease, box-shadow .15s ease;
+}
+.gsp-fy-pill:hover {
+    color: var(--gsp-accent, var(--gs-blue));
+    border-color: var(--gsp-accent, var(--gs-blue));
+    transform: translateY(-1px);
+}
+.gsp-fy-pill.is-on {
+    color: #fff;
+    background: var(--gsp-accent, var(--gs-blue));
+    border-color: var(--gsp-accent, var(--gs-blue));
+    box-shadow: 0 4px 12px var(--gsp-accent-glow, rgba(0, 118, 200, 0.28));
+}
+.gsp-fy-pill:focus-visible {
+    outline: 2px solid var(--gsp-accent, var(--gs-blue));
+    outline-offset: 2px;
+}
+
+
+/* ═══ LEASE LIFECYCLE ════════════════════════════════════════════════════
+   One progress ring per stage — the share of leases that reached it — with
+   the average days between stages on the connectors. */
+.gsp-lifecycle { margin-bottom: 22px; }
+.gsp-lifecycle .gsp-panel-hdr { justify-content: space-between; }
+.gsp-lifecycle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: none;
+    color: #047857;
+    background: var(--gs-green-lt);
+    border-radius: 999px;
+}
+.gsp-lifecycle-chip[hidden] { display: none; }
+
+.gsp-lifecycle-track {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 16px 18px 18px;
+    overflow-x: auto;
+}
+.gsp-stage {
+    flex: 1 1 0;
+    min-width: 190px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--gs-bg);
+    border: 1px solid var(--gs-border);
+    border-radius: var(--gs-radius-sm);
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    animation: gsp-rise .45s ease backwards;
+    animation-delay: calc(var(--i, 0) * 90ms);
+}
+.gsp-stage:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgba(11, 31, 58, 0.10);
+    border-color: var(--gs-blue);
+}
+.gsp-stage.is-done { border-color: rgba(16, 185, 129, 0.45); background: #f0fdf7; }
+.gsp-stage.is-done:hover { border-color: var(--gs-green); }
+
+.gsp-ring {
+    position: relative;
+    flex: 0 0 auto;
+    width: 54px;
+    height: 54px;
+    display: grid;
+    place-items: center;
+    color: var(--gs-blue);
+    font-size: 16px;
+}
+.gsp-ring svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+.gsp-ring-bg { fill: var(--gs-surface); stroke: var(--gs-border); stroke-width: 4; }
+.gsp-ring-fg {
+    fill: none;
+    stroke: var(--gs-blue);
+    stroke-width: 4;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s cubic-bezier(.22, .9, .3, 1);
+}
+.gsp-stage.is-done .gsp-ring { color: var(--gs-green); }
+.gsp-stage.is-done .gsp-ring-fg { stroke: var(--gs-green); }
+.gsp-stage.is-empty .gsp-ring { color: var(--gs-muted); }
+.gsp-ring i { position: relative; }
+
+.gsp-stage-text { min-width: 0; }
+.gsp-stage-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--gs-text-2);
+}
+.gsp-stage-count {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--gs-navy);
+    font-variant-numeric: tabular-nums;
+}
+.gsp-stage-count small { font-size: 12px; font-weight: 500; color: var(--gs-muted); }
+.gsp-stage-meta { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.gsp-stage-pct {
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+    border-radius: 999px;
+}
+.gsp-stage.is-done .gsp-stage-pct { color: #047857; background: var(--gs-green-lt); }
+.gsp-stage-pending { font-size: 11.5px; color: var(--gs-text-2); }
+
+.gsp-stage-gap {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 70px;
+    white-space: nowrap;
+}
+.gsp-gap-line {
+    position: relative;
+    width: 100%;
+    height: 2px;
+    background: repeating-linear-gradient(90deg, var(--gs-border-md) 0 5px, transparent 5px 9px);
+}
+.gsp-gap-line i {
+    position: absolute;
+    right: -3px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10px;
+    color: var(--gs-muted);
+}
+.gsp-gap-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--gs-navy);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: 999px;
+}
+.gsp-gap-chip i { color: var(--gs-amber); font-size: 10.5px; }
+.gsp-stage-gap small {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gs-muted);
+}
+
+@media (max-width: 900px) {
+    .gsp-lifecycle-track { flex-direction: column; }
+    .gsp-stage { min-width: 0; }
+    .gsp-stage-gap { flex-direction: row; min-width: 0; padding-left: 26px; }
+    .gsp-gap-line { width: 2px; height: 18px; background: var(--gs-border-md); }
+    .gsp-gap-line i { display: none; }
+}
+
+
+/* ═══ LEASE HERO ═════════════════════════════════════════════════════════
+   The shared dark header, washed in the register's own colour — blue for
+   ORIX, teal for MIZZO — with three live figures under the title. */
+.gsp-lease-blue { --gsp-accent: #0076c8; --gsp-accent-glow: rgba(0, 118, 200, 0.30); }
+.gsp-lease-teal { --gsp-accent: #00a892; --gsp-accent-glow: rgba(0, 194, 168, 0.30); }
+
+/* The purchase dashboards wear the same header and panels (.gsp-rich). */
+.gsp-lease .gsp-hero,
+.gsp-rich .gsp-hero {
+    position: relative;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 88% -20%, var(--gsp-accent-glow), transparent 55%),
+        radial-gradient(circle at 10% 130%, rgba(255, 255, 255, 0.06), transparent 45%),
+        linear-gradient(135deg, #0b1f3a 0%, #12305a 100%);
+    border-bottom: 3px solid var(--gsp-accent);
+}
+.gsp-hero-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    margin-right: 4px;
+    font-size: 17px;
+    color: #fff;
+    vertical-align: middle;
+    background: var(--gsp-accent);
+    border-radius: 11px;
+    box-shadow: 0 6px 16px var(--gsp-accent-glow);
+}
+.gsp-hero-stats {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+}
+.gsp-hero-stat {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 170px;
+    padding: 9px 14px;
+    color: #fff;
+    background: #1c3453;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    backdrop-filter: blur(4px);
+    transition: background .18s ease, transform .18s ease;
+}
+.gsp-hero-stat:hover { background: #24395a; transform: translateY(-1px); }
+.gsp-hero-stat-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+    color: #fff;
+    background: var(--gsp-accent);
+    border-radius: 8px;
+}
+.gsp-hero-stat strong {
+    display: block;
+    font-size: 17px;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+.gsp-hero-stat small {
+    display: block;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.68);
+}
+
+
+/* ═══ LEASE CARDS ════════════════════════════════════════════════════════
+   A coloured edge per tone, a lift on hover that reveals the exact figure,
+   and a staggered entrance. The figures count up in gsp_dashboard.js. */
+.gsp-kpi-rich {
+    position: relative;
+    overflow: hidden;
+    align-items: flex-start;
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    animation: gsp-rise .45s ease backwards;
+    animation-delay: calc(var(--i, 0) * 55ms);
+}
+.gsp-kpi-rich::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: var(--gsp-tile, var(--gs-blue));
+}
+.gsp-kpi-rich::after {
+    content: '';
+    position: absolute;
+    right: -30px;
+    top: -30px;
+    width: 110px;
+    height: 110px;
+    border-radius: 50%;
+    background: var(--gsp-tile, var(--gs-blue));
+    opacity: 0.06;
+    transition: opacity .2s ease, transform .3s ease;
+}
+.gsp-kpi-rich:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 28px rgba(11, 31, 58, 0.12);
+    border-color: var(--gsp-tile, var(--gs-blue));
+}
+.gsp-kpi-rich:hover::after { opacity: 0.12; transform: scale(1.15); }
+
+.gsp-accent-blue   { --gsp-tile: var(--gs-blue); }
+.gsp-accent-teal   { --gsp-tile: var(--gs-teal); }
+.gsp-accent-green  { --gsp-tile: var(--gs-green); }
+.gsp-accent-amber  { --gsp-tile: var(--gs-amber); }
+.gsp-accent-purple { --gsp-tile: var(--gs-purple); }
+.gsp-accent-red    { --gsp-tile: var(--gs-red); }
+.gsp-accent-slate  { --gsp-tile: #64748b; }
+.gsp-accent-navy   { --gsp-tile: var(--gs-navy); }
+
+/* Grocery's KPI tones have no navy; MIZZO's Interim Rental card uses it. */
+.gs-kpi-icon.gs-tone-navy { background: #e6ebf2; color: var(--gs-navy); }
+
+.gsp-kpi-rich .gs-kpi-icon { position: relative; z-index: 1; }
+.gsp-kpi-rich .gs-kpi-body { position: relative; z-index: 1; }
+.gsp-kpi-rich .gs-kpi-label { margin: 0 0 4px; }
+.gsp-kpi-exact,
+.gsp-kpi-hint {
+    font-size: 11.5px;
+    color: var(--gs-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* The exact figure slides in under the short one on hover. */
+.gsp-kpi-exact {
+    max-height: 0;
+    opacity: 0;
+    font-variant-numeric: tabular-nums;
+    transition: max-height .2s ease, opacity .2s ease, margin .2s ease;
+}
+.gsp-kpi-rich:hover .gsp-kpi-exact { max-height: 18px; opacity: 1; margin-top: 3px; }
+.gsp-kpi-hint { margin-top: 4px; color: var(--gs-muted); }
+
+
+/* ═══ LEASE PANELS ═══════════════════════════════════════════════════════
+   The insight line under a chart, rows that drill, and the expanded view. */
+.gsp-lease .gsp-panel,
+.gsp-rich .gsp-panel {
+    transition: box-shadow .18s ease, border-color .18s ease;
+    animation: gsp-rise .45s ease backwards;
+}
+.gsp-lease .gsp-panel:hover,
+.gsp-rich .gsp-panel:hover {
+    border-color: rgba(0, 118, 200, 0.28);
+    box-shadow: 0 10px 26px rgba(11, 31, 58, 0.08);
+}
+
+.gsp-panel-insight {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 16px;
+    font-size: 12px;
+    color: var(--gs-text-2);
+    background: #fbfcfe;
+    border-top: 1px solid var(--gs-border);
+}
+.gsp-panel-insight[hidden] { display: none; }
+.gsp-insight-lead i { color: var(--gs-amber); margin-right: 3px; }
+.gsp-insight-lead strong { color: var(--gs-navy); }
+.gsp-insight-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--gs-muted);
+}
+
+.gsp-drill-row { cursor: pointer; transition: background .12s ease; }
+.gsp-drill-row:hover td { background: var(--gs-blue-lt); }
+
+/* Expanded: the panel lifts out over the page. Its own huge shadow is the
+   backdrop, so no extra element is needed and a click on it lands outside
+   the panel, which closes it. */
+.gsp-panel.is-expanded {
+    position: fixed;
+    inset: 28px;
+    z-index: 9990;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    box-shadow: 0 0 0 100vmax rgba(15, 23, 42, 0.6), 0 24px 60px rgba(0, 0, 0, 0.35);
+    animation: gsp-zoom .22s ease;
+}
+.gsp-panel.is-expanded .gsp-panel-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.gsp-panel.is-expanded .gs-chart-box { height: 100%; min-height: 320px; }
+.gsp-panel.is-expanded .gsp-panel-tbl { max-height: none; }
+
+@keyframes gsp-rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: none; }
+}
+@keyframes gsp-zoom {
+    from { opacity: 0; transform: scale(0.97); }
+    to   { opacity: 1; transform: none; }
+}
+
+@media (max-width: 700px) {
+    .gsp-hero-stat { min-width: 0; flex: 1 1 100%; }
+    .gsp-panel.is-expanded { inset: 10px; }
+}
+
+
+/* ═══ DOTS LOADER ════════════════════════════════════════════════════════
+   The Logistics Performance report's three dots, for cards, panels, the
+   filter list and the records grid while they load. */
+.gsp-dots-loader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 28px 16px;
+    font-size: 13px;
+    color: var(--gs-muted);
+}
+.gsp-dots { display: flex; gap: 6px; align-items: center; }
+.gsp-dots span {
+    width: 8px;
+    height: 8px;
+    background: #0076c8;
+    border-radius: 50%;
+    animation: gsp-dot 1.2s ease-in-out infinite;
+}
+.gsp-dots span:nth-child(2) { animation-delay: 0.2s; background: #00c2a8; }
+.gsp-dots span:nth-child(3) { animation-delay: 0.4s; background: #0b1f3a; }
+@keyframes gsp-dot {
+    0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
+    40%           { transform: scale(1.2); opacity: 1; }
+}
+.gs-kpi-loading .gsp-dots-loader { padding: 8px 0; }
+
+
+/* ═══ PAGE LOADER ════════════════════════════════════════════════════════
+   The Logistics Performance upload loader (location_master.css .lm-loader),
+   for reading a workbook, writing an import and rebuilding a dashboard.
+   GSP.loader in gsp_common.js builds the markup on first use. */
+body.gsp-locked { overflow: hidden; }
+
+.gsp-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(3px);
+    animation: gsp-fade 0.2s ease both;
+}
+.gsp-loader[hidden] { display: none; }
+@keyframes gsp-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.gsp-loader-card {
+    width: min(360px, calc(100vw - 32px));
+    padding: 26px 24px 22px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+    text-align: center;
+    animation: gsp-rise 0.28s ease both;
+}
+.gsp-loader-ring {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 15px;
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    color: #047857;
+    background: #ecfdf5;
+    border-radius: 50%;
+}
+.gsp-loader-ring::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 2.5px solid #a7f3d0;
+    border-top-color: #10b981;
+    animation: gsp-spin 0.85s linear infinite;
+}
+@keyframes gsp-spin { to { transform: rotate(360deg); } }
+.gsp-loader-title { font-size: 14.5px; font-weight: 700; color: #0f172a; }
+.gsp-loader-sub {
+    margin-top: 5px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #64748b;
+}
+.gsp-loader-sub:empty { display: none; }
+.gsp-loader-bar {
+    height: 4px;
+    margin: 15px 0 0;
+    overflow: hidden;
+    background: #f1f5f9;
+    border-radius: 999px;
+}
+.gsp-loader-bar span {
+    display: block;
+    width: 38%;
+    height: 100%;
+    background: #10b981;
+    border-radius: 999px;
+    animation: gsp-slide 1.15s ease-in-out infinite;
+}
+@keyframes gsp-slide {
+    0%   { transform: translateX(-100%); }
+    100% { transform: translateX(330%); }
+}
+.gsp-loader-file {
+    margin-top: 11px;
+    font-size: 11px;
+    color: #64748b;
+    word-break: break-all;
+}
+.gsp-loader-file:empty { display: none; }
+
+
+/* ═══ LEASE RECORDS ══════════════════════════════════════════════════════
+   The ORIX and MIZZO registers: the dashboard's lease cards over the
+   filtered grid, a frozen Stage column, and a livelier table. */
+.gsp-rec-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.gsp-rec-cards .gs-kpi { padding: 14px 14px 14px 16px; }
+.gsp-rec-cards .gs-kpi-value { font-size: 19px; }
+.gsp-rec-cards .gs-kpi-icon { width: 38px; height: 38px; font-size: 14px; }
+
+/* The furthest stage reached, coloured by stage. */
+.gsp-stage-pill {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    border-radius: 999px;
+    color: var(--gsp-sp, #64748b);
+    background: var(--gsp-sp-lt, #f1f5f9);
+    cursor: help;
+}
+.gsp-sp-label { overflow: hidden; text-overflow: ellipsis; }
+.gsp-sp-none { --gsp-sp: #64748b; --gsp-sp-lt: #f1f5f9; }
+.gsp-sp-po   { --gsp-sp: #b45309; --gsp-sp-lt: var(--gs-amber-lt); }
+.gsp-sp-inv  { --gsp-sp: var(--gs-blue); --gsp-sp-lt: var(--gs-blue-lt); }
+.gsp-sp-del  { --gsp-sp: #7c3aed; --gsp-sp-lt: var(--gs-purple-lt); }
+.gsp-sp-done { --gsp-sp: #047857; --gsp-sp-lt: var(--gs-green-lt); }
+
+/* Rows light up under the pointer — frozen cells included, which carry
+   their own background — so a row stays traceable across forty columns.
+   Ticked and unsaved rows keep their own colours. */
+.gsp-lease .gsp-tbl-scroll .gs-tbl tbody tr:not(.gsp-row-picked):not(.gsp-row-dirty):hover td {
+    background: #eef6fd;
+}
+
+@media (max-width: 700px) {
+    .gsp-rec-cards { grid-template-columns: 1fr 1fr; }
+}
+
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .gsp-loader, .gsp-loader-card, .gsp-kpi-rich, .gsp-stage,
+    .gsp-lease .gsp-panel, .gsp-rich .gsp-panel,
+    .gsp-panel.is-expanded { animation: none; }
+    .gsp-loader-ring::before, .gsp-loader-bar span, .gsp-dots span { animation: none; }
+    .gsp-loader-bar span { width: 100%; }
+    .gsp-ring-fg { transition: none; }
+    .gsp-kpi-rich:hover, .gsp-stage:hover, .gsp-fy-pill:hover,
+    .gsp-hero-stat:hover { transform: none; }
+}
+
+/* ═══ Upload review — duplicates, corrections, skipped-rows report ═══════ */
+
+.gsp-page .preview-summary { grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 1100px) { .gsp-page .preview-summary { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px)  { .gsp-page .preview-summary { grid-template-columns: 1fr 1fr; } }
+.gsp-prev-review .prev-icon { background: var(--purple-lt, #ede9fe); color: var(--purple, #7c3aed); }
+
+.prev-status.dup { background: var(--amber-lt, #fef3c7); color: #92400e; }
+.prev-status.rev { background: var(--purple-lt, #ede9fe); color: #5b21b6; }
+.dt-row.dup { background: rgba(245, 158, 11, 0.05); }
+.dt-row.rev { background: rgba(124, 58, 237, 0.04); }
+
+.gsp-corrections {
+  margin: 0 0 16px; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--purple, #7c3aed);
+  border-left-width: 4px; border-radius: var(--radius-md);
+}
+.gsp-corr-hdr { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
+.gsp-corr-hdr > i { color: var(--purple, #7c3aed); font-size: 16px; margin-top: 2px; }
+.gsp-corr-hdr strong { display: block; font-size: 13.5px; color: var(--navy); }
+.gsp-corr-hdr small { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.gsp-corr-list { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow: auto; }
+.gsp-corr-row {
+  display: grid; grid-template-columns: minmax(160px, 1fr) 20px minmax(200px, 1.4fr);
+  align-items: center; gap: 10px;
+  padding: 8px 10px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.gsp-corr-typed { min-width: 0; }
+.gsp-corr-bad {
+  display: block; font-weight: 600; color: #b91c1c; overflow-wrap: anywhere;
+  text-decoration: underline wavy rgba(220, 38, 38, .5); text-underline-offset: 3px;
+}
+.gsp-corr-typed small { font-size: 11px; color: var(--text-muted); }
+.gsp-corr-arrow { color: var(--text-muted); text-align: center; }
+.gsp-corr-pick { width: 100%; }
+@media (max-width: 640px) {
+  .gsp-corr-row { grid-template-columns: 1fr; }
+  .gsp-corr-arrow { display: none; }
+}
+
+.gsp-import-result {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  margin-bottom: 14px; padding: 10px 14px;
+  background: var(--green-lt); border: 1px solid var(--green);
+  border-radius: var(--radius-md); font-size: 13px; color: var(--text);
+}
+.gsp-import-result > i { color: var(--green); }
+.gsp-import-result.has-skips { background: var(--amber-lt); border-color: var(--amber); }
+.gsp-import-result.has-skips > i { color: var(--amber); }
+.gsp-import-result > span { flex: 1 1 260px; }
+.gsp-import-x {
+  background: none; border: 0; font-size: 18px; line-height: 1;
+  color: var(--text-muted); cursor: pointer;
+}
+
+.gsp-row-clip {
+  display: inline-flex; align-items: center; gap: 3px; margin-left: 4px;
+  padding: 0 5px; border-radius: 9px; font-size: 10.5px;
+  background: var(--blue-lt); color: var(--blue);
+}
+
+
+/* ═══ SUBSIDIARIES — COMPACT REGISTER, TRAILING ACTIONS, CARD VIEW ═══════
+   .gsp-compact is set on both purchase records pages (spec.page_class):
+   tighter rows so a screen holds twice as many records, Documents and Edit
+   frozen to the RIGHT edge (gsp_records.js writes each `right` offset), and
+   a Table / Card switch. */
+
+.gsp-compact .gsp-tbl-scroll .gs-tbl { font-size: 12px; }
+.gsp-compact .gsp-tbl-scroll .gs-tbl thead th {
+    padding: 7px 9px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+.gsp-compact .gsp-tbl-scroll .gs-tbl tbody td {
+    padding: 4px 9px;
+    line-height: 1.35;
+}
+.gsp-compact .gsp-tbl-scroll .gs-tbl .gsp-lead { padding-left: 7px; padding-right: 7px; }
+.gsp-compact .gsp-cell-clip { max-width: 200px; }
+.gsp-compact .gsp-row-edit { padding: 2px 8px; font-size: 11px; }
+
+/* Frozen to the right — the mirror of the frozen leading columns. */
+.gsp-tbl-scroll .gs-tbl th.gsp-sticky-r,
+.gsp-tbl-scroll .gs-tbl td.gsp-sticky-r {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    background: var(--gs-surface);
+    text-align: center;
+}
+.gsp-tbl-scroll .gs-tbl thead th.gsp-sticky-r { z-index: 3; background: #f6f9fc; }
+.gsp-tbl-scroll .gs-tbl th.gsp-tail-edge,
+.gsp-tbl-scroll .gs-tbl td.gsp-tail-edge { box-shadow: -1px 0 0 var(--gs-border); }
+.gsp-tbl-scroll .gs-tbl tbody tr:hover td.gsp-sticky-r { background: #f8fbfe; }
+.gs-tbl tbody tr.gsp-row-picked td.gsp-sticky-r { background: var(--gs-blue-lt); }
+.gs-tbl tbody tr.gsp-row-dirty td.gsp-sticky-r { background: #fffdf5; }
+.gsp-tail { padding-left: 6px !important; padding-right: 6px !important; }
+
+/* A worked-out figure: a faint tint, so it reads as "not typed". */
+.gsp-cell-calc { background: #f9fbfd; }
+
+/* The Documents button in a row or on a card. */
+.gsp-docs-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.gsp-docs-btn i { font-size: 10px; }
+.gsp-docs-btn:hover { border-color: var(--gs-blue); }
+.gsp-docs-btn.is-empty {
+    color: var(--gs-muted);
+    background: transparent;
+    border-color: var(--gs-border);
+    font-weight: 500;
+}
+.gsp-docs-btn.is-empty:hover { color: var(--gs-blue); border-color: var(--gs-blue); }
+
+/* Table / Card switch. */
+.gsp-view-toggle {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--gs-bg);
+    border: 1px solid var(--gs-border);
+    border-radius: 8px;
+}
+.gsp-view-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--gs-text-2);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.gsp-view-btn.is-on {
+    color: var(--gs-navy);
+    background: var(--gs-surface);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.12);
+}
+#gspTblWrap[hidden], #gspCards[hidden] { display: none !important; }
+
+/* ── the card view ──
+   Read top to bottom: which order, from whom and for what, what it cost and
+   what it saved (large, in INR), then the detail behind it. A coloured rule
+   down the left edge says at a glance whether the row saved money. */
+.gsp-rec-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 14px;
+    margin-bottom: 12px;
+}
+.gsp-rec-empty { grid-column: 1 / -1; padding: 40px 16px; text-align: center; }
+
+.gsp-rec-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px 16px 12px 18px;
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border);
+    border-radius: var(--gs-radius);
+    box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04);
+    overflow: hidden;
+    transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.gsp-rec-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: var(--gs-border-md);
+}
+.gsp-rec-card.is-good::before { background: var(--gs-green); }
+.gsp-rec-card.is-bad::before { background: var(--gs-red); }
+.gsp-rec-card:hover {
+    border-color: var(--gs-border-md);
+    box-shadow: 0 6px 18px rgba(11, 31, 58, 0.08);
+    transform: translateY(-1px);
+}
+.gsp-rec-card.gsp-row-picked { border-color: var(--gs-blue); background: var(--gs-blue-lt); }
+
+.gsp-rc-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gsp-rc-ref {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--gs-navy);
+}
+.gsp-rc-ref small {
+    margin-right: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    color: var(--gs-muted);
+}
+.gsp-rc-date {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--gs-text-2);
+    white-space: nowrap;
+}
+.gsp-rc-date i { font-size: 10.5px; color: var(--gs-muted); }
+.gsp-rc-sr {
+    flex: none;
+    padding: 1px 7px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--gs-text-2);
+    background: var(--gs-bg);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.gsp-rc-who { min-width: 0; }
+.gsp-rc-vendor {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--gs-text);
+}
+.gsp-rc-what {
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--gs-text-2);
+}
+
+.gsp-rc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.gsp-rc-tags span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--gs-blue);
+    background: var(--gs-blue-lt);
+    border-radius: 999px;
+}
+.gsp-rc-tags i { font-size: 9.5px; opacity: .8; }
+
+.gsp-rc-money {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.gsp-rc-money > div {
+    min-width: 0;
+    padding: 8px 10px;
+    background: var(--gs-bg);
+    border-radius: var(--gs-radius-sm);
+}
+.gsp-rc-money span {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--gs-muted);
+}
+.gsp-rc-money strong {
+    display: block;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 18px;
+    line-height: 1.2;
+    color: var(--gs-navy);
+    font-variant-numeric: tabular-nums;
+}
+.gsp-rc-money em {
+    display: inline-block;
+    margin-top: 3px;
+    padding: 0 6px;
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .7);
+}
+.gsp-rc-save.is-good { background: var(--gs-green-lt); }
+.gsp-rc-save.is-good strong,
+.gsp-rc-save.is-good em { color: #047857; }
+.gsp-rc-save.is-bad { background: var(--gs-red-lt); }
+.gsp-rc-save.is-bad strong,
+.gsp-rc-save.is-bad em { color: #b91c1c; }
+
+.gsp-rc-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    font-size: 12px;
+    color: var(--gs-text-2);
+    font-variant-numeric: tabular-nums;
+}
+.gsp-rc-detail > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.gsp-rc-detail i { font-size: 10.5px; color: var(--gs-muted); }
+.gsp-rc-rates s { color: var(--gs-muted); }
+.gsp-rc-rates b { font-weight: 700; color: var(--gs-text); }
+.gsp-rc-fx {
+    flex: none;
+    margin-left: auto;
+    padding: 1px 8px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #0f766e;
+    background: var(--gs-teal-lt);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.gsp-rc-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--gs-border);
+}
+
+/* ── the Sort control above the register ── */
+.gsp-sort { display: inline-flex; align-items: center; gap: 6px; }
+.gsp-sort label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gs-text-2);
+    white-space: nowrap;
+}
+.gsp-sort select { max-width: 190px; }
+.gsp-sort-dir {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gs-navy);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-border-md);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.gsp-sort-dir:hover { border-color: var(--gs-blue); color: var(--gs-blue); }
+.gsp-sort-dir[hidden] { display: none; }
+
+/* ── searchable dropdowns on the Add/Edit card (Country, UoM, Vendor) ──
+   The modal sits outside .gs-master, where the --gs-* tokens are defined,
+   so every token here carries its value as a fallback — without them the
+   menu has no background and the fields behind it show through. */
+.gsp-combo { position: relative; }
+.gsp-combo .gsp-combo-input { width: 100%; padding-right: 30px; }
+.gsp-combo-caret {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    font-size: 10px;
+    color: var(--gs-muted, #9ca3af);
+    background: none;
+    border: 0;
+    cursor: pointer;
+    transition: transform .15s;
+}
+.gsp-combo.is-open .gsp-combo-caret { transform: translateY(-50%) rotate(180deg); color: var(--gs-blue, #0076c8); }
+.gsp-combo-menu {
+    position: fixed;
+    z-index: 10050;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    overflow-y: auto;
+    background: var(--gs-surface, #ffffff);
+    border: 1px solid var(--gs-border-md, rgba(11, 31, 58, 0.16));
+    border-radius: var(--gs-radius-sm, 8px);
+    box-shadow: 0 10px 28px rgba(11, 31, 58, 0.16);
+}
+.gsp-combo-menu[hidden] { display: none; }
+.gsp-combo-opt {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 9px;
+    font-size: 13px;
+    color: var(--gs-text, #0b1f3a);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.gsp-combo-opt small { flex: none; font-size: 11px; color: var(--gs-muted, #9ca3af); }
+.gsp-combo-opt mark { padding: 0; color: inherit; font-weight: 700; background: none; }
+.gsp-combo-opt.is-active { background: var(--gs-blue-lt, #e6f2fb); color: var(--gs-navy, #0b1f3a); }
+.gsp-combo-note { padding: 8px 9px; font-size: 12px; color: var(--gs-muted, #9ca3af); }
+
+/* ── the Documents list ── */
+.gsp-docs-modal { max-width: 620px; width: calc(100% - 32px); }
+.gsp-docs-list { margin: 0; }
+.gsp-docs-list .prt-doc-act { width: auto; padding: 0 8px; gap: 4px; font-size: 11.5px; }
+
+/* ── the Add/Edit card's worked-out fields ── */
+.gsp-calc-input,
+.gsp-calc-input[readonly] {
+    color: var(--gs-navy, #0b1f3a);
+    font-weight: 600;
+    background: #f4f8fb;
+    border-style: dashed;
+    cursor: default;
+}
+.gsp-calc-field .form-label i { font-size: 10px; color: var(--gs-teal, #00c2a8); margin-left: 3px; }
+.gsp-fx-hint { display: block; margin-top: 3px; font-size: 11px; color: var(--gs-muted, #9ca3af); }
+.gsp-fx-hint.is-ok { color: var(--gs-green, #10b981); }
+.gsp-fx-hint.is-bad { color: var(--gs-red, #ef4444); }
+.gsp-fx-hint.is-busy { color: var(--gs-blue, #0076c8); }
+
+@media (max-width: 700px) {
+    .gsp-rec-grid { grid-template-columns: 1fr; }
+    .gsp-view-btn { padding: 4px 8px; }
+    .gsp-sort select { max-width: 140px; }
+}
+
+
+/* ── <fieldset> and <dialog> standing in for role="group" / role="dialog" ──
+   The browser draws a fieldset with a border, padding and a min-width, and
+   an open dialog as a centred, bordered box of its own. Both are reset so
+   the elements look exactly like the divs they replaced; the overlay around
+   the dialog still decides when it is shown. :where() keeps them at zero
+   specificity, so they beat only the browser defaults, never a real rule. */
+:where(.gsp-fieldset) {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+:where(.gsp-dialog) {
+    position: static;
+    inset: auto;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
+}

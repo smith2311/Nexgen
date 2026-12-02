@@ -1,0 +1,101 @@
+{# Holidays tab — the holiday master. Public holidays fill in by themselves; hide, rename or add your own. #}
+<form id="pxRowForm" method="post" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>
+
+<div class="px-toolbar">
+    <nav class="px-seg" aria-label="Reference dates">
+        <a href="?tab=holidays" class="is-on">Public holidays</a>
+        <a href="?tab=congresses">Congresses</a>
+    </nav>
+    <form class="px-filters px-filters-inline" method="get">
+        <input type="hidden" name="tab" value="holidays">
+        <select name="year" class="px-select" data-autosubmit aria-label="Year">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+            <select name="country" class="px-select" data-autosubmit aria-label="Country">
+                <option value="">Every country</option>
+                <option value="all" {% if country == 'all' %}selected{% endif %}>All-country holidays only</option>
+                {% if proctor_countries %}
+                <optgroup label="Proctors' countries">
+                    {% for code, label in proctor_countries %}<option value="{{ code }}" {% if code == country %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </optgroup>
+                {% endif %}
+                <optgroup label="Europe">
+                    {% for code, label in countries %}<option value="{{ code }}" {% if code == country %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </optgroup>
+            </select>
+    </form>
+    <span class="px-grow"></span>
+    <form method="post" action="{% url 'proctorship:holiday_reload' %}" class="px-inline" title="Fetch {{ year }}'s public holidays again — adds any missing, never un-hides">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="year" value="{{ year }}">
+        <input type="hidden" name="country" value="{% if country != 'all' %}{{ country }}{% endif %}">
+        <button type="submit" class="px-btn px-btn-ghost"><i class="fas fa-sync-alt"></i> Reload</button>
+    </form>
+    <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgHolidayImport"><i class="fas fa-file-upload"></i> Upload</button>
+    <button type="button" class="px-btn" data-dialog="dlgHoliday" data-holiday-new><i class="fas fa-plus"></i> Add holiday</button>
+</div>
+
+<p class="px-hint">Filled in automatically for every country. Each proctor sees their own country's holidays greyed out, and can still mark them.</p>
+
+<section class="px-card px-table-wrap">
+    <table class="px-table px-stack">
+        <thead><tr><th>Date</th><th>Country</th><th>Holiday</th><th>Source</th><th></th></tr></thead>
+        <tbody>
+        {% for h in holidays %}
+        <tr{% if not h.is_active %} class="is-inactive"{% endif %}>
+            <td class="px-nowrap px-cell-side"><b>{{ h.date|date:"j M Y" }}</b><small>{{ h.date|date:"l" }}</small></td>
+            <td class="px-cell-left">{{ h.country_name }}<small class="px-show-sm">{{ h.get_source_display }}</small></td>
+            <td class="px-cell-main px-name">{{ h.name }}{% if not h.is_active %} <span class="px-badge b-inactive">Hidden</span>{% endif %}</td>
+            <td class="px-hide-sm"><span class="px-muted">{{ h.get_source_display }}</span></td>
+            <td class="px-actions px-actions-inline">
+                <button type="button" class="px-icon-btn" title="Edit" data-dialog="dlgHoliday"
+                        data-holiday='{"id": "{{ h.id }}", "date": "{{ h.date|date:'Y-m-d' }}", "country": "{{ h.country }}", "name": "{{ h.name|escapejs }}", "is_active": {{ h.is_active|yesno:"true,false" }}}'><i class="fas fa-pen"></i></button>
+                {% if h.is_active %}
+                <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:holiday_toggle' h.id %}" class="px-icon-btn" title="Hide from calendars"
+                        data-confirm="Hide {{ h.name }} ({{ h.date|date:'j M Y' }})?"
+                        data-confirm-text="It disappears from {% if h.country %}the calendars of proctors in {{ h.country_name }}{% else %}every proctor's calendar{% endif %}. It stays in this list, so you can show it again at any time."
+                        data-confirm-go="Hide"><i class="fas fa-eye-slash"></i></button>
+                {% else %}
+                <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:holiday_toggle' h.id %}" class="px-icon-btn" title="Show on calendars"><i class="fas fa-eye"></i></button>
+                {% endif %}
+                {% if h.source == "manual" %}
+                <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:holiday_delete' h.id %}" class="px-icon-btn px-danger" title="Delete" data-confirm="Delete {{ h.name }}?"><i class="fas fa-trash-alt"></i></button>
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="px-empty">No holidays for this filter.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+
+{# ── Upload holidays from Excel (sheets.import_holidays) ── #}
+<dialog id="dlgHolidayImport" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:holiday_import' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <header><h3>Upload holidays</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">An Excel or CSV file with a Country, a Date and a Holiday column — one row per holiday. Write <b>All countries</b> for a holiday everywhere. A country and day already on the list takes the name in the file; nothing is added twice.</p>
+        <label class="px-drop"><i class="fas fa-file-excel"></i><input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <p class="px-dialog-hint"><a href="{% url 'proctorship:holiday_template' %}"><i class="fas fa-download"></i> Download the template</a> — the programme's prefill workbook works as it is, too.</p>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn"><i class="fas fa-file-upload"></i> Upload</button></footer>
+    </form>
+</dialog>
+
+<dialog id="dlgHoliday" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:holiday_save' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="id" value="">
+        <header><h3 data-title-new="Add holiday" data-title-edit="Edit holiday">Add holiday</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <div class="px-form-grid">
+            <label class="px-field"><span>Date *</span><input type="date" name="date" required></label>
+            <label class="px-field"><span>Country</span>
+                <select name="country"><option value="">All countries</option>{% for code, label in countries %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
+            </label>
+            <label class="px-field px-span2"><span>Name *</span><input name="name" required maxlength="200"></label>
+            <label class="px-check px-span2"><input type="checkbox" name="is_active" checked> Show on calendars</label>
+        </div>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn"><i class="fas fa-check"></i> Save</button></footer>
+    </form>
+</dialog>

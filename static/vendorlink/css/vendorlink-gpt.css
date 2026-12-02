@@ -1,0 +1,590 @@
+/* ==========================================================================
+   Meril GPT drawer — layout and styles.
+
+   Load AFTER vendorlink-ds.css. Everything the drawer needs is declared here
+   (shell, scrim, grip, header, scope bar, thread, composer, history), so the
+   old Meril GPT blocks in vendorlink-ds.css are dead code once this is in and
+   can be deleted at leisure; nothing here depends on them.
+
+   What was actually wrong with the old drawer, and what this file does about it:
+
+   1. TWO SCROLLERS. The body scrolled (overflow-y:auto) AND the thread inside
+      it scrolled (max-height:46vh; overflow-y:auto). In a flex column an
+      overflow:auto child has min-height:0, so it SHRANK to fit instead of
+      letting the body scroll. Narrow: the thread was squeezed and showed its
+      own scrollbar. Wide: everything fit, no scrollbar. That is the
+      "scroll appears, then vanishes when I expand it". Now there is exactly
+      one scroller, .vlx-mg-body; the thread has no height cap and never
+      shrinks.
+
+   2. VIEWPORT QUERIES FOR A PANEL THAT RESIZES ITSELF. The Recent/New labels
+      were hidden by @media (max-width:520px), but the drawer is dragged to
+      320px on a 1900px screen, so the media query never fired. Their rule
+      also targeted a <span> that did not exist in the markup. Everything
+      here uses @container on the drawer's own width.
+
+   3. THE "STRAY TEAL BAR" beside the suggestions was the resize grip: a 72px
+      floating pill in --vlx-primary shown on hover. It is now a full-height
+      hairline that only appears on hover/focus/drag.
+
+   4. THE SUGGESTIONS LIVED BELOW THE THREAD and stayed there for the whole
+      conversation, eating a fifth of the screen. They now live in the empty
+      state and disappear with it.
+
+   5. .vlx button{min-height:44px} on touch inflated every small control in
+      the drawer. Reset below for this drawer only, with real sizes per
+      pointer type.
+   ========================================================================== */
+
+/* ── Shell ────────────────────────────────────────────────────────────── */
+.vlx-gpt-scrim {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(11, 31, 41, .46);
+    backdrop-filter: blur(2px);
+}
+.vlx-gpt-scrim[hidden] { display: none; }
+
+.vlx-gpt-drawer {
+    position: fixed; top: 0; right: 0; z-index: 1001;
+    width: clamp(320px, var(--vlx-gpt-w, 420px), 96vw);
+    height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column;
+    background: var(--vlx-surface);
+    border-left: 1px solid var(--vlx-divider);
+    box-shadow: var(--vlx-sh-2);
+    transform: translateX(100%);
+    transition: transform .28s cubic-bezier(.4, 0, .2, 1);
+    container-type: inline-size;
+    container-name: mgpt;
+    overflow: hidden;
+}
+.vlx-gpt-drawer.open { transform: translateX(0); }
+.vlx-gpt-drawer.is-resizing { transition: none; user-select: none; }
+
+/* Resize grip: a full-height hairline, visible only when it is in use. */
+.vlx-gpt-drawer__grip {
+    position: absolute; top: 0; bottom: 0; left: 0; z-index: 30;
+    width: 10px; padding: 0; border: 0; background: transparent;
+    cursor: col-resize;
+}
+.vlx-gpt-drawer__grip::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 0;
+    width: 2px; background: transparent; transition: background .15s;
+}
+.vlx-gpt-drawer__grip:hover::after,
+.vlx-gpt-drawer__grip:focus-visible::after,
+.vlx-gpt-drawer.is-resizing .vlx-gpt-drawer__grip::after { background: var(--vlx-violet); }
+.vlx-gpt-drawer__grip:focus-visible { outline: none; }
+
+@media (max-width: 720px) {
+    .vlx-gpt-drawer { width: 100vw; }
+    .vlx-gpt-drawer__grip { display: none; }
+    #mgpt-wide-btn { display: none; }
+}
+
+/* ── Header ───────────────────────────────────────────────────────────── */
+.vlx-mg-head {
+    position: relative; flex: none;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center; gap: 12px;
+    padding: 14px 14px 14px 20px;
+    background: var(--vlx-surface);
+    border-bottom: 1px solid var(--vlx-divider);
+}
+.vlx-mg-mark {
+    flex: none; width: 38px; height: 38px; border-radius: 11px;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; background: #fff;
+    box-shadow: 0 4px 12px rgba(11, 31, 41, .14);
+}
+.vlx-mg-mark img, .vlx-mg-hero img, .vlx-mg-avatar img {
+    display: block; width: 100%; height: 100%; object-fit: cover;
+}
+.vlx-mg-titles { min-width: 0; }
+.vlx-mg-titles h4 {
+    margin: 0; display: flex; align-items: center; gap: 7px; min-width: 0;
+    font-size: 15px; line-height: 20px; font-weight: 700; color: var(--vlx-on-surface);
+}
+.vlx-mg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vlx-mg-badge {
+    flex: none; padding: 2px 7px; border-radius: 999px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: .07em;
+    color: var(--vlx-violet); background: var(--vlx-violet-tint);
+}
+.vlx-mg-status {
+    margin: 2px 0 0; min-width: 0; display: flex; align-items: center; gap: 6px;
+    font-size: 12.5px; line-height: 18px; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-status > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vlx-mg-dot {
+    flex: none; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--vlx-success); box-shadow: 0 0 0 3px var(--vlx-success-tint);
+}
+.vlx-gpt-drawer.is-busy .vlx-mg-dot {
+    background: var(--vlx-violet); box-shadow: 0 0 0 3px var(--vlx-violet-tint);
+    animation: vlx-mg-pulse 1.2s ease-in-out infinite;
+}
+
+.vlx-mg-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.vlx-mg-headbtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 32px; min-width: 32px; padding: 0 10px;
+    border: 1px solid var(--vlx-divider); border-radius: 9px;
+    background: var(--vlx-surface); color: var(--vlx-on-surface-variant);
+    font: 600 12.5px/1 var(--vlx-font); white-space: nowrap; cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.vlx-mg-headbtn:hover { background: var(--vlx-surface-container); color: var(--vlx-on-surface); }
+.vlx-mg-headbtn:focus-visible { outline: 2px solid var(--vlx-violet); outline-offset: 2px; }
+.vlx-mg-headbtn[aria-pressed="true"] {
+    background: var(--vlx-violet-tint); border-color: rgba(109, 63, 192, .35); color: var(--vlx-violet);
+}
+.vlx-mg-headbtn--close { width: 32px; padding: 0; }
+.vlx-mg-headbtn--close:hover { background: var(--vlx-danger-tint); color: var(--vlx-danger); border-color: rgba(198, 40, 40, .3); }
+
+/* The signature element: a hairline that is calm at rest and travels while
+   the model is working. */
+.vlx-mg-aurora {
+    position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
+    background: linear-gradient(90deg, var(--vlx-violet), #a855f7, var(--vlx-secondary-container), var(--vlx-violet));
+    background-size: 200% 100%;
+    opacity: .5; pointer-events: none;
+}
+.vlx-gpt-drawer.is-busy .vlx-mg-aurora { opacity: 1; animation: vlx-mg-aurora 1.6s linear infinite; }
+
+@container mgpt (max-width: 520px) {
+    .vlx-mg-btn-label { display: none; }
+    .vlx-mg-headbtn { width: 32px; padding: 0; }
+}
+@container mgpt (max-width: 380px) {
+    .vlx-mg-head { gap: 8px; padding: 12px 10px 12px 16px; }
+    .vlx-mg-mark { width: 32px; height: 32px; font-size: 14px; border-radius: 10px; }
+    .vlx-mg-actions { gap: 4px; }
+    .vlx-mg-headbtn, .vlx-mg-headbtn--close { width: 30px; height: 30px; }
+    .vlx-mg-status, .vlx-mg-badge { display: none; }
+}
+
+/* ── Scope bar (what is being read) ───────────────────────────────────── */
+.vlx-mg-scope {
+    flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 8px 14px 8px 20px;
+    background: var(--vlx-surface-bright);
+    border-bottom: 1px solid var(--vlx-divider);
+    overflow-x: auto; white-space: nowrap; scrollbar-width: thin;
+}
+.vlx-mg-scope-label {
+    flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-pill {
+    flex: none; display: inline-flex; align-items: center; gap: 5px;
+    height: 24px; padding: 0 9px;
+    border: 1px solid var(--vlx-divider); border-radius: 999px;
+    background: var(--vlx-surface); color: var(--vlx-on-surface-variant);
+    font: 12px/1 var(--vlx-font);
+}
+.vlx-mg-pill b { font-family: var(--vlx-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--vlx-on-surface); }
+.vlx-mg-pill i { font-size: 10.5px; color: var(--vlx-secondary); }
+.vlx-mg-pill--sel {
+    cursor: pointer; background: var(--vlx-violet-tint);
+    border-color: rgba(109, 63, 192, .3); color: var(--vlx-violet);
+}
+.vlx-mg-pill--sel b, .vlx-mg-pill--sel i { color: var(--vlx-violet); }
+.vlx-mg-pill[hidden] { display: none; }
+
+/* ── Main: the one scroller ───────────────────────────────────────────── */
+.vlx-mg-main { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.vlx-mg-body {
+    flex: 1 1 auto; min-height: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding: 16px 16px 20px 20px;
+}
+.vlx-mg-thread { flex: 0 0 auto; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.vlx-mg-jump {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4;
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px;
+    border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--vlx-violet); color: #fff;
+    font: 600 12px/1 var(--vlx-font);
+    box-shadow: 0 4px 14px rgba(109, 63, 192, .4);
+}
+.vlx-mg-jump[hidden] { display: none; }
+
+/* ── Empty state ──────────────────────────────────────────────────────── */
+.vlx-mg-body:has(.vlx-mg-welcome) .vlx-mg-thread {
+    min-height: 100%; justify-content: center;
+}
+.vlx-mg-welcome {
+    display: flex; flex-direction: column; min-width: 0;
+    width: min(100%, 960px); margin: 0 auto; padding: 16px 0;
+}
+.vlx-mg-hero {
+    width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; background: #fff;
+    box-shadow: 0 8px 20px rgba(11, 31, 41, .16);
+}
+.vlx-mg-welcome h3 {
+    margin: 0 0 4px; font-size: 19px; line-height: 26px; font-weight: 700;
+    letter-spacing: -.01em; color: var(--vlx-on-surface); text-align: center;
+}
+.vlx-mg-welcome > p { margin: 0; max-width: 46ch; font-size: 13.5px; line-height: 21px; color: var(--vlx-on-surface-variant); }
+.vlx-mg-welcome > p:not(.vlx-mg-label) { margin-left: auto; margin-right: auto; text-align: center; }
+.vlx-mg-welcome > .vlx-mg-label { max-width: none; margin: 18px 0 8px; }
+.vlx-mg-empty-note {
+    margin: 12px 0 0 !important; padding: 9px 12px; border-radius: 10px;
+    background: var(--vlx-warning-tint); color: var(--vlx-ink-700) !important;
+    font-size: 12.5px !important; line-height: 19px !important;
+}
+.vlx-mg-label {
+    margin: 18px 0 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-suggs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.vlx-mg-sugg, .vlx-mg-insight {
+    display: flex; align-items: flex-start; gap: 10px; min-width: 0;
+    padding: 11px 12px; text-align: left;
+    border: 1px solid var(--vlx-divider); border-radius: 12px;
+    background: var(--vlx-surface); color: var(--vlx-on-surface);
+    font-family: inherit; cursor: pointer;
+    transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.vlx-mg-sugg:hover, .vlx-mg-insight:hover {
+    border-color: var(--vlx-violet); transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(109, 63, 192, .12);
+}
+.vlx-mg-sugg:focus-visible, .vlx-mg-insight:focus-visible, .vlx-mg-fa:focus-visible,
+.vlx-mg-attach:focus-visible, .vlx-mg-ask:focus-visible, .vlx-mg-iconbtn:focus-visible,
+.vlx-mg-chip:focus-visible, .vlx-mg-hist-open:focus-visible, .vlx-mg-hist-del:focus-visible,
+.vlx-mg-filex:focus-visible, .vlx-mg-jump:focus-visible, .vlx-mg-pill--sel:focus-visible {
+    outline: 2px solid var(--vlx-violet); outline-offset: 2px;
+}
+.vlx-mg-sugg-ic, .vlx-mg-insight-ic {
+    flex: none; width: 30px; height: 30px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center; font-size: 13px;
+    background: var(--vlx-violet-tint); color: var(--vlx-violet);
+}
+.vlx-mg-sugg-ic--gold { background: var(--vlx-gold-tint, #fef9c3); color: var(--vlx-gold, #a16207); }
+.vlx-mg-sugg-ic--teal { background: var(--vlx-brand-tint); color: var(--vlx-secondary); }
+.vlx-mg-sugg-ic--red { background: var(--vlx-danger-tint); color: var(--vlx-danger); }
+.vlx-mg-sugg-tx { min-width: 0; display: grid; gap: 2px; }
+.vlx-mg-sugg-tx b { font-size: 13.5px; line-height: 19px; font-weight: 600; }
+.vlx-mg-sugg-tx small { font-size: 12.5px; line-height: 18px; color: var(--vlx-on-surface-variant); }
+
+.vlx-mg-insights { display: flex; flex-direction: column; gap: 6px; }
+.vlx-mg-insight { align-items: center; padding: 9px 11px; font-size: 13px; line-height: 19px; }
+.vlx-mg-insight-ic { width: 26px; height: 26px; border-radius: 8px; font-size: 12px; }
+.vlx-mg-insight--winner .vlx-mg-insight-ic { background: var(--vlx-success-tint); color: var(--vlx-success); }
+.vlx-mg-insight--gap .vlx-mg-insight-ic { background: var(--vlx-danger-tint); color: var(--vlx-danger); }
+.vlx-mg-insight--open .vlx-mg-insight-ic { background: var(--vlx-warning-tint); color: var(--vlx-warning); }
+.vlx-mg-insight > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
+.vlx-mg-attachcard {
+    margin-top: 16px; display: flex; gap: 11px; padding: 12px;
+    border: 1.5px dashed var(--vlx-ink-300); border-radius: 12px;
+    background: var(--vlx-surface-container-low);
+    font-size: 12.5px; line-height: 19px; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-attachcard i { flex: none; margin-top: 2px; font-size: 16px; color: var(--vlx-violet); }
+.vlx-mg-attachcard b { color: var(--vlx-on-surface); }
+
+/* ── Turns ────────────────────────────────────────────────────────────── */
+.vlx-mg-turn { display: flex; gap: 10px; min-width: 0; }
+.vlx-mg-turn--user { justify-content: flex-end; }
+.vlx-mg-turn--bot > .vlx-mg-col { flex: 1 1 auto; min-width: 0; }
+.vlx-mg-turn--user > .vlx-mg-col { max-width: min(88%, 640px); }
+.vlx-mg-avatar {
+    flex: none; width: 38px; height: 38px; margin-top: 1px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; background: #fff;
+    box-shadow: 0 2px 8px rgba(11, 31, 41, .12);
+}
+.vlx-mg-avatar--err { outline: 2px solid var(--vlx-danger); outline-offset: 1px; }
+
+/* .vlx-gpt-bubble is kept on the element because vl-gptreport.css may scope
+   rules to it; every property the old rule set is re-declared here. */
+.vlx-mg-bubble {
+    max-width: none; width: 100%; min-width: 0;
+    padding: 12px 14px; border-radius: 4px 14px 14px 14px;
+    background: var(--vlx-surface-container-low);
+    border: 1px solid var(--vlx-divider);
+    color: var(--vlx-on-surface);
+    font-size: 13.5px; line-height: 1.65; overflow-wrap: anywhere;
+}
+.vlx-mg-turn--user .vlx-mg-bubble {
+    width: auto; padding: 9px 13px; border-radius: 14px 14px 4px 14px;
+    background: var(--vlx-primary-container); border-color: var(--vlx-primary-container); color: #fff;
+    white-space: pre-wrap;
+}
+.vlx-mg-bubble p { margin: 0 0 8px; }
+.vlx-mg-bubble p:last-child { margin-bottom: 0; }
+.vlx-mg-bubble ul { margin: 0 0 8px; padding-left: 20px; }
+.vlx-mg-bubble ul:last-child { margin-bottom: 0; }
+.vlx-mg-bubble li { margin-bottom: 4px; }
+.vlx-mg-bubble strong { font-weight: 700; }
+.vlx-mg-bubble .vl-chatcard { width: 100%; max-width: 100%; box-sizing: border-box; }
+
+.vlx-mg-bubble .vlx-gpt-mdtable-wrap {
+    margin: 8px 0; overflow-x: auto; border: 1px solid var(--vlx-divider);
+    border-radius: 10px; background: var(--vlx-surface);
+}
+.vlx-mg-bubble .vlx-gpt-mdtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.vlx-mg-bubble .vlx-gpt-mdtable th {
+    padding: 7px 10px; text-align: left; white-space: nowrap;
+    background: var(--vlx-surface-container-low); border-bottom: 1px solid var(--vlx-divider);
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-bubble .vlx-gpt-mdtable td { padding: 7px 10px; border-bottom: 1px solid var(--vlx-divider); font-variant-numeric: tabular-nums; }
+.vlx-mg-bubble .vlx-gpt-mdtable tr:last-child td { border-bottom: 0; }
+
+.vlx-mg-source {
+    display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px;
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--vlx-violet-tint); color: var(--vlx-violet);
+    font-size: 11.5px; font-weight: 600; line-height: 18px;
+}
+.vlx-mg-sources { margin-top: 10px; font-size: 12px; line-height: 18px; color: var(--vlx-on-surface-variant); }
+
+.vlx-mg-readstrip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vlx-mg-readchip {
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--vlx-divider); background: var(--vlx-surface);
+    font-size: 11.5px; line-height: 16px; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-readchip i { color: var(--vlx-success); }
+.vlx-mg-readchip.warn { border-color: rgba(164, 95, 0, .4); color: var(--vlx-warning); }
+.vlx-mg-readchip.warn i { color: var(--vlx-warning); }
+.vlx-mg-readchip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.vlx-mg-actionsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.vlx-mg-iconbtn {
+    position: relative; width: 28px; height: 28px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 8px; background: none;
+    color: var(--vlx-on-surface-variant); font-size: 12px; cursor: pointer;
+}
+.vlx-mg-iconbtn:hover { background: var(--vlx-surface-container); color: var(--vlx-on-surface); }
+.vlx-mg-chip {
+    padding: 5px 10px; border: 1px solid var(--vlx-divider); border-radius: 999px;
+    background: var(--vlx-surface); color: var(--vlx-ink-700);
+    font: 600 12px/1.2 var(--vlx-font); cursor: pointer;
+    transition: border-color .15s, color .15s, background .15s;
+}
+.vlx-mg-chip:hover { border-color: var(--vlx-violet); color: var(--vlx-violet); background: var(--vlx-violet-tint); }
+.vlx-mg-review { margin-left: auto; font-size: 11.5px; color: var(--vlx-on-surface-variant); }
+
+.vlx-mg-note { align-self: center; padding: 4px 12px; border-radius: 999px; background: var(--vlx-surface-container); font-size: 12px; color: var(--vlx-on-surface-variant); }
+
+.vlx-mg-bubble--err { background: var(--vlx-danger-tint); border-color: rgba(198, 40, 40, .3); color: var(--vlx-danger); }
+.vlx-mg-bubble--err .vlx-mg-chip { margin-top: 10px; border-color: rgba(198, 40, 40, .35); color: var(--vlx-danger); background: #fff; }
+.vlx-mg-bubble--err ul { margin-top: 6px; }
+
+.vlx-mg-pending { display: flex; align-items: center; gap: 10px; color: var(--vlx-on-surface-variant); }
+.vlx-mg-dots { display: inline-flex; gap: 4px; flex: none; }
+.vlx-mg-dots span {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--vlx-violet); opacity: .35;
+    animation: vlx-mg-dot 1.1s ease-in-out infinite;
+}
+.vlx-mg-dots span:nth-child(2) { animation-delay: .15s; }
+.vlx-mg-dots span:nth-child(3) { animation-delay: .3s; }
+.vlx-mg-elapsed { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; }
+
+/* ── Recent chats (overlay inside the drawer) ─────────────────────────── */
+.vlx-mg-hist {
+    position: absolute; inset: 0; z-index: 6;
+    display: flex; flex-direction: column; min-height: 0;
+    background: var(--vlx-surface);
+}
+.vlx-mg-hist[hidden] { display: none; }
+.vlx-mg-hist-head {
+    flex: none; display: flex; align-items: baseline; gap: 8px;
+    padding: 12px 16px 8px 20px;
+    font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-hist-head small { margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.vlx-mg-hist-search { position: relative; flex: none; margin: 0 16px 8px 20px; }
+.vlx-mg-hist-search i {
+    position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+    font-size: 12px; color: var(--vlx-on-surface-variant); pointer-events: none;
+}
+.vlx-mg-hist-search input {
+    width: 100%; height: 36px; padding: 0 12px 0 32px;
+    border: 1px solid var(--vlx-ink-300); border-radius: 10px;
+    background: var(--vlx-surface); color: var(--vlx-on-surface);
+    font: 13px var(--vlx-font); outline: none;
+}
+.vlx-mg-hist-search input:focus { border-color: var(--vlx-violet); box-shadow: 0 0 0 3px rgba(109, 63, 192, .13); }
+.vlx-mg-hist-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 8px 16px 12px; }
+.vlx-mg-hist-group {
+    padding: 12px 8px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-hist-row { display: flex; align-items: stretch; border-radius: 10px; }
+.vlx-mg-hist-row:hover { background: var(--vlx-surface-container-low); }
+.vlx-mg-hist-row.is-active { background: var(--vlx-violet-tint); }
+.vlx-mg-hist-open {
+    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+    padding: 9px 10px; border: 0; background: none; text-align: left; cursor: pointer;
+    font-family: inherit; color: var(--vlx-on-surface);
+}
+.vlx-mg-hist-open span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vlx-mg-hist-open small { font-size: 12px; color: var(--vlx-on-surface-variant); }
+.vlx-mg-hist-del {
+    flex: none; width: 36px; border: 0; background: none; cursor: pointer;
+    font-size: 12px; color: var(--vlx-on-surface-variant); border-radius: 10px;
+}
+.vlx-mg-hist-del:hover { background: var(--vlx-danger-tint); color: var(--vlx-danger); }
+.vlx-mg-hist-empty { padding: 18px 10px; font-size: 13px; color: var(--vlx-on-surface-variant); }
+
+/* ── Composer ─────────────────────────────────────────────────────────── */
+.vlx-mg-foot {
+    flex: none; padding: 10px 14px 14px 20px;
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+    background: var(--vlx-surface); border-top: 1px solid var(--vlx-divider);
+}
+.vlx-mg-fileactions {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 8px;
+    overflow-x: auto; white-space: nowrap; scrollbar-width: thin;
+}
+.vlx-mg-fileactions[hidden] { display: none; }
+.vlx-mg-fa-label {
+    flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-fa {
+    flex: none; display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 11px; border: 1px solid rgba(109, 63, 192, .3); border-radius: 999px;
+    background: var(--vlx-violet-tint); color: var(--vlx-violet);
+    font: 600 12px/1 var(--vlx-font); cursor: pointer;
+    transition: background .15s, box-shadow .15s;
+}
+.vlx-mg-fa:hover { background: #e6dafb; box-shadow: 0 2px 8px rgba(109, 63, 192, .18); }
+
+.vlx-mg-composer {
+    position: relative; border: 1px solid var(--vlx-ink-300); border-radius: 14px;
+    background: var(--vlx-surface);
+    transition: border-color .15s, box-shadow .15s;
+}
+.vlx-mg-composer:focus-within { border-color: var(--vlx-violet); box-shadow: 0 0 0 3px rgba(109, 63, 192, .13); }
+.vlx-gpt-drawer.is-busy .vlx-mg-composer { border-color: var(--vlx-violet); animation: vlx-mg-ring 1.6s ease-in-out infinite; }
+
+.vlx-mg-tray { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; }
+.vlx-mg-tray:empty { display: none; }
+.vlx-mg-file {
+    display: inline-flex; align-items: center; gap: 7px; max-width: 100%;
+    padding: 4px 4px 4px 9px; border: 1px solid var(--vlx-divider); border-radius: 9px;
+    background: var(--vlx-surface-bright); font-size: 12px; line-height: 16px;
+}
+.vlx-mg-file > i { flex: none; color: var(--vlx-violet); }
+.vlx-mg-file-name { min-width: 0; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--vlx-on-surface); }
+.vlx-mg-file-meta { flex: none; color: var(--vlx-on-surface-variant); font-variant-numeric: tabular-nums; }
+.vlx-mg-filex {
+    position: relative; flex: none; width: 20px; height: 20px; padding: 0;
+    border: 0; border-radius: 6px; background: none; cursor: pointer;
+    font-size: 14px; line-height: 1; color: var(--vlx-on-surface-variant);
+}
+.vlx-mg-filex:hover { background: var(--vlx-danger-tint); color: var(--vlx-danger); }
+.vlx-mg-file.bad { border-color: rgba(198, 40, 40, .4); background: var(--vlx-danger-tint); }
+.vlx-mg-file.bad > i, .vlx-mg-file.bad .vlx-mg-file-meta { color: var(--vlx-danger); }
+
+.vlx-mg-input {
+    display: block; width: 100%; min-height: 44px; max-height: 180px;
+    padding: 11px 14px 4px; border: 0; outline: 0; resize: none; overflow-y: auto;
+    background: none; color: var(--vlx-on-surface);
+    font: 14px/1.55 var(--vlx-font);
+}
+.vlx-mg-input::placeholder { color: var(--vlx-on-surface-variant); opacity: .8; }
+
+.vlx-mg-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px 10px; }
+.vlx-mg-attach {
+    flex: none; display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 11px; border: 1px solid var(--vlx-divider); border-radius: 999px;
+    background: var(--vlx-surface); color: var(--vlx-ink-700);
+    font: 600 12px/1 var(--vlx-font); cursor: pointer;
+    transition: border-color .15s, color .15s, background .15s;
+}
+.vlx-mg-attach:hover:not(:disabled) { border-color: var(--vlx-violet); color: var(--vlx-violet); background: var(--vlx-violet-tint); }
+.vlx-mg-attach:disabled { opacity: .5; cursor: not-allowed; }
+.vlx-mg-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--vlx-on-surface-variant); }
+.vlx-mg-ask {
+    flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px;
+    height: 34px; padding: 0 16px; border: 0; border-radius: 999px; cursor: pointer;
+    background: linear-gradient(135deg, var(--vlx-violet), #4f46e5); color: #fff;
+    font: 700 12.5px/1 var(--vlx-font);
+    box-shadow: 0 2px 8px rgba(109, 63, 192, .3);
+    transition: filter .15s, box-shadow .15s, transform .15s;
+}
+.vlx-mg-ask:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(109, 63, 192, .4); }
+.vlx-mg-ask.is-stop { background: var(--vlx-primary-container); box-shadow: 0 2px 8px rgba(11, 31, 41, .3); }
+
+@container mgpt (max-width: 460px) {
+    .vlx-mg-hint { display: none; }
+    .vlx-mg-foot { padding-left: 16px; padding-right: 12px; }
+    .vlx-mg-body { padding-left: 16px; padding-right: 12px; }
+    .vlx-mg-turn--user > .vlx-mg-col { max-width: 94%; }
+    .vlx-mg-bubble { padding: 10px; }
+    .vlx-mg-review { display: none; }
+}
+
+/* ── Drop overlay (anywhere on the drawer) ────────────────────────────── */
+.vlx-mg-dropall {
+    position: absolute; inset: 8px; z-index: 40; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    border: 2px dashed var(--vlx-violet); border-radius: 16px;
+    background: rgba(240, 233, 252, .94); color: var(--vlx-violet);
+    font-size: 14px; font-weight: 700; text-align: center; pointer-events: none;
+}
+.vlx-mg-dropall i { font-size: 26px; }
+.vlx-mg-dropall small { font-size: 12.5px; font-weight: 500; color: var(--vlx-on-surface-variant); }
+.vlx-gpt-drawer.is-drop .vlx-mg-dropall { display: flex; }
+
+/* ── Touch: .vlx button{min-height:44px} would inflate everything above ── */
+@media (pointer: coarse) {
+    .vlx .vlx-gpt-drawer button { min-height: 0; }
+    .vlx-mg-headbtn, .vlx-mg-headbtn--close { width: 40px; height: 40px; }
+    .vlx-mg-iconbtn { width: 36px; height: 36px; }
+    .vlx-mg-chip, .vlx-mg-fa { min-height: 36px; padding-top: 8px; padding-bottom: 8px; }
+    .vlx-mg-fa { height: 36px; }
+    .vlx-mg-attach { height: 40px; }
+    .vlx-mg-ask { height: 44px; padding: 0 20px; }
+    .vlx-mg-pill { height: 32px; }
+    .vlx-mg-filex { width: 32px; height: 32px; margin: -6px 0; }
+    .vlx-mg-hist-del { width: 44px; }
+    .vlx-mg-input { font-size: 16px; }   /* stops iOS zooming the page on focus */
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────── */
+@keyframes vlx-mg-aurora { to { background-position: -200% 0; } }
+@keyframes vlx-mg-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes vlx-mg-dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@keyframes vlx-mg-ring { 0%, 100% { box-shadow: 0 0 0 0 rgba(109, 63, 192, .0); } 50% { box-shadow: 0 0 0 4px rgba(109, 63, 192, .16); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .vlx-gpt-drawer, .vlx-mg-sugg, .vlx-mg-insight, .vlx-mg-ask { transition: none; }
+    .vlx-mg-aurora, .vlx-mg-dot, .vlx-mg-dots span, .vlx-mg-composer { animation: none !important; }
+    .vlx-mg-dots span { opacity: .7; }
+}
+
+/* ── Drawer host and launcher on other VendorLink screens ───────────────────
+ * _merilgpt.html wraps the drawer in .vlx so it gets the --vlx-* colours on
+ * screens that are not themselves .vlx pages (compare, evaluation, bid detail,
+ * analytics dashboard). .vlx also carries a page min-height; the host holds
+ * only position:fixed children, so it must take no room in the page.
+ */
+.vlx.vlx-gpt-host { min-height: 0; background: none; }
+
+/* The "Ask One Meril GPT" button where a screen has no header slot for it.
+ * Bottom-right, where the old Ask MerilGPT pill sat; under the scrim (1000)
+ * and drawer (1001), and hidden while the drawer is open. */
+.vlx-gpt-launch {
+    position: fixed; right: 24px; bottom: 24px; z-index: 999;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .18);
+}
+body.mgpt-open .vlx-gpt-launch { visibility: hidden; }
+@media (max-width: 600px) {
+    .vlx-gpt-launch { right: 16px; bottom: 16px; }
+}

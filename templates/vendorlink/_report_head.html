@@ -1,0 +1,331 @@
+{% comment %}
+Report-only styling, shared by report_request.html and report_monthly.html.
+
+Kept here rather than in vendorlink-ds.css because these classes are used on
+two pages and nowhere else, and that file is already 2,000+ lines shared by
+every screen in the module. Everything structural reuses the .vlx components
+Bid Analytics already has (.vlx-ba-panel, .vlx-ba-kpi, .vlx-table, .vlx-pill);
+this adds only what a report needs and nothing else has — a verdict banner,
+chart wells, and print rules.
+
+Token names are the real .vlx ones from vendorlink-ds.css (--vlx-divider,
+--vlx-on-surface-variant, --vlx-r-lg …), and literal pixel values elsewhere
+because that scope has no spacing scale — 16px/12px matches .vlx-ba-panel.
+{% endcomment %}
+<style>
+/* ── Verdict banner ───────────────────────────────────────────────────────
+   The headline finding, tinted by tone. "We took the cheapest" and "we paid
+   14% more" are not the same news, and a reader should be able to tell which
+   they are looking at before reading a word. */
+.vlx-rep-verdict {
+    display: flex; gap: 14px; align-items: flex-start;
+    padding: 16px 18px;
+    border: 1px solid var(--vlx-rep-border, var(--vlx-divider));
+    border-left: 4px solid var(--vlx-rep-accent, var(--vlx-primary));
+    border-radius: var(--vlx-r-lg);
+    background: var(--vlx-rep-bg, var(--vlx-surface));
+    box-shadow: var(--vlx-sh-1);
+    margin-bottom: 18px;
+}
+.vlx-rep-verdict--good    { --vlx-rep-accent: #059669; --vlx-rep-bg: #ECFDF5; --vlx-rep-border: #A7F3D0; }
+.vlx-rep-verdict--warning { --vlx-rep-accent: #D97706; --vlx-rep-bg: #FFFBEB; --vlx-rep-border: #FDE68A; }
+.vlx-rep-verdict--info    { --vlx-rep-accent: #0076C8; --vlx-rep-bg: #EFF8FF; --vlx-rep-border: #BAE0FD; }
+.vlx-rep-verdict--neutral { --vlx-rep-accent: #64748B; --vlx-rep-bg: #F8FAFC; --vlx-rep-border: #E2E8F0; }
+.vlx-rep-verdict__icon {
+    flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.72); color: var(--vlx-rep-accent);
+    font-size: 17px;
+}
+.vlx-rep-verdict__h {
+    margin: 0 0 4px; font-size: 15px; font-weight: 700; line-height: 1.45;
+    color: var(--vlx-on-surface);
+}
+.vlx-rep-verdict__d { margin: 0; font-size: 13px; line-height: 1.65; color: var(--vlx-on-surface-variant); }
+
+/* ── Summary prose ────────────────────────────────────────────────────────
+   The paragraph that gets pasted into a mail to someone who will never open
+   the page, so it is set at reading width rather than full bleed. */
+.vlx-rep-summary {
+    font-size: 13.5px; line-height: 1.78; color: var(--vlx-on-surface-variant);
+    max-width: 78ch; margin: 0;
+}
+
+/* ── Chart wells ──────────────────────────────────────────────────────────
+   The fixed height is required, not cosmetic: Chart.js with
+   maintainAspectRatio:false sizes the canvas to its parent, and a parent that
+   sizes to its child collapses to zero height and then grows without bound on
+   every resize event. */
+.vlx-rep-charts { display: grid; gap: 14px; grid-template-columns: 1fr; margin-bottom: 18px; }
+@media (min-width: 1100px) { .vlx-rep-charts--2 { grid-template-columns: 1fr 1fr; } }
+.vlx-rep-chart { min-width: 0; padding: 0; }
+.vlx-rep-chart__well { position: relative; height: 320px; padding: 14px 16px 4px; }
+.vlx-rep-chart__well--tall { height: 400px; }
+.vlx-rep-chart__note {
+    padding: 0 16px 14px; margin: 0;
+    font-size: 11.5px; line-height: 1.6; color: var(--vlx-ink-300);
+}
+
+/* ── Meta strip ───────────────────────────────────────────────────────────
+   Sits directly under the filter bar as a caption for it, so its top margin
+   is deliberately small — the gap above belongs to the filter card. */
+.vlx-rep-meta {
+    display: flex; gap: 16px; flex-wrap: wrap; align-items: center;
+    font-size: 12px; color: var(--vlx-ink-300); margin: 0 0 14px;
+}
+/* The page head was written to butt straight up against a bare form. Now that
+   the filter bar is a card, it needs a real gap rather than 4px. */
+.vlx-ba-head { margin-bottom: 14px; }
+.vlx-rep-meta__item { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ── Table extras ─────────────────────────────────────────────────────────
+   The premium column reads as a delta, so it wants a sign and a colour rather
+   than another neutral number in a row of neutral numbers. */
+.vlx-rep-delta--up   { color: #B45309; font-weight: 600; }
+.vlx-rep-delta--flat { color: #047857; font-weight: 600; }
+.vlx-rep-delta--none { color: var(--vlx-ink-300); }
+.vlx-rep-row--cheapest { background: #F0FDF4; }
+.vlx-rep-row--awarded  { background: #EFF8FF; }
+/* Both at once is the good case; the award tint wins so the row still reads as
+   "this is the one we chose". */
+.vlx-rep-row--cheapest.vlx-rep-row--awarded { background: #ECFDF5; }
+.vlx-rep-num { text-align: right; font-family: var(--vlx-mono); white-space: nowrap; }
+
+/* ── Filters ──────────────────────────────────────────────────────────────
+   `flex-direction: row` and `gap` are pinned explicitly, not left to default.
+   components.css sets a site-wide `form { display:flex; flex-direction:column;
+   gap: var(--spacing-6) }`, which beats an unset direction here — leave it off
+   and the controls stack, and with align-items:flex-end they pin to the right
+   edge with the whole left half of the row blank. vendorlink-ds.css carries
+   the same note on .vlx-toolbar and .vlx-cd-filters.
+
+   Shaped to match .vlx-cd-filters on Bid Analytics deliberately: the reports
+   are one click from that screen, so the filter bar should be the same object
+   rather than a second design for the same job. */
+.vlx-rep-filters {
+    display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end;
+    gap: 12px; margin: 0 0 14px;
+    padding: 12px 16px;
+    background: var(--vlx-surface);
+    border: 1px solid var(--vlx-divider);
+    border-radius: var(--vlx-r-md);
+    box-shadow: var(--vlx-sh-1);
+}
+/* Each label+control pair is its own little column, same as .vlx-cd-fgroup. */
+.vlx-rep-filters > div { display: flex; flex-direction: column; gap: 4px; }
+.vlx-rep-filters label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .05em; color: var(--vlx-on-surface-variant);
+    white-space: nowrap; margin: 0;
+}
+.vlx-rep-filters select, .vlx-rep-filters input[type="date"] {
+    height: 36px; min-width: 148px; padding: 0 10px; font: inherit; font-size: 13px;
+    background: var(--vlx-surface); color: var(--vlx-on-surface);
+    border: 1px solid var(--vlx-divider); border-radius: var(--vlx-r-sm); cursor: pointer;
+}
+/* The bar is controls, not a form to fill in — anything that reads as a
+   submit action sits at the far end rather than in the middle of them. */
+.vlx-rep-filters .vlx-btn { margin-left: auto; }
+
+/* ── Scope mode tabs ──────────────────────────────────────────────────────
+   One report, two scopes: a whole year, or an arbitrary date range. They were
+   two views rendering the same template with two different-looking filter
+   bars, and nothing on screen said which one you were in — a date-range
+   report still called itself "Monthly Report".
+
+   Anchors rather than a JS toggle: each mode is a real URL, so it is
+   bookmarkable, back works, and the mode survives with no script. */
+.vlx-rep-modes {
+    display: inline-flex; padding: 3px; gap: 2px;
+    background: var(--vlx-surface-container); border-radius: var(--vlx-r-md);
+}
+.vlx-rep-modes a {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 13px; border-radius: var(--vlx-r-sm);
+    font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    color: var(--vlx-on-surface-variant);
+    transition: background-color .15s ease, color .15s ease;
+}
+.vlx-rep-modes a:hover { color: var(--vlx-on-surface); }
+.vlx-rep-modes a[aria-current="true"] {
+    background: var(--vlx-surface); color: var(--vlx-primary);
+    box-shadow: var(--vlx-sh-1);
+}
+.vlx-rep-modes a:focus-visible { outline: 2px solid var(--vlx-secondary); outline-offset: 1px; }
+
+/* The Apply button is always present. It used to exist only inside
+   <noscript>, and the date inputs carried no onchange, so with JavaScript on
+   there was no way at all to apply a date range — you could edit both dates
+   and the report below would never change. */
+.vlx-rep-filters__apply { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+/* Set by the inline script when a control no longer matches what is on
+   screen. Without it the form looks identical before and after an edit, which
+   is what made the dead filter so hard to notice. */
+.vlx-rep-filters__dirty {
+    font-size: 11.5px; font-weight: 600; color: var(--vlx-warning);
+    display: none; align-items: center; gap: 5px;
+}
+.vlx-rep-filters.is-dirty .vlx-rep-filters__dirty { display: inline-flex; }
+
+/* ── Scope bar ────────────────────────────────────────────────────────────
+   What this report actually covers, stated once, in words. The page could
+   previously read "Bid Report — 2026" in the title, "August 2026" in the
+   body and show 18 Sep–20 Sep in the date boxes, with nothing to say which
+   of the three was the applied scope. The chip labelled "Scope" is the
+   applied one; everything else is description. */
+.vlx-rep-scope {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    margin: 0 0 14px;
+}
+.vlx-rep-scope__chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 999px;
+    background: var(--vlx-surface); border: 1px solid var(--vlx-divider);
+    font-size: 12px; color: var(--vlx-on-surface-variant);
+}
+.vlx-rep-scope__chip i { font-size: 11px; color: var(--vlx-secondary); }
+.vlx-rep-scope__chip b { color: var(--vlx-on-surface); font-weight: 600; }
+.vlx-rep-scope__chip--scope {
+    background: var(--vlx-brand-tint); border-color: var(--vlx-secondary-container);
+}
+.vlx-rep-scope__chip--scope i,
+.vlx-rep-scope__chip--scope b { color: var(--vlx-primary); }
+
+/* ── Tables ───────────────────────────────────────────────────────────────
+   These tables run long — a year of months, then every RFI in scope — so the
+   header follows the scroll rather than leaving a wall of unlabelled numbers.
+   z-index 2 keeps it over the row-header cells, which get their own sticky
+   treatment on the heatmap below. */
+.vlx-rep-tablewrap { overflow-x: auto; max-height: 70vh; overflow-y: auto; }
+.vlx-rep-tablewrap .vlx-table thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--vlx-primary-container);
+}
+.vlx-table tbody tr:nth-child(even) > td { background: var(--vlx-surface-container-low); }
+.vlx-table tbody tr:hover > td { background: var(--vlx-canvas); }
+
+/* The heatmap's first column is the vendor name and the table scrolls
+   sideways, so the name pins to the left edge — otherwise you scroll right to
+   read a premium and lose track of whose it is. */
+.vlx-rep-heat .vlx-table tbody th {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--vlx-surface);
+    border-right: 1px solid var(--vlx-divider);
+}
+.vlx-rep-heat .vlx-table tbody tr:nth-child(even) th { background: var(--vlx-surface-container-low); }
+.vlx-rep-heat__best { font-weight: 600; color: var(--vlx-success); }
+.vlx-rep-heat__none { color: var(--vlx-ink-300); }
+
+/* ── Heatmap grid ─────────────────────────────────────────────────────────
+   Cell fills and inks come from quoteheatmap.build(), which computes the ink
+   that clears 4.5:1 on each ramp step rather than using one colour for all
+   five. Nothing here sets a cell colour — these rules are geometry only. */
+.vlx-rep-heat__grid { table-layout: auto; }
+.vlx-rep-heat__grid thead th { vertical-align: bottom; }
+.vlx-rep-heat__colsub { display: block; text-transform: none; letter-spacing: 0; font-size: 12px; }
+.vlx-rep-heat__colcur {
+    display: block; margin-top: 3px; font-size: 10.5px; font-weight: 500;
+    text-transform: none; letter-spacing: 0; opacity: .72;
+    font-family: var(--vlx-mono);
+}
+.vlx-rep-heat__cell {
+    text-align: center; white-space: nowrap; padding: 9px 12px;
+    border-top: 1px solid rgba(255,255,255,.55);
+}
+.vlx-rep-heat__pct {
+    display: block; font-family: var(--vlx-mono); font-size: 13px; font-weight: 600;
+}
+/* The absolute figure under the premium: comparing two RFIs side by side is
+   the reason this grid exists, and a percentage alone cannot tell you whether
+   8% is eight hundred or eight thousand. */
+.vlx-rep-heat__amt {
+    display: block; margin-top: 2px; font-family: var(--vlx-mono);
+    font-size: 10.5px; opacity: .78;
+}
+.vlx-rep-heat__cell.is-best .vlx-rep-heat__pct { font-weight: 700; }
+/* A no-bid cell is told apart by its dashed border, not by a tint — the ramp
+   docstring is explicit that the lightest step must stay free to mean
+   "near zero premium". */
+.vlx-rep-heat__cell--none {
+    background: transparent; color: var(--vlx-ink-300);
+    border: 1px dashed var(--vlx-divider);
+}
+.vlx-rep-heat__avg { font-weight: 600; }
+
+.vlx-rep-heat__stats {
+    display: flex; flex-wrap: wrap; gap: 8px 18px;
+    padding: 0 16px 12px; font-size: 12px; color: var(--vlx-on-surface-variant);
+}
+.vlx-rep-heat__stat b {
+    font-family: var(--vlx-mono); font-size: 14px; color: var(--vlx-on-surface);
+}
+.vlx-rep-heat__legend {
+    display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+    padding: 12px 16px 14px; border-top: 1px solid var(--vlx-divider);
+    font-size: 11.5px; color: var(--vlx-on-surface-variant);
+}
+.vlx-rep-heat__key { display: inline-flex; align-items: center; gap: 6px; }
+.vlx-rep-heat__sw {
+    width: 14px; height: 14px; border-radius: 3px; flex: 0 0 auto;
+    border: 1px solid rgba(0,0,0,.10);
+}
+.vlx-rep-heat__sw--none { background: transparent; border: 1px dashed var(--vlx-ink-300); }
+.vlx-rep-heat__note {
+    margin: 0; padding: 0 16px 14px;
+    font-size: 11.5px; line-height: 1.6; color: var(--vlx-ink-300);
+}
+
+/* ── Print ────────────────────────────────────────────────────────────────
+   Sticky and max-height are screen affordances; on paper they clip the table
+   to one viewport and drop the rest, so both are unwound here. */
+@media print {
+    .vlx-rep-tablewrap { max-height: none; overflow: visible; }
+    .vlx-rep-tablewrap .vlx-table thead th,
+    .vlx-rep-heat .vlx-table tbody th { position: static; }
+    /* Repeat the header on every page a long table spills onto. */
+    .vlx-table thead { display: table-header-group; }
+    .vlx-table tr { break-inside: avoid; }
+    .vlx-rep-scope__chip { border-color: #999; }
+    /* Browsers drop background colours when printing. On the heatmap the fill
+       IS the encoding, so without this the printed grid loses its ramp and
+       becomes the plain number table it used to be on screen. Every cell still
+       prints its own figure, so a mono printer loses nothing but the shading. */
+    .vlx-rep-heat__cell,
+    .vlx-rep-heat__avg,
+    .vlx-rep-heat__sw {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
+/* ── OpenAI narrative ──────────────────────────────────────────────────── */
+.vlx-ai-report { margin-bottom: 18px; }
+.vlx-ai-report__body { padding: 0 16px 16px; }
+.vlx-ai-report__summary {
+    margin: 10px 0 14px; max-width: 82ch;
+    font-size: 13.5px; line-height: 1.75; color: var(--vlx-on-surface);
+}
+.vlx-ai-report__grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 980px) { .vlx-ai-report__grid { grid-template-columns: 1.2fr 1fr 1fr; } }
+.vlx-ai-report__grid > div {
+    border: 1px solid var(--vlx-divider); border-radius: var(--vlx-r-md);
+    padding: 12px; background: var(--vlx-surface-container-low);
+}
+.vlx-ai-report h3 {
+    margin: 0 0 8px; font-size: 12px; font-weight: 800; color: var(--vlx-on-surface);
+}
+.vlx-ai-report ul { margin: 0; padding-left: 18px; color: var(--vlx-on-surface-variant); font-size: 12.5px; line-height: 1.6; }
+.vlx-ai-report li + li { margin-top: 4px; }
+.vlx-ai-report__muted { margin: 0; color: var(--vlx-ink-300); font-size: 12.5px; line-height: 1.6; }
+
+/* ── Print ────────────────────────────────────────────────────────────────
+   This report is printed to PDF and mailed more often than it is browsed, so
+   the on-screen chrome is dropped and the canvases are kept inside a page. */
+@media print {
+    .vlx-rep-noprint, .vlx-breadcrumb, .app-sidebar, aside,
+    .vlx-gpt-drawer, .vlx-gpt-scrim { display: none !important; }
+    .vlx-rep-chart__well { height: 260px; page-break-inside: avoid; }
+    .vlx-ba-panel, .vlx-rep-verdict { break-inside: avoid; box-shadow: none; }
+    body { background: #fff; }
+}
+</style>

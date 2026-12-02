@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Saved reconciliation run{% endblock %}
+{% block page_title %}Saved reconciliation run{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}">{% endblock %}
+
+{% block content %}
+<div class="rc-app">
+  <header class="rc-header">
+    <div class="rc-header-inner">
+      <a href="{% url 'reconciliation:dashboard' %}?vendor={{ run.vertical_name|urlencode }}&amp;financial_year={{ run.financial_year|urlencode }}&amp;month={{ run.month }}" class="rc-back">
+        <i class="fas fa-arrow-left"></i> Filing summary
+      </a>
+      <h1>Saved run · {{ run.vertical_name }} · {{ run.financial_year }} / {{ run.month }}</h1>
+      <p>{{ run.upload_job.filename|default:"Historic baseline" }} · {{ run.record_count }} records</p>
+    </div>
+  </header>
+  <div class="rc-inner">
+    <section class="rc-card">
+      <div class="rc-card-hdr"><h2>Invoice results at upload time</h2></div>
+      {% if rows %}
+      <div class="rc-table-wrap" style="max-height:650px;overflow:auto">
+        <table class="rc-table" style="width:max-content">
+          <thead><tr>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for row in rows %}<tr>{% for value in row %}<td>{{ value|default_if_none:"" }}</td>{% endfor %}</tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="rc-pager">
+        <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        <div class="rc-pager-btns">
+          {% if page.has_previous %}<a class="rc-btn rc-btn-sm" href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+          {% if page.has_next %}<a class="rc-btn rc-btn-sm" href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="rc-empty">No invoice results were saved for this month.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

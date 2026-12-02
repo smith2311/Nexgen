@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+User Master — the mapping that drives role-based access on Domestic Purchase.
+
+Structure is grocery_stock/master_page.html: the shared master_page frame
+(.lm-page / .lm-header / .lm-tabs), Grocery's .gs-filter-bar and .gs-tbl for
+the list, the shared modal component for add/edit and delete, and the three
+logistics-style tabs for the bulk upload. Nothing here is a new pattern.
+{% endcomment %}
+
+{% block title %}User Master — Global Service Procurement{% endblock %}
+{% block page_title %}User Master{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/grocery_stock/grocery.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+
+{{ columns|json_script:"gsp-columns" }}
+<script>
+  const GSP_UM = {
+    apiBase: "/gsp/api/v1/users/",
+    columns: JSON.parse(document.getElementById('gsp-columns').textContent),
+  };
+</script>
+
+<div class="lm-page gs-master gs-master-wide gsp-page">
+
+  <!-- ═══ PAGE HEADER ═══ -->
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'gsp:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        Global Service Procurement
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-users-gear"></i> User Master</h1>
+          <p>Each person, their Collective Number and the e-mail they sign in with.
+             A user sees the Domestic Purchase rows whose Coll. No. matches theirs.</p>
+        </div>
+
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statTotal">—</div>
+            <div class="lm-hstat-lbl">Total</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statAdmins">—</div>
+            <div class="lm-hstat-lbl">Admins</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statUsers">—</div>
+            <div class="lm-hstat-lbl">Buyers</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lm-tabs">
+        <button class="lm-tab-btn active" data-tab="tab-list"
+                onclick="switchLmTab('tab-list')">
+          <i class="fas fa-list"></i> All Users
+        </button>
+        <button class="lm-tab-btn" data-tab="tab-upload"
+                onclick="switchLmTab('tab-upload')">
+          <i class="fas fa-upload"></i> Bulk Upload
+        </button>
+        <button class="lm-tab-btn" data-tab="tab-preview"
+                onclick="switchLmTab('tab-preview')">
+          <i class="fas fa-eye"></i> Import Preview
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ BODY ═══ -->
+  <div class="lm-inner">
+
+    <!-- ── TAB 1 — LIST ────────────────────────────────────────────── -->
+    <div class="lm-tab-content active" id="tab-list">
+
+      <div class="gs-filter-bar">
+        <div class="gs-search-wrap">
+          <i class="fas fa-search"></i>
+          <input type="text" id="gspSearch" autocomplete="off" aria-label="Search users"
+                 placeholder="Search name, Collective Number or e-mail…">
+          <button type="button" class="gs-search-clear" id="gspSearchClear"
+                  title="Clear search" hidden>&times;</button>
+        </div>
+
+        <div class="gs-pills" id="gspRolePills">
+          <button type="button" class="gs-pill active" data-role="">All</button>
+          <button type="button" class="gs-pill" data-role="admin">Admins</button>
+          <button type="button" class="gs-pill" data-role="user">Buyers</button>
+        </div>
+      </div>
+
+      <div class="gs-actions-bar">
+        <div class="gs-actions-left">
+          <button class="btn btn-navy btn-sm" id="gspAddBtn">
+            <i class="fas fa-plus"></i> Add User
+          </button>
+          <button class="btn btn-green btn-sm" onclick="switchLmTab('tab-upload')">
+            <i class="fas fa-upload"></i> Bulk Upload
+          </button>
+          <a class="btn btn-ghost btn-sm" href="{% url 'gsp:user_master_export' %}">
+            <i class="fas fa-file-excel"></i> Export
+          </a>
+          <button class="btn btn-ghost btn-sm" id="gspRefreshBtn">
+            <i class="fas fa-sync-alt"></i> Refresh
+          </button>
+        </div>
+        <div class="gs-actions-right">
+          <select id="gspPerPage" class="gs-select-sm" title="Rows per page" aria-label="Rows per page">
+            <option value="25">25 / page</option>
+            <option value="50" selected>50 / page</option>
+            <option value="100">100 / page</option>
+          </select>
+          <div class="gs-record-count" id="gspRecordCount">Loading…</div>
+        </div>
+      </div>
+
+      <div class="gs-tbl-wrap">
+        <table class="gs-tbl">
+          <thead id="gspTblHead"><tr><th scope="col">Loading…</th></tr></thead>
+          <tbody id="gspTblBody">
+            <tr><td class="gs-loading" colspan="5">
+              <span class="gs-spinner"></span> Loading…</td></tr>
+          </tbody>
+        </table>
+        <div class="gs-pagi">
+          <div class="gs-pagi-info" id="gsPagiInfo">—</div>
+          <div class="gs-pagi-btns" id="gsPagiBtns"></div>
+        </div>
+      </div>
+
+    </div><!-- /tab-list -->
+
+
+    <!-- ── TAB 2 — BULK UPLOAD ─────────────────────────────────────── -->
+    <div class="lm-tab-content" id="tab-upload">
+      {% include "global_service_procurement/_upload_tab.html" with template_url="/gsp/users/template/" noun="User Master" sheet_name="User Master" %}
+    </div>
+
+
+    <!-- ── TAB 3 — IMPORT PREVIEW ──────────────────────────────────── -->
+    <div class="lm-tab-content" id="tab-preview">
+      {% include "global_service_procurement/_preview_tab.html" %}
+    </div>
+
+  </div><!-- /lm-inner -->
+</div><!-- /lm-page -->
+
+
+<!-- ═══ ADD / EDIT MODAL ═══ -->
+<div class="lmodal-overlay" id="gspEditOverlay">
+  <form class="lmodal gs-modal-edit" id="gspEditForm" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-pencil-alt"></i></div>
+      <div>
+        <h3 id="gspModalTitle">Add User</h3>
+        <p>Name, Collective Number and E-mail ID</p>
+      </div>
+      <button type="button" class="lmodal-x" id="gspModalClose"
+              aria-label="Close">&times;</button>
+    </div>
+
+    <div class="lmodal-body">
+      <div class="alert-banner error" id="gspFormError" hidden>
+        <i class="fas fa-circle-exclamation"></i>
+        <span id="gspFormErrorText"></span>
+      </div>
+      <div class="form-grid" id="gspFormGrid"></div>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" id="gspCancelBtn">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="gspSaveBtn">
+        <i class="fas fa-save"></i> Save Changes
+      </button>
+    </div>
+  </form>
+</div>
+
+
+<!-- ═══ DELETE MODAL ═══ -->
+<div class="lmodal-overlay" id="gspDeleteOverlay">
+  <div class="lmodal">
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-trash"></i></div>
+      <div>
+        <h3>Confirm Removal</h3>
+        <p>The record is archived, not erased</p>
+      </div>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner warn">
+        <i class="fas fa-triangle-exclamation"></i>
+        <span>This is a <strong>soft delete</strong>. The row is kept for audit, but the
+              person stops being able to open Global Service Procurement immediately
+              and their Domestic Purchase rows become admin-only.</span>
+      </div>
+      <div class="lmodal-record" id="gspDeleteRecord"></div>
+    </div>
+    <div class="lmodal-footer">
+      <button class="btn btn-ghost" id="gspDeleteCancel">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+      <button class="btn btn-red" id="gspDeleteConfirm">
+        <i class="fas fa-trash"></i> Remove
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="lm-toast" id="gsToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/grocery_stock/grocery_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_user_master.js' %}"></script>
+{% endblock %}

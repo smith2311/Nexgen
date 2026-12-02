@@ -1,0 +1,1374 @@
+{% comment %}
+One Meril GPT — the drawer's behaviour: open/close, resize, file attach,
+ask/stop, markdown and report rendering, recent chats.
+
+Split out of _bid_analytics_js.html so every VendorLink screen runs the same
+drawer as Commercial DB and Bid Analytics, not a second implementation. Pair it
+with _bid_analytics_gpt_widget.html (directly, or through _merilgpt.html): the
+code wires #mgpt-composer at include time.
+
+Needs window.VL (vendorlink-components.js) for toasts and report cards, and
+window.VLConfirm (vl-confirm.js) for deleting a chat, falling back to
+window.confirm. Public names kept for other templates: mgptOpen, mgptClose,
+mgptFill, mgptAsk, mgptNewChat, mgptToggleHistory, and cdGetCsrf, which the
+Bid Analytics half of _bid_analytics_js.html also uses.
+
+Scope: mgptAsk sends the page's own query-string filters, exactly as on Bid
+Analytics. A screen about one request has none, so it marks the scope bar with
+data-focus="<request pk>" and that is sent as the `focus` filter instead —
+merilgpt_ask then reads only that request, the same as ?focus= on Bid Analytics.
+{% endcomment %}
+<script>
+/* ── Meril GPT: open / close ──────────────────────────────────────────────
+ * The drawer is `inert` while closed, so its controls are not reachable by
+ * Tab or a screen reader when it is off-screen; opening removes that and
+ * closing puts it back and returns focus to whatever opened it.
+ */
+var mgptOpener = null;
+
+function mgptOpen(prefill) {
+    var drawer = document.getElementById('mgpt-drawer');
+    var scrim = document.getElementById('mgpt-scrim');
+    var q = document.getElementById('mgpt-q');
+    if (!drawer) return;
+    if (!drawer.classList.contains('open')) { mgptOpener = document.activeElement; }
+    drawer.removeAttribute('inert');
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    if (scrim) scrim.hidden = false;
+    /* Kept for the CSS hook, not for the Feedback button: that button no
+       longer renders anywhere in VendorLink (see base.html). */
+    document.body.classList.add('mgpt-open');
+    mgptRefreshScope();
+    if (prefill && q) { q.value = prefill; mgptAutosize(); }
+    if (q) setTimeout(function () { q.focus(); }, 160);
+}
+
+function mgptClose() {
+    var drawer = document.getElementById('mgpt-drawer');
+    var scrim = document.getElementById('mgpt-scrim');
+    if (!drawer) return;
+    drawer.classList.remove('open');
+    document.body.classList.remove('mgpt-open');
+    drawer.setAttribute('aria-hidden', 'true');
+    drawer.setAttribute('inert', '');
+    if (scrim) scrim.hidden = true;
+    if (mgptOpener && document.contains(mgptOpener) && typeof mgptOpener.focus === 'function') {
+        mgptOpener.focus();
+    }
+    mgptOpener = null;
+}
+
+document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    var drawer = document.getElementById('mgpt-drawer');
+    if (!drawer || !drawer.classList.contains('open')) return;
+    /* Escape peels back one layer at a time: history first, then the drawer. */
+    var hist = document.getElementById('mgpt-hist');
+    if (hist && !hist.hidden) { mgptCloseHistory(); return; }
+    mgptClose();
+});
+
+/* What the model will be reading. The numbers in the scope bar come from the
+ * server; the "selected only" pill is live, because ticking RFIs on the page
+ * changes what mgptAsk sends (selected_rfis) without reloading anything. */
+function mgptRefreshScope() {
+    var n = document.querySelectorAll('.vlx-report-pick input:checked').length;
+    var pill = document.getElementById('mgpt-scope-sel');
+    var num = document.getElementById('mgpt-scope-sel-n');
+    if (pill) { pill.hidden = !n; }
+    if (num) { num.textContent = String(n); }
+}
+(function () {
+    document.querySelectorAll('.vlx-report-pick input').forEach(function (el) {
+        el.addEventListener('change', mgptRefreshScope);
+    });
+    var pill = document.getElementById('mgpt-scope-sel');
+    if (pill) {
+        pill.addEventListener('click', function () {
+            var clear = document.getElementById('vlxClearSelection');
+            if (clear) { clear.click(); }
+            mgptRefreshScope();
+        });
+    }
+}());
+
+/* ── Drawer width ──────────────────────────────────────────────────────────
+ * Dragged from the left edge, remembered per browser. The width lives in a
+ * CSS custom property; the clamp() in the stylesheet enforces the bounds and
+ * the same bounds are applied here so the stored value can never drift.
+ *
+ * "Expand" is the same mechanism with a bigger target, so the drawer has one
+ * width at a time and the stylesheet's container queries adapt to it.
+ */
+(function () {
+    'use strict';
+
+    var STORE_KEY = 'vendorlink.merilgpt.drawerWidth';
+    var DEFAULT_W = 420;
+    var WIDE_AT = DEFAULT_W + 120;
+    var MIN_W = 320;
+
+    var drawer = document.getElementById('mgpt-drawer');
+    if (!drawer) { return; }
+    var grip = drawer.querySelector('[data-mgpt="grip"]');
+
+    function maxWidth() {
+        return Math.round(window.innerWidth * 0.96);
+    }
+
+    function clampWidth(px) {
+        return Math.max(MIN_W, Math.min(px, maxWidth()));
+    }
+
+    function syncWideBtn(width) {
+        var btn = document.getElementById('mgpt-wide-btn');
+        if (!btn) { return; }
+        var wide = width > WIDE_AT;
+        var icon = btn.querySelector('i');
+        if (icon) {
+            icon.className = 'fas ' + (wide
+                ? 'fa-down-left-and-up-right-to-center'
+                : 'fa-up-right-and-down-left-from-center');
+        }
+        var label = btn.querySelector('.vlx-mg-btn-label');
+        if (label) { label.textContent = wide ? 'Dock' : 'Expand'; }
+        btn.setAttribute('aria-pressed', wide ? 'true' : 'false');
+        btn.title = wide ? 'Return to the default width' : 'Widen the panel';
+    }
+
+    function applyWidth(px, persist) {
+        var width = clampWidth(px);
+        drawer.style.setProperty('--vlx-gpt-w', width + 'px');
+        document.body.style.setProperty('--vlx-gpt-w', width + 'px');
+        if (grip) { grip.setAttribute('aria-valuenow', String(width)); }
+        syncWideBtn(width);
+        if (persist) {
+            try { window.localStorage.setItem(STORE_KEY, String(width)); }
+            catch (e) { /* private window, or storage disabled — not worth failing over */ }
+        }
+        return width;
+    }
+
+    function storedWidth() {
+        try {
+            var raw = window.localStorage.getItem(STORE_KEY);
+            var px = raw ? parseInt(raw, 10) : NaN;
+            return isNaN(px) ? DEFAULT_W : px;
+        } catch (e) {
+            return DEFAULT_W;
+        }
+    }
+
+    applyWidth(storedWidth(), false);
+
+    /* Re-clamped, not trusted, after a resize or rotation. Not persisted:
+       shrinking the window should not permanently shrink the preference. */
+    window.addEventListener('resize', function () {
+        applyWidth(storedWidth(), false);
+    });
+
+    /* Header "Expand / Dock" button. */
+    window.mgptToggleWide = function () {
+        var current = drawer.getBoundingClientRect().width;
+        var target = Math.max(DEFAULT_W + 200, Math.min(1100, Math.round(window.innerWidth * 0.72)));
+        applyWidth(current > WIDE_AT ? DEFAULT_W : target, true);
+    };
+
+    if (!grip) { return; }
+
+    var dragging = false;
+    var startX = 0;
+    var startW = 0;
+
+    grip.addEventListener('pointerdown', function (ev) {
+        dragging = true;
+        startX = ev.clientX;
+        startW = drawer.getBoundingClientRect().width;
+        drawer.classList.add('is-resizing');
+        document.body.classList.add('vlx-gpt-resizing');
+        if (grip.setPointerCapture) { grip.setPointerCapture(ev.pointerId); }
+        ev.preventDefault();
+    });
+
+    grip.addEventListener('pointermove', function (ev) {
+        if (!dragging) { return; }
+        /* The grip is on the LEFT edge of a right-anchored panel, so dragging
+           left (a negative delta) makes it wider. */
+        applyWidth(startW + (startX - ev.clientX), false);
+    });
+
+    function endDrag(ev) {
+        if (!dragging) { return; }
+        dragging = false;
+        drawer.classList.remove('is-resizing');
+        document.body.classList.remove('vlx-gpt-resizing');
+        if (grip.releasePointerCapture && ev && ev.pointerId !== undefined) {
+            try { grip.releasePointerCapture(ev.pointerId); } catch (e) { /* already gone */ }
+        }
+        /* Persisted once at the end, not on every move. */
+        applyWidth(drawer.getBoundingClientRect().width, true);
+    }
+    grip.addEventListener('pointerup', endDrag);
+    grip.addEventListener('pointercancel', endDrag);
+
+    grip.addEventListener('dblclick', function () {
+        applyWidth(DEFAULT_W, true);
+    });
+
+    /* Keyboard: a splitter that only responds to a pointer is unusable for
+       anyone who does not use one. */
+    grip.addEventListener('keydown', function (ev) {
+        var step = ev.shiftKey ? 80 : 24;
+        var current = drawer.getBoundingClientRect().width;
+        if (ev.key === 'ArrowLeft') { applyWidth(current + step, true); }
+        else if (ev.key === 'ArrowRight') { applyWidth(current - step, true); }
+        else if (ev.key === 'Home') { applyWidth(DEFAULT_W, true); }
+        else { return; }
+        ev.preventDefault();
+    });
+}());
+
+function cdToggle(id) {
+    var row = document.getElementById(id);
+    if (!row) return;
+    row.classList.toggle('open');
+    var btn = row.querySelector('.vlx-cd-vrow-btn');
+    if (btn) btn.setAttribute('aria-expanded', row.classList.contains('open') ? 'true' : 'false');
+}
+
+function cdToggleCard(pk) {
+    var card = document.getElementById('cdcard-' + pk);
+    var body = document.getElementById('cdbody-' + pk);
+    if (!card || !body) return;
+    var collapsed = body.classList.toggle('collapsed');
+    card.classList.toggle('open', !collapsed);
+    var head = card.querySelector('.vlx-cd-card-head');
+    if (head) head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+}
+
+function cdToggleDateGroup(gid) {
+    var body = document.getElementById('cdgroup-' + gid);
+    var chev = document.getElementById('cdchev-' + gid);
+    if (!body) return;
+    body.classList.toggle('collapsed');
+    if (chev) chev.classList.toggle('open', !body.classList.contains('collapsed'));
+}
+
+/* Reveal the RFI whose evaluation was just started.
+
+   request_evaluate redirects back here with ?evaluated=<pk>. Both the date
+   group and the RFI card render `collapsed`, and the AI Bid Evaluator block --
+   spinner, recommendation, reasoning -- lives inside the card body. So the
+   banner said "results will appear on this page shortly" and nothing ever
+   appeared: the result was rendered but two accordions deep, and the user had
+   no reason to know where to look.
+
+   The polling script inside that body keeps working either way (collapsed is
+   a CSS state, not a script one) and location.reload() preserves the query
+   string, so the card re-opens on the reload that follows completion. */
+function cdRevealEvaluated() {
+    var pk = new URLSearchParams(window.location.search).get('evaluated');
+    if (!pk) { return; }
+
+    var card = document.getElementById('cdcard-' + pk);
+    var body = document.getElementById('cdbody-' + pk);
+    /* Null when the active filters exclude that RFI -- nothing to reveal. */
+    if (!card || !body) { return; }
+
+    var group = card.closest('.vlx-date-groupbody');
+    if (group && group.classList.contains('collapsed')) {
+        group.classList.remove('collapsed');
+        var chev = document.getElementById(group.id.replace('cdgroup-', 'cdchev-'));
+        if (chev) { chev.classList.add('open'); }
+    }
+
+    body.classList.remove('collapsed');
+    card.classList.add('open');
+    var head = card.querySelector('.vlx-cd-card-head');
+    if (head) { head.setAttribute('aria-expanded', 'true'); }
+
+    var target = document.getElementById('eval-' + pk) || card;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+document.addEventListener('DOMContentLoaded', cdRevealEvaluated);
+
+function cdGetCsrf() {
+    var m = document.cookie.match(/csrftoken=([^;]+)/);
+    return m ? m[1] : '';
+}
+
+function mgptEscapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function mgptInline(s) {
+    return mgptEscapeHtml(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
+/* A markdown pipe table, or null when these lines are not one.
+ *
+ * The model returns report.table for structured output, but it also writes
+ * plain markdown tables into the answer text — and those rendered as
+ * paragraphs full of pipe characters, which is the other half of "I asked for
+ * a table and did not get one".
+ *
+ * Built with createElement and textContent throughout: cell text comes from
+ * the model, and building it into an HTML string would make any stray angle
+ * bracket in a vendor name an injection point. */
+function mgptTableFrom(lines) {
+    if (lines.length < 2) { return null; }
+
+    function cells(line) {
+        var trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+        return trimmed.split('|').map(function (c) { return c.trim(); });
+    }
+    /* The separator row is what distinguishes a table from a line that merely
+       contains pipes: |---|:--:| and nothing else. */
+    var sep = lines[1].trim();
+    if (!/^\|?[\s:|-]+\|?$/.test(sep) || sep.indexOf('-') === -1) { return null; }
+
+    var header = cells(lines[0]);
+    if (!header.length) { return null; }
+
+    var wrap = document.createElement('div');
+    wrap.className = 'vlx-gpt-mdtable-wrap';
+    var table = document.createElement('table');
+    table.className = 'vlx-gpt-mdtable';
+
+    var thead = document.createElement('thead');
+    var htr = document.createElement('tr');
+    header.forEach(function (label) {
+        var th = document.createElement('th');
+        th.textContent = label;
+        htr.appendChild(th);
+    });
+    thead.appendChild(htr);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    lines.slice(2).forEach(function (line) {
+        if (!line.trim()) { return; }
+        var tr = document.createElement('tr');
+        var row = cells(line);
+        for (var i = 0; i < header.length; i++) {
+            var td = document.createElement('td');
+            /* Padded to the header width: a model that drops a trailing empty
+               cell would otherwise shift every later column left by one. */
+            td.textContent = row[i] === undefined ? '' : row[i];
+            tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    return wrap.outerHTML;
+}
+
+function mgptRenderMarkdown(text) {
+    var lines = String(text).replace(/\r\n/g, '\n').split('\n');
+    var html = '';
+    var openDepth = 0;
+    /* Consumed by the table scanner below, so the pipe rows are not also
+       rendered as paragraphs. */
+    var skipUntil = -1;
+    lines.forEach(function (rawLine, index) {
+        if (index <= skipUntil) { return; }
+
+        if (rawLine.indexOf('|') !== -1) {
+            var block = [];
+            for (var j = index; j < lines.length; j++) {
+                if (lines[j].indexOf('|') === -1) { break; }
+                block.push(lines[j]);
+            }
+            var rendered = mgptTableFrom(block);
+            if (rendered) {
+                while (openDepth > 0) { html += '</ul>'; openDepth--; }
+                html += rendered;
+                skipUntil = index + block.length - 1;
+                return;
+            }
+        }
+
+        var m = rawLine.match(/^(\s*)-\s+(.*)$/);
+        if (m) {
+            var depth = Math.floor(m[1].replace(/\t/g, '  ').length / 2) + 1;
+            while (openDepth < depth) { html += '<ul>'; openDepth++; }
+            while (openDepth > depth) { html += '</ul>'; openDepth--; }
+            html += '<li>' + mgptInline(m[2]) + '</li>';
+        } else {
+            while (openDepth > 0) { html += '</ul>'; openDepth--; }
+            var trimmed = rawLine.trim();
+            if (trimmed) html += '<p>' + mgptInline(trimmed) + '</p>';
+        }
+    });
+    while (openDepth > 0) { html += '</ul>'; openDepth--; }
+    return html;
+}
+
+function mgptAutosize() {
+    var input = document.getElementById('mgpt-q');
+    if (!input) { return; }
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+}
+
+function mgptFill(text) {
+    var q = document.getElementById('mgpt-q');
+    mgptOpen();
+    q.value = text;
+    mgptAutosize();
+    q.focus();
+    try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) { /* not focusable yet */ }
+}
+
+/* Suggestion tiles, "From your data" rows and the with-a-file buttons are all
+   plain buttons carrying data-mgpt-prompt (text for the box) or
+   data-mgpt-action. One delegated listener covers them, including the copies
+   that come back when the empty state is restored by "New". */
+document.addEventListener('click', function (ev) {
+    var target = ev.target.closest ? ev.target : ev.target.parentElement;
+    if (!target) { return; }
+    var prompt = target.closest('#mgpt-drawer [data-mgpt-prompt]');
+    if (prompt) { mgptFill(prompt.getAttribute('data-mgpt-prompt')); return; }
+    var action = target.closest('#mgpt-drawer [data-mgpt-action]');
+    if (action && action.getAttribute('data-mgpt-action') === 'report') {
+        if (window.vlxReportOpen) {
+            mgptClose();
+            window.vlxReportOpen('filters');
+        } else {
+            /* Only Bid Analytics and Commercial DB have the report builder.
+               Elsewhere the tile asks Meril GPT for the report instead, which
+               answers with KPI tiles, a table and a chart -- rather than
+               closing the drawer and doing nothing. */
+            mgptFill('Prepare a commercial report for these bids: rank them by all-in price, '
+                + 'break the cost down line by line, compare capabilities, and recommend a vendor. '
+                + 'Include a table and a chart.');
+        }
+    }
+});
+
+/* ── Attachments ──────────────────────────────────────────────────────────
+ * Limits mirror vendorlink/agents/shared/gptfiles.py. This is a courtesy pre-check so an
+ * operator sees "31 MB — too large" instantly instead of after a 31 MB upload;
+ * the server enforces the same rules independently. */
+var MGPT_MAX_FILES = {{ gpt_files.max_files }};
+var MGPT_MAX_BYTES = {{ gpt_files.max_mb }} * 1024 * 1024;
+var MGPT_EXTS = {{ gpt_files.extensions|safe }};
+var mgptFiles = [];
+
+function mgptFmtSize(bytes) {
+    var mb = bytes / (1024 * 1024);
+    return mb >= 0.1 ? mb.toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+}
+
+function mgptExt(name) {
+    var dot = name.lastIndexOf('.');
+    return dot === -1 ? '' : name.slice(dot).toLowerCase();
+}
+
+function mgptFileIcon(name) {
+    var ext = mgptExt(name);
+    if (ext === '.pdf') { return 'fa-file-pdf'; }
+    if (ext === '.xls' || ext === '.xlsx' || ext === '.csv') { return 'fa-file-excel'; }
+    if (ext === '.doc' || ext === '.docx') { return 'fa-file-word'; }
+    if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff'].indexOf(ext) !== -1) { return 'fa-file-image'; }
+    return 'fa-file-lines';
+}
+
+function mgptWhyBad(file) {
+    if (MGPT_EXTS.indexOf(mgptExt(file.name)) === -1) { return 'type not supported'; }
+    if (file.size > MGPT_MAX_BYTES) { return mgptFmtSize(file.size) + ' — over the limit'; }
+    if (!file.size) { return 'file is empty'; }
+    return null;
+}
+
+function mgptPickFiles(fileList) {
+    var rejectedForCount = false;
+    Array.prototype.forEach.call(fileList, function (file) {
+        // De-duplicated by name+size: picking the same file twice would spend
+        // one of only four slots on a copy.
+        var dupe = mgptFiles.some(function (f) {
+            return f.file.name === file.name && f.file.size === file.size;
+        });
+        if (dupe) { return; }
+        if (mgptFiles.length >= MGPT_MAX_FILES) { rejectedForCount = true; return; }
+        mgptFiles.push({ file: file, why: mgptWhyBad(file) });
+    });
+    // The input is cleared so re-picking the same file after removing it works;
+    // a file input keeps its value otherwise and fires no change event.
+    document.getElementById('mgpt-files').value = '';
+    mgptRenderFiles();
+    if (rejectedForCount && window.VL) window.VL.toast('error', 'You can attach up to ' + MGPT_MAX_FILES + ' files per message.');
+}
+
+function mgptRemoveFile(index) {
+    mgptFiles.splice(index, 1);
+    mgptRenderFiles();
+}
+
+function mgptRenderFiles() {
+    var list = document.getElementById('mgpt-filelist');
+    var btn = document.getElementById('mgpt-attach-btn');
+    var actions = document.getElementById('mgpt-fileactions');
+    list.innerHTML = '';
+    mgptFiles.forEach(function (entry, index) {
+        var row = document.createElement('div');
+        row.className = 'vlx-mg-file' + (entry.why ? ' bad' : '');
+
+        var icon = document.createElement('i');
+        icon.className = 'fas ' + (entry.why ? 'fa-triangle-exclamation' : mgptFileIcon(entry.file.name));
+        var name = document.createElement('span');
+        name.className = 'vlx-mg-file-name';
+        // textContent, not innerHTML — a filename is user-supplied and could
+        // otherwise inject markup into this panel.
+        name.textContent = entry.file.name;
+        name.title = entry.file.name;
+        var meta = document.createElement('span');
+        meta.className = 'vlx-mg-file-meta';
+        meta.textContent = entry.why ? entry.why : mgptFmtSize(entry.file.size);
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'vlx-mg-filex';
+        remove.setAttribute('aria-label', 'Remove ' + entry.file.name);
+        remove.title = 'Remove';
+        remove.innerHTML = '&times;';
+        remove.addEventListener('click', function () { mgptRemoveFile(index); });
+
+        row.appendChild(icon);
+        row.appendChild(name);
+        row.appendChild(meta);
+        row.appendChild(remove);
+        list.appendChild(row);
+    });
+    btn.disabled = mgptFiles.length >= MGPT_MAX_FILES;
+    btn.innerHTML = mgptFiles.length
+        ? '<i class="fas fa-paperclip"></i><span class="vlx-mg-attach-label">' + mgptFiles.length + ' of ' + MGPT_MAX_FILES + ' attached</span>'
+        : '<i class="fas fa-paperclip"></i><span class="vlx-mg-attach-label">Attach</span>';
+    if (actions) {
+        actions.hidden = !mgptFiles.some(function (entry) { return !entry.why; });
+    }
+}
+
+/* Busy state for the AI Evaluate buttons.
+   Bound to the form's submit event on purpose: the previous version disabled
+   the button from its own onclick, and because submission is the button's
+   activation behaviour — which runs after click handlers — the browser found a
+   disabled submitter and never sent the POST. By the time 'submit' fires the
+   form data is already built, so disabling here is safe and still blocks a
+   double-submit. */
+(function () {
+    document.querySelectorAll('.vlx-eval-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var btn = form.querySelector('.vlx-cd-btn-ai');
+            if (!btn) { return; }
+            btn.disabled = true;
+            btn.innerHTML = '<span class="vlx-spin vlx-spin-w"></span>&nbsp;Evaluating…';
+        });
+    });
+}());
+
+/* Drag-and-drop anywhere on the drawer. dragenter/dragover both need
+   preventDefault or the browser navigates to the dropped file instead of
+   handing it over. Only file drags are reacted to, so dragging selected text
+   around inside the panel does not flash the overlay. */
+(function () {
+    var drawer = document.getElementById('mgpt-drawer');
+    var composer = document.getElementById('mgpt-composer');
+    if (!drawer || !composer) { return; }
+    var depth = 0;   // dragenter/leave fire per descendant; count to avoid flicker
+
+    function hasFiles(ev) {
+        var types = ev.dataTransfer && ev.dataTransfer.types;
+        return !!types && Array.prototype.indexOf.call(types, 'Files') !== -1;
+    }
+    function show() { drawer.classList.add('is-drop'); }
+    function hide() { depth = 0; drawer.classList.remove('is-drop'); }
+
+    drawer.addEventListener('dragenter', function (ev) {
+        if (!hasFiles(ev)) { return; }
+        ev.preventDefault(); depth++; show();
+    });
+    drawer.addEventListener('dragover', function (ev) {
+        if (!hasFiles(ev)) { return; }
+        ev.preventDefault();
+    });
+    drawer.addEventListener('dragleave', function (ev) {
+        if (!hasFiles(ev)) { return; }
+        depth--; if (depth <= 0) { hide(); }
+    });
+    drawer.addEventListener('drop', function (ev) {
+        if (!hasFiles(ev)) { return; }
+        ev.preventDefault(); hide();
+        if (ev.dataTransfer.files && ev.dataTransfer.files.length) {
+            mgptPickFiles(ev.dataTransfer.files);
+        }
+    });
+}());
+
+/* ── Scrolling ────────────────────────────────────────────────────────────
+ * #mgpt-body is the only scroller. A new turn only pulls the view along when
+ * the reader was already at the bottom; otherwise a "Jump to latest" pill
+ * appears, so reading an earlier answer is not interrupted by a later one.
+ */
+function mgptNearBottom() {
+    var body = document.getElementById('mgpt-body');
+    if (!body) { return true; }
+    return body.scrollHeight - body.scrollTop - body.clientHeight < 160;
+}
+
+function mgptScrollToEnd() {
+    var body = document.getElementById('mgpt-body');
+    if (body) { body.scrollTop = body.scrollHeight; }
+    if (window.mgptSyncJump) { window.mgptSyncJump(); }
+}
+
+/* A new ANSWER is scrolled to its own top rather than its bottom: a long
+   report should be read from the start, not from the last line. */
+function mgptScrollToTurn(row) {
+    var body = document.getElementById('mgpt-body');
+    if (!body || !row) { return; }
+    body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+    if (window.mgptSyncJump) { window.mgptSyncJump(); }
+}
+
+(function () {
+    var body = document.getElementById('mgpt-body');
+    var jump = document.getElementById('mgpt-jump');
+    if (!body || !jump) { return; }
+    function sync() {
+        var gap = body.scrollHeight - body.scrollTop - body.clientHeight;
+        var hasTurns = !!document.querySelector('#mgpt-thread .vlx-mg-turn');
+        jump.hidden = !hasTurns || gap < 160;
+    }
+    window.mgptSyncJump = sync;
+    body.addEventListener('scroll', sync, { passive: true });
+    jump.addEventListener('click', function () {
+        body.scrollTo({ top: body.scrollHeight, behavior: 'smooth' });
+    });
+}());
+
+/* ── Asking ───────────────────────────────────────────────────────────────
+ * While a request is out the Ask button becomes Stop. Stopping aborts the
+ * fetch so the panel is usable again immediately; the server may still finish
+ * the call it already started, which is why the question and any attached
+ * files are kept in the box rather than discarded.
+ */
+var mgptInflight = null;
+
+function mgptSetBusy(on) {
+    var btn = document.getElementById('mgpt-btn');
+    var drawer = document.getElementById('mgpt-drawer');
+    var status = document.getElementById('mgpt-status-text');
+    if (btn) {
+        btn.classList.toggle('is-stop', on);
+        btn.innerHTML = on
+            ? '<i class="fas fa-stop"></i><span>Stop</span>'
+            : '<i class="fas fa-paper-plane"></i><span>Ask</span>';
+        btn.setAttribute('aria-label', on ? 'Stop waiting for the answer' : 'Ask Meril GPT');
+    }
+    if (drawer) {
+        drawer.classList.toggle('is-busy', on);
+        drawer.setAttribute('aria-busy', on ? 'true' : 'false');
+    }
+    if (status) {
+        status.textContent = on ? 'Thinking…' : (status.getAttribute('data-idle') || '');
+    }
+}
+
+function mgptStop() {
+    if (mgptInflight) { mgptInflight.abort(); }
+}
+
+/* The in-thread "working" bubble. What it says is only what is true: what is
+ * being read, and how long it has been. */
+function mgptBrandAvatar(isError) {
+    var avatar = document.createElement('span');
+    avatar.className = 'vlx-mg-avatar' + (isError ? ' vlx-mg-avatar--err' : '');
+    var logo = document.createElement('img');
+    logo.src = document.getElementById('mgpt-drawer').dataset.merilLogo;
+    logo.alt = 'Meril';
+    avatar.appendChild(logo);
+    return avatar;
+}
+
+function mgptPending(label) {
+    var thread = document.getElementById('mgpt-thread');
+    var row = document.createElement('div');
+    row.className = 'vlx-mg-turn vlx-mg-turn--bot';
+    row.setAttribute('role', 'status');
+
+    var avatar = mgptBrandAvatar(false);
+    var col = document.createElement('div');
+    col.className = 'vlx-mg-col';
+    var bubble = document.createElement('div');
+    bubble.className = 'vlx-mg-bubble vlx-gpt-bubble vlx-mg-pending';
+
+    var dots = document.createElement('span');
+    dots.className = 'vlx-mg-dots';
+    dots.innerHTML = '<span></span><span></span><span></span>';
+    var text = document.createElement('span');
+    text.textContent = label;
+    var elapsed = document.createElement('span');
+    elapsed.className = 'vlx-mg-elapsed';
+    elapsed.textContent = '0s';
+
+    bubble.appendChild(dots);
+    bubble.appendChild(text);
+    bubble.appendChild(elapsed);
+    col.appendChild(bubble);
+    row.appendChild(avatar);
+    row.appendChild(col);
+    thread.appendChild(row);
+    mgptScrollToEnd();
+
+    var started = Date.now();
+    var timer = setInterval(function () {
+        elapsed.textContent = Math.round((Date.now() - started) / 1000) + 's';
+    }, 1000);
+
+    return {
+        remove: function () {
+            clearInterval(timer);
+            if (row.parentNode) { row.parentNode.removeChild(row); }
+        }
+    };
+}
+
+function mgptAsk() {
+    if (mgptInflight) { mgptStop(); return; }
+
+    var q = document.getElementById('mgpt-q');
+    var thread = document.getElementById('mgpt-thread');
+    var question = q.value.trim();
+    var good = mgptFiles.filter(function (entry) { return !entry.why; });
+
+    // A question is optional when something is attached — the server supplies a
+    // default task in that case (see ask_meril_gpt).
+    if (!question && !good.length) { q.focus(); return; }
+
+    var scope = document.querySelector('.vlx-mg-scope');
+    var requests = scope ? scope.getAttribute('data-requests') : '';
+    var bids = scope ? scope.getAttribute('data-bids') : '';
+    var selected = document.querySelectorAll('.vlx-report-pick input:checked').length;
+    var label;
+    if (good.length) {
+        label = 'Reading your ' + good.length + (good.length === 1 ? ' file' : ' files') + ' and the bids…';
+    } else if (selected) {
+        label = 'Reading the ' + selected + ' selected request' + (selected === 1 ? '' : 's') + '…';
+    } else if (bids && bids !== '0') {
+        label = 'Reading ' + bids + ' bid' + (bids === '1' ? '' : 's') + ' across ' + requests + ' request' + (requests === '1' ? '' : 's') + '…';
+    } else {
+        label = 'Working on it…';
+    }
+
+    var welcome = thread.querySelector('.vlx-mg-welcome');
+    if (welcome) { welcome.remove(); }
+
+    mgptAppendTurn(
+        'user',
+        question || ('Attached ' + good.length + (good.length === 1 ? ' file' : ' files')),
+        false, null, null, null, { synthetic: !question },
+    );
+    var pending = mgptPending(label);
+    mgptSetBusy(true);
+
+    var controller = new AbortController();
+    mgptInflight = controller;
+
+    // FormData, not URLSearchParams — and deliberately no Content-Type header:
+    // the browser has to set it so it can include the multipart boundary.
+    var body = new FormData();
+    body.set('question', question);
+    var activeFilters = new URLSearchParams(window.location.search);
+    body.set('filters', JSON.stringify({
+        q: activeFilters.get('q') || '', country: activeFilters.get('country') || '',
+        continent: activeFilters.get('continent') || '', month: activeFilters.get('month') || '',
+        year: activeFilters.get('year') || '', currency: activeFilters.get('currency') || '',
+        /* A one-request screen (compare, evaluation, bid detail) has no ?focus=
+           in its URL; its scope bar carries data-focus instead. */
+        focus: activeFilters.get('focus') || (scope && scope.getAttribute('data-focus')) || '',
+        request_status: activeFilters.get('request_status') || ''
+    }));
+    document.querySelectorAll('.vlx-report-pick input:checked').forEach(function (input) { body.append('selected_rfis', input.value); });
+    /* Threading. Without this every question opened a fresh conversation and
+       the recent-chats list filled with one-turn stubs. */
+    if (mgptConversationId) { body.set('conversation_id', mgptConversationId); }
+    good.forEach(function (entry) { body.append('files', entry.file); });
+
+    fetch("{% url 'vendorlink:merilgpt_ask' %}", {
+        method: 'POST',
+        headers: { 'X-CSRFToken': cdGetCsrf() },
+        body: body,
+        signal: controller.signal,
+    })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+            pending.remove();
+            (res.data.file_errors || []).forEach(function (message) {
+                if (window.VL) window.VL.toast('error', message);
+            });
+            if (res.ok) {
+                mgptAppendTurn(
+                    'bot', res.data.answer, true,
+                    res.data.report, res.data.sources_label, res.data.source,
+                    { files: res.data.files, fileErrors: res.data.file_errors },
+                );
+                if (res.data.conversation_id) {
+                    mgptConversationId = res.data.conversation_id;
+                    /* Reloaded only while the list is open: a hidden panel does
+                       not need refreshing, and this fires on every answer. */
+                    var hist = document.getElementById('mgpt-hist');
+                    if (hist && !hist.hidden) { mgptLoadHistory(); }
+                }
+                q.value = '';
+                mgptAutosize();
+                mgptFiles = [];
+                mgptRenderFiles();
+            } else {
+                var message = res.data.error || 'Meril GPT could not answer that — try again.';
+                if (window.VL) window.VL.toast('error', message);
+                mgptAppendError(message, res.data.file_errors);
+            }
+        })
+        .catch(function (err) {
+            pending.remove();
+            if (err && err.name === 'AbortError') {
+                mgptAppendNote('Stopped. Your question is still in the box if you want to change it or send it again.');
+                return;
+            }
+            var message = 'Could not reach Meril GPT — check your connection and try again.';
+            if (window.VL) window.VL.toast('error', message);
+            mgptAppendError(message);
+        })
+        .finally(function () {
+            mgptInflight = null;
+            mgptSetBusy(false);
+        });
+}
+
+/* ── Conversation rendering ───────────────────────────────────────────────
+ * The model's own words are the only thing rendered as markup (through
+ * mgptRenderMarkdown, which escapes first). User text, filenames, labels and
+ * error messages all go in as textContent.
+ */
+var MGPT_SOURCE_LABELS = {
+    portal: 'Answered from VendorLink data',
+    document: 'Answered from your attached file',
+    general: 'Answered from general knowledge — not portal data',
+    both: 'Answered from your file and VendorLink data'
+};
+var MGPT_SOURCE_ICONS = {
+    portal: 'fa-database',
+    document: 'fa-file-lines',
+    general: 'fa-globe',
+    both: 'fa-layer-group'
+};
+
+function mgptCopy(text) {
+    function done() { if (window.VL) window.VL.toast('success', 'Answer copied'); }
+    function fail() { if (window.VL) window.VL.toast('error', 'Could not copy — select the text and copy it manually.'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text || '').then(done, fail);
+    } else {
+        fail();
+    }
+}
+
+function mgptRegenerate(row) {
+    if (mgptInflight) { return; }
+    var prev = row.previousElementSibling;
+    while (prev && !prev.classList.contains('vlx-mg-turn--user')) { prev = prev.previousElementSibling; }
+    if (!prev || prev.getAttribute('data-synthetic') === '1') {
+        if (window.VL) window.VL.toast('error', 'There is no written question to regenerate. Type one and press Ask.');
+        return;
+    }
+    var bubble = prev.querySelector('.vlx-mg-bubble');
+    document.getElementById('mgpt-q').value = bubble ? bubble.textContent : '';
+    mgptAutosize();
+    mgptAsk();
+}
+
+/* What was read, as chips under the answer — including any file that was
+ * truncated, which changes how far the answer can be trusted. */
+function mgptReadStrip(files, fileErrors) {
+    var chips = [];
+    (files || []).forEach(function (f) {
+        var warn = f.truncated || (f.notes && f.notes.length);
+        chips.push({
+            warn: warn,
+            text: f.name + ' · ' + f.size + (f.truncated ? ' · excerpt only' : ''),
+            notes: (f.notes || []).join('; ')
+        });
+    });
+    (fileErrors || []).forEach(function (message) {
+        chips.push({ warn: true, text: message, notes: '' });
+    });
+    if (!chips.length) { return null; }
+
+    var strip = document.createElement('div');
+    strip.className = 'vlx-mg-readstrip';
+    chips.forEach(function (chip) {
+        var el = document.createElement('span');
+        el.className = 'vlx-mg-readchip' + (chip.warn ? ' warn' : '');
+        var icon = document.createElement('i');
+        icon.className = 'fas ' + (chip.warn ? 'fa-circle-exclamation' : 'fa-circle-check');
+        var text = document.createElement('span');
+        text.textContent = chip.text;
+        el.appendChild(icon);
+        el.appendChild(text);
+        if (chip.notes) { el.title = chip.notes; }
+        strip.appendChild(el);
+    });
+    return strip;
+}
+
+function mgptAppendTurn(who, text, asMarkdown, report, sourcesLabel, answerSource, extra) {
+    var thread = document.getElementById('mgpt-thread');
+    if (!thread) { return; }
+    extra = extra || {};
+    var stick = mgptNearBottom();
+
+    var row = document.createElement('div');
+    row.className = 'vlx-mg-turn vlx-mg-turn--' + who;
+    if (extra.synthetic) { row.setAttribute('data-synthetic', '1'); }
+    var col = document.createElement('div');
+    col.className = 'vlx-mg-col';
+
+    /* vlx-gpt-bubble is kept alongside the new class because vl-gptreport.css
+       may scope rules to it; vendorlink-gpt.css re-declares every property the
+       old rule set. */
+    var bubble = document.createElement('div');
+    bubble.className = 'vlx-mg-bubble vlx-gpt-bubble';
+    if (asMarkdown) {
+        bubble.innerHTML = mgptRenderMarkdown(text || '');
+    } else {
+        /* textContent, not innerHTML: this is the user's own words coming back
+           out of an input, and rendering it as markup would be a stored-XSS
+           hole on their own screen. */
+        bubble.textContent = text || '';
+    }
+
+    /* The structured report: tables, charts, KPIs and a CSV button.
+     *
+     * VL.renderReport already builds every part of this and is used by the
+     * chat panel on four other screens — this one asked the model for a table
+     * and a chart on every request (see GPT_ANSWER_SCHEMA) and then dropped
+     * the result, which is why "show me that as a table" produced prose.
+     *
+     * Guarded because the library is a separate file: if it failed to load,
+     * saying so beats leaving a silent gap the reader would take for "there
+     * was nothing to show". */
+    if (report) {
+        if (window.VL && typeof window.VL.renderReport === 'function') {
+            var card = window.VL.renderReport(report);
+            if (card) {
+                /* Marks this as a chat card, which is what vl-gptreport.css
+                   scopes on. The class has to live on the CARD rather than on
+                   the bubble around it: expanding moves the card to <body> so
+                   that position:fixed resolves against the viewport instead of
+                   the transformed drawer, and a rule scoped to the bubble
+                   stops matching the instant it moves. */
+                card.classList.add('vl-chatcard');
+                bubble.appendChild(card);
+            }
+        } else {
+            var warn = document.createElement('div');
+            warn.className = 'vl-meta';
+            warn.textContent = 'A table or chart came back but could not be drawn — '
+                + 'the report library did not load. Reload the page and ask again.';
+            bubble.appendChild(warn);
+        }
+    }
+
+    /* Which of the three sources answered. Shown because the alternative is the
+     * reader guessing: a mis-route is visible as a mis-route rather than as a
+     * model that makes things up. */
+    if (answerSource && MGPT_SOURCE_LABELS[answerSource]) {
+        var srcChip = document.createElement('div');
+        srcChip.className = 'vlx-mg-source';
+        var srcIcon = document.createElement('i');
+        srcIcon.className = 'fas ' + (MGPT_SOURCE_ICONS[answerSource] || 'fa-circle-info');
+        var srcText = document.createElement('span');
+        srcText.textContent = MGPT_SOURCE_LABELS[answerSource];
+        srcChip.appendChild(srcIcon);
+        srcChip.appendChild(srcText);
+        bubble.insertBefore(srcChip, bubble.firstChild);
+    }
+
+    if (sourcesLabel) {
+        var src = document.createElement('div');
+        src.className = 'vlx-mg-sources';
+        var lead = document.createElement('b');
+        lead.textContent = 'From your documents: ';
+        src.appendChild(lead);
+        /* textContent: these are filenames the user chose. */
+        src.appendChild(document.createTextNode(sourcesLabel));
+        bubble.appendChild(src);
+    }
+
+    col.appendChild(bubble);
+
+    if (who === 'bot') {
+        var avatar = mgptBrandAvatar(false);
+        row.appendChild(avatar);
+
+        var strip = mgptReadStrip(extra.files, extra.fileErrors);
+        if (strip) { col.appendChild(strip); }
+
+        var actions = document.createElement('div');
+        actions.className = 'vlx-mg-actionsrow';
+
+        var copy = document.createElement('button');
+        copy.type = 'button'; copy.className = 'vlx-mg-iconbtn';
+        copy.title = 'Copy answer'; copy.setAttribute('aria-label', 'Copy answer');
+        copy.innerHTML = '<i class="fas fa-copy"></i>';
+        copy.addEventListener('click', function () { mgptCopy(text); });
+        actions.appendChild(copy);
+
+        var regen = document.createElement('button');
+        regen.type = 'button'; regen.className = 'vlx-mg-iconbtn';
+        regen.title = 'Ask again'; regen.setAttribute('aria-label', 'Ask this question again');
+        regen.innerHTML = '<i class="fas fa-rotate-right"></i>';
+        regen.addEventListener('click', function () { mgptRegenerate(row); });
+        actions.appendChild(regen);
+
+        [['What risks should we review?', 'Which risks should we review in these bids?'],
+         ['Compare the next best option', 'Compare the next best priced vendor for the open requests.']].forEach(function (item) {
+            var follow = document.createElement('button');
+            follow.type = 'button'; follow.className = 'vlx-mg-chip'; follow.textContent = item[0];
+            follow.addEventListener('click', function () {
+                if (mgptInflight) { return; }
+                document.getElementById('mgpt-q').value = item[1];
+                mgptAutosize();
+                mgptAsk();
+            });
+            actions.appendChild(follow);
+        });
+
+        var review = document.createElement('span');
+        review.className = 'vlx-mg-review';
+        review.textContent = 'AI-generated · review before use';
+        actions.appendChild(review);
+        col.appendChild(actions);
+    }
+
+    row.appendChild(col);
+    thread.appendChild(row);
+
+    if (who === 'user' || stick) {
+        if (who === 'bot') { mgptScrollToTurn(row); } else { mgptScrollToEnd(); }
+    } else if (window.mgptSyncJump) {
+        window.mgptSyncJump();
+    }
+}
+
+function mgptAppendError(message, fileErrors) {
+    var thread = document.getElementById('mgpt-thread');
+    if (!thread) { return; }
+
+    var row = document.createElement('div');
+    row.className = 'vlx-mg-turn vlx-mg-turn--bot';
+    var avatar = mgptBrandAvatar(true);
+    var col = document.createElement('div');
+    col.className = 'vlx-mg-col';
+    var bubble = document.createElement('div');
+    bubble.className = 'vlx-mg-bubble vlx-gpt-bubble vlx-mg-bubble--err';
+    bubble.setAttribute('role', 'alert');
+
+    var text = document.createElement('div');
+    text.textContent = message;
+    bubble.appendChild(text);
+
+    if (fileErrors && fileErrors.length) {
+        var list = document.createElement('ul');
+        fileErrors.forEach(function (item) {
+            var li = document.createElement('li');
+            li.textContent = item;
+            list.appendChild(li);
+        });
+        bubble.appendChild(list);
+    }
+
+    var retry = document.createElement('button');
+    retry.type = 'button'; retry.className = 'vlx-mg-chip'; retry.textContent = 'Retry';
+    retry.addEventListener('click', function () {
+        /* The failed attempt is removed first so a retry does not leave a
+           duplicate of the question and an error above the new answer. */
+        var prev = row.previousElementSibling;
+        if (prev && prev.classList.contains('vlx-mg-turn--user')) { prev.remove(); }
+        row.remove();
+        mgptAsk();
+    });
+    bubble.appendChild(retry);
+
+    col.appendChild(bubble);
+    row.appendChild(avatar);
+    row.appendChild(col);
+    thread.appendChild(row);
+    mgptScrollToEnd();
+}
+
+function mgptAppendNote(text) {
+    var thread = document.getElementById('mgpt-thread');
+    if (!thread) { return; }
+    var note = document.createElement('div');
+    note.className = 'vlx-mg-note';
+    note.textContent = text;
+    thread.appendChild(note);
+    mgptScrollToEnd();
+}
+
+/* The empty state is rendered once by the server (it carries counts and
+   findings), so it is snapshotted here and restored by "New" rather than
+   rebuilt from strings. */
+var mgptWelcomeHTML = '';
+(function () {
+    var welcome = document.querySelector('#mgpt-thread .vlx-mg-welcome');
+    mgptWelcomeHTML = welcome ? welcome.outerHTML : '';
+}());
+
+(function () {
+    var input = document.getElementById('mgpt-q');
+    if (!input) return;
+    input.addEventListener('input', mgptAutosize);
+    input.addEventListener('keydown', function (ev) {
+        /* isComposing: Enter while choosing an IME candidate must not send. */
+        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+            ev.preventDefault();
+            if (!mgptInflight) { mgptAsk(); }
+        }
+    });
+}());
+
+function mgptNewChat(keepHistory) {
+    if (mgptInflight) { mgptStop(); }
+    mgptConversationId = null;
+    var thread = document.getElementById('mgpt-thread');
+    if (thread) { thread.innerHTML = mgptWelcomeHTML; }
+    var body = document.getElementById('mgpt-body');
+    if (body) { body.scrollTop = 0; }
+    if (window.mgptSyncJump) { window.mgptSyncJump(); }
+    if (keepHistory !== true) { mgptCloseHistory(); }
+    var q = document.getElementById('mgpt-q');
+    if (q) { q.value = ''; mgptAutosize(); q.focus(); }
+    mgptMarkActiveChat();
+}
+
+/* ── Recent chats ────────────────────────────────────────────────────────────
+ * The drawer keeps one thread at a time and remembers which, so follow-up
+ * questions land in the same conversation. The list is capped server-side at
+ * GptConversation.KEEP_RECENT and anything older is deleted, so what is shown
+ * here is the entire stored history rather than a page of it.
+ * ------------------------------------------------------------------------- */
+var mgptConversationId = null;
+var mgptHistRows = [];
+
+function mgptCloseHistory() {
+    var panel = document.getElementById('mgpt-hist');
+    var btn = document.getElementById('mgpt-hist-btn');
+    if (panel) { panel.hidden = true; }
+    if (btn) { btn.setAttribute('aria-pressed', 'false'); }
+}
+
+function mgptToggleHistory() {
+    var panel = document.getElementById('mgpt-hist');
+    var btn = document.getElementById('mgpt-hist-btn');
+    if (!panel) { return; }
+    var opening = panel.hidden;
+    panel.hidden = !opening;
+    btn.setAttribute('aria-pressed', String(opening));
+    if (opening) {
+        var search = document.getElementById('mgpt-hist-q');
+        if (search) { search.value = ''; }
+        mgptLoadHistory();
+        if (search) { setTimeout(function () { search.focus(); }, 60); }
+    }
+}
+
+function mgptBucket(iso) {
+    var d = new Date(iso);
+    var n = new Date();
+    function day(x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); }
+    var diff = Math.round((day(n) - day(d)) / 86400000);
+    if (diff <= 0) { return 'Today'; }
+    return diff === 1 ? 'Yesterday' : 'Earlier';
+}
+
+function mgptLoadHistory() {
+    var list = document.getElementById('mgpt-hist-list');
+    var note = document.getElementById('mgpt-hist-note');
+    if (!list) { return; }
+    list.innerHTML = '<div class="vlx-mg-hist-empty">Loading…</div>';
+    fetch("{% url 'vendorlink:merilgpt_conversations' %}")
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            mgptHistRows = data.conversations || [];
+            if (note) {
+                note.textContent = data.kept ? ('last ' + data.kept + ' kept') : '';
+            }
+            mgptRenderHistory();
+        })
+        .catch(function () {
+            /* History is a convenience. It must never take the chat down with
+               it, so a failure leaves the composer working. */
+            list.innerHTML = '<div class="vlx-mg-hist-empty">Could not load your chats.</div>';
+        });
+}
+
+function mgptRenderHistory() {
+    var list = document.getElementById('mgpt-hist-list');
+    var search = document.getElementById('mgpt-hist-q');
+    if (!list) { return; }
+    var term = ((search && search.value) || '').trim().toLowerCase();
+    var rows = mgptHistRows.filter(function (c) {
+        return !term || (c.title || 'Untitled').toLowerCase().indexOf(term) !== -1;
+    });
+    list.innerHTML = '';
+
+    if (!mgptHistRows.length) {
+        list.innerHTML = '<div class="vlx-mg-hist-empty">No earlier chats yet.</div>';
+        return;
+    }
+    if (!rows.length) {
+        var none = document.createElement('div');
+        none.className = 'vlx-mg-hist-empty';
+        none.textContent = 'No chats match \u201c' + term + '\u201d.';
+        list.appendChild(none);
+        return;
+    }
+
+    var lastBucket = '';
+    rows.forEach(function (c) {
+        var bucket = mgptBucket(c.updated_at);
+        if (bucket !== lastBucket) {
+            var head = document.createElement('div');
+            head.className = 'vlx-mg-hist-group';
+            head.textContent = bucket;
+            list.appendChild(head);
+            lastBucket = bucket;
+        }
+
+        var row = document.createElement('div');
+        row.className = 'vlx-mg-hist-row';
+        row.dataset.chatId = c.id;
+
+        var open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'vlx-mg-hist-open';
+        var title = document.createElement('span');
+        title.textContent = c.title || 'Untitled';
+        var when = document.createElement('small');
+        var stamp = new Date(c.updated_at);
+        when.textContent = (bucket === 'Today'
+            ? stamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : stamp.toLocaleDateString())
+            + ' · ' + c.turns + (c.turns === 1 ? ' msg' : ' msgs');
+        open.appendChild(title);
+        open.appendChild(when);
+        open.addEventListener('click', function () { mgptOpenChat(c.id); });
+
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'vlx-mg-hist-del';
+        del.title = 'Delete this chat';
+        del.setAttribute('aria-label', 'Delete chat: ' + (c.title || 'Untitled'));
+        del.innerHTML = '<i class="fas fa-trash-can"></i>';
+        del.addEventListener('click', function () { mgptDeleteChat(c.id); });
+
+        row.appendChild(open);
+        row.appendChild(del);
+        list.appendChild(row);
+    });
+    mgptMarkActiveChat();
+}
+
+(function () {
+    var search = document.getElementById('mgpt-hist-q');
+    if (search) { search.addEventListener('input', mgptRenderHistory); }
+}());
+
+function mgptMarkActiveChat() {
+    Array.prototype.forEach.call(
+        document.querySelectorAll('#mgpt-hist-list .vlx-mg-hist-row'),
+        function (row) {
+            row.classList.toggle(
+                'is-active', String(mgptConversationId) === row.dataset.chatId);
+        });
+}
+
+function mgptOpenChat(id) {
+    fetch("{% url 'vendorlink:merilgpt_conversations' %}" + id + '/')
+        .then(function (r) {
+            if (!r.ok) { throw new Error('not found'); }
+            return r.json();
+        })
+        .then(function (data) {
+            mgptConversationId = data.id;
+            var thread = document.getElementById('mgpt-thread');
+            thread.innerHTML = '';
+            if (!data.messages.length) { thread.innerHTML = mgptWelcomeHTML; }
+            data.messages.forEach(function (m) {
+                var isUser = m.role === 'user';
+                /* A question-less upload is stored with an empty body; show what
+                   was attached instead of an empty bubble. */
+                var body = m.body || (isUser ? (m.attachments ? 'Attached: ' + m.attachments : '(no text)') : '');
+                /* Reopened threads redraw their tables and charts too: the
+                   report was already stored on the message, and replaying only
+                   the prose made a reopened chat look poorer than the live
+                   one. No sources label on replay — which documents retrieval
+                   picked was never stored — but the answer source was, so the
+                   chip survives a reload. */
+                mgptAppendTurn(
+                    isUser ? 'user' : 'bot', body,
+                    !isUser, isUser ? null : m.report,
+                    null, isUser ? null : m.source,
+                    { synthetic: isUser && !m.body },
+                );
+            });
+            mgptCloseHistory();
+            mgptScrollToEnd();
+            mgptMarkActiveChat();
+        })
+        .catch(function () {
+            var list = document.getElementById('mgpt-hist-list');
+            if (list) {
+                list.innerHTML = '<div class="vlx-mg-hist-empty">'
+                    + 'That chat is no longer available.</div>';
+            }
+        });
+}
+
+function mgptDeleteChat(id) {
+    /* The in-page dialog is callback-driven, so the work moves into a named
+       function both paths can call. The native confirm() stays as a fallback
+       for the case where vl-confirm.js has not loaded: losing the delete
+       entirely would be worse than an ugly prompt. */
+    if (window.VLConfirm) {
+        window.VLConfirm.open({
+            message: 'Delete this chat? This cannot be undone.',
+            action: 'Delete chat',
+            tone: 'danger',
+        }, function () { mgptDeleteChatConfirmed(id); });
+        return;
+    }
+    if (window.confirm('Delete this chat? This cannot be undone.')) {
+        mgptDeleteChatConfirmed(id);
+    }
+}
+
+function mgptDeleteChatConfirmed(id) {
+    fetch("{% url 'vendorlink:merilgpt_conversations' %}" + id + '/delete/', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': cdGetCsrf() },
+    })
+        .then(function () {
+            /* Deleting the thread on screen leaves the drawer holding an id
+               that no longer exists, so it is reset rather than left to fail
+               on the next question. History stays open: the user is in it. */
+            if (String(mgptConversationId) === String(id)) { mgptNewChat(true); }
+            mgptLoadHistory();
+        })
+        .catch(function () { mgptLoadHistory(); });
+}
+</script>

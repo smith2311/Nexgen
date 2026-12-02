@@ -1,0 +1,934 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script src="{% static 'js/device-timezone.js' %}"></script>{# so the first page after signing in is in the right zone #}
+    <title>NexGen Automation | SSO Login</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="{% static 'css/helvetica-neue-fonts.css' %}">
+    {% if signed_out_name %}<link rel="stylesheet" href="{% static 'css/dashboard-intro.css' %}">{% endif %}
+
+    <style>
+        :root {
+            --primary: #0076c8;
+            --primary-dark: #005a9e;
+            --primary-light: #00a0e3;
+            --accent: #00b5e2;
+            --bg-body: linear-gradient(135deg, #0076c8 0%, #00b5e2 60%, #0093d0 100%);
+            --text-main: #1f2937;
+            --text-muted: #6b7280;
+            --error: #dc2626;
+            --border-color: #e5e7eb;
+            --shadow-soft: 0 25px 60px rgba(0, 0, 0, 0.15);
+            --zoho-red: #e42527;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* ── The page: a dark Meril-blue night, a faint grid, two soft lights ── */
+        html {
+            min-height: 100%;
+            background: #041427;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            color: #e8f4ff;
+            min-height: 100vh;
+            background:
+                radial-gradient(900px 620px at 16% 6%, rgba(0, 118, 200, 0.30), transparent 62%),
+                radial-gradient(820px 620px at 90% 96%, rgba(91, 75, 219, 0.22), transparent 62%),
+                linear-gradient(160deg, #041427 0%, #062243 52%, #041a33 100%) fixed;
+        }
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            transition: opacity 0.8s ease;
+            background-image:
+                linear-gradient(rgba(124, 196, 255, 0.055) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(124, 196, 255, 0.055) 1px, transparent 1px);
+            background-size: 44px 44px;
+            -webkit-mask-image: radial-gradient(ellipse 75% 70% at 32% 45%, #000 25%, transparent 85%);
+                    mask-image: radial-gradient(ellipse 75% 70% at 32% 45%, #000 25%, transparent 85%);
+        }
+
+        /* The honeycomb that answers the pointer (js/login-field.js): it takes over from the CSS grid
+           once it has drawn, and the grid stays wherever it can't run */
+        #nxField {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.8s ease;
+        }
+
+        .nx-field-live #nxField { opacity: 1; }
+        .nx-field-live body::before { opacity: 0; }
+
+        @media (prefers-reduced-motion: reduce) {
+            #nxField { display: none; }
+        }
+
+        /* Wide screens: the story on the left, the card on the right */
+        .nx-page {
+            position: relative;
+            z-index: 1;
+            min-height: 100vh;
+            max-width: 1520px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+            align-items: center;
+            gap: clamp(32px, 4.5vw, 80px);
+            padding: clamp(24px, 3.5vw, 48px) clamp(20px, 4.5vw, 72px);
+        }
+
+        .nx-hero {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .nx-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .nx-brand img {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            box-shadow: 0 6px 22px rgba(0, 118, 200, 0.40);
+        }
+
+        .nx-brand strong {
+            display: block;
+            font-size: 17px;
+            font-weight: 600;
+            color: #ffffff;
+        }
+
+        .nx-title {
+            margin-top: 8px;
+            font-size: clamp(26px, 3vw, 44px);
+            line-height: 1.12;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            color: #ffffff;
+        }
+
+        .nx-title em {
+            font-style: normal;
+            background: linear-gradient(90deg, #5fd4f5, #9db8ff);
+            -webkit-background-clip: text;
+                    background-clip: text;
+            color: transparent;
+        }
+
+        .nx-sub {
+            max-width: 58ch;
+            font-size: clamp(14px, 1.1vw, 16px);
+            line-height: 1.6;
+            color: rgba(200, 226, 250, 0.74);
+        }
+
+        /* The illustration (_login_stage.html, js/login-stage.js) */
+        .nx-stage {
+            width: 100%;
+        }
+
+        .nx-stage-svg {
+            display: block;
+            width: 100%;
+            height: auto;
+            max-height: min(44vh, 380px);
+        }
+
+        .nx-flow-base {
+            stroke-width: 6;
+            stroke-opacity: 0.10;
+        }
+
+        .nx-flow {
+            stroke-width: 1.6;
+            stroke-opacity: 0.75;
+            stroke-dasharray: 3 7;
+        }
+
+        /* What NexGen covers: the same four areas as the illustration, in its colours */
+        .nx-tiles {
+            list-style: none;
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .nx-tile {
+            --c: #5fd4f5;
+            padding: 14px 14px 15px;
+            border: 1px solid rgba(140, 200, 255, 0.16);
+            border-radius: 14px;
+            background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+        }
+
+        .nx-ship { --c: #4aa8ff; }
+        .nx-finance { --c: #a08cff; }
+        .nx-people { --c: #3fd3b6; }
+
+        .nx-tile-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+
+        .nx-tile-ico {
+            display: grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.07);
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+            color: var(--c);
+        }
+
+        .nx-tile-ico svg {
+            width: 16px;
+            height: 16px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .nx-tile-no {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            color: var(--c);
+        }
+
+        .nx-tile strong {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #ffffff;
+        }
+
+        .nx-tile p {
+            font-size: 12.5px;
+            line-height: 1.5;
+            color: rgba(200, 226, 250, 0.70);
+        }
+
+        .nx-foot {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px 18px;
+            font-size: 12px;
+            color: rgba(190, 222, 250, 0.62);
+        }
+
+        .nx-foot a {
+            color: rgba(220, 240, 255, 0.88);
+            text-decoration: none;
+        }
+
+        .nx-foot a:hover {
+            color: #ffffff;
+            text-decoration: underline;
+        }
+
+        /* Copyright and credit stacked in one column, so both lines share a
+           left edge beside the pause button instead of the credit wrapping
+           back under it. */
+        .nx-legal {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            min-width: 0;
+        }
+
+        /* A step quieter than the copyright above it */
+        .nx-credit {
+            font-size: 11px;
+            letter-spacing: 0.02em;
+            color: rgba(190, 222, 250, 0.50);
+        }
+
+        .nx-pause {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 36px;
+            padding: 0 14px;
+            border: 1px solid rgba(140, 200, 255, 0.18);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #e8f4ff;
+            font: inherit;
+            font-size: 12.5px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .nx-pause[hidden] { display: none; }
+        .nx-pause:hover { background: rgba(255, 255, 255, 0.10); }
+        .nx-pause:focus-visible { outline: 2px solid #5fd4f5; outline-offset: 2px; }
+        .nx-pause svg { width: 12px; height: 12px; fill: currentColor; }
+        .nx-pause .nx-play-ico, .nx-pause.is-paused .nx-pause-ico { display: none; }
+        .nx-pause.is-paused .nx-play-ico { display: inline; }
+
+        .nx-auth {
+            display: flex;
+            justify-content: center;
+        }
+
+        .login-shell {
+            width: 100%;
+            max-width: 440px;
+            border-radius: 20px;
+            background: #ffffff;
+            color: var(--text-main);
+            box-shadow: 0 30px 80px rgba(0, 6, 20, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+            /* overflow: hidden left off: it would flatten the flip card's 3D */
+        }
+
+        /* ── The sign-in card: Zoho SSO on the front, username and password on the back ── */
+        .flip-card-container {
+            perspective: 1400px;
+            min-height: 470px;
+        }
+
+        .flip-card {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transform-style: preserve-3d;
+            transition: transform 0.65s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Its own height: the faces inside are positioned absolutely, so nothing else gives it one */
+        .flip-card {
+            min-height: inherit;
+        }
+
+        .flip-card.flipped {
+            transform: rotateY(180deg);
+        }
+
+        .flip-card-front,
+        .flip-card-back {
+            position: absolute;
+            inset: 0;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            padding: 36px 36px;
+            background: #ffffff;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            overflow-y: auto;
+            border-radius: 20px;
+        }
+
+        .flip-card-back {
+            transform: rotateY(180deg);
+        }
+
+        /* Password form fields */
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            font-weight: 500;
+            color: #374151;
+            margin-bottom: 6px;
+        }
+
+        .form-group input[type="text"],
+        .form-group input[type="password"] {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1.5px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 14px;
+            font-family: inherit;
+            color: var(--text-main);
+            background: #fff;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            outline: none;
+            box-sizing: border-box;
+        }
+
+        .form-group input[type="text"]:focus,
+        .form-group input[type="password"]:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(0, 118, 200, 0.12);
+        }
+
+        .btn-submit {
+            width: 100%;
+            padding: 13px;
+            background: linear-gradient(135deg, var(--primary), var(--primary-light));
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 20px rgba(0, 118, 200, 0.25);
+            margin-top: 4px;
+        }
+
+        .btn-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 32px rgba(0, 118, 200, 0.35);
+        }
+
+        .btn-submit:active {
+            transform: translateY(0);
+        }
+
+        .back-to-sso {
+            margin-top: 14px;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 13px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            justify-content: center;
+            width: 100%;
+            padding: 6px;
+            font-family: inherit;
+            transition: color 0.2s;
+        }
+
+        .back-to-sso:hover {
+            color: var(--primary);
+        }
+
+        .dev-warning {
+            margin-top: 16px;
+            padding: 10px 12px;
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            border-radius: 8px;
+            font-size: 11.5px;
+            color: #92400e;
+            text-align: center;
+            line-height: 1.5;
+        }
+
+        .form-header {
+            margin-bottom: 26px;
+            text-align: center;
+        }
+
+        .form-title {
+            font-size: 24px;
+            font-weight: 600;
+            color: #1f2937;
+            margin-bottom: 8px;
+            letter-spacing: -0.3px;
+        }
+
+        .form-subtitle {
+            font-size: 14px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .messages {
+            margin-bottom: 20px;
+        }
+
+        .messages .error {
+            background: #fef2f2;
+            color: #dc2626;
+            border: 1px solid #fecaca;
+            padding: 12px 14px;
+            font-size: 13px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        /* SSO Button Styles */
+        .sso-container {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .btn-sso {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            width: 100%;
+            border: 2px solid var(--border-color);
+            border-radius: 10px;
+            padding: 16px 20px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            background: #ffffff;
+            color: var(--text-main);
+            text-decoration: none;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .btn-sso:hover {
+            border-color: var(--primary);
+            background: #f0f9ff;
+            box-shadow: 0 8px 32px rgba(0, 118, 200, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .btn-sso:active {
+            transform: translateY(0);
+        }
+
+        /* Zoho specific styling */
+        .btn-zoho {
+            background: linear-gradient(135deg, #e42527, #c91d1f);
+            border: none;
+            color: #ffffff;
+            box-shadow: 0 4px 20px rgba(228, 37, 39, 0.25);
+        }
+
+        .btn-zoho:hover {
+            background: linear-gradient(135deg, #c91d1f, #a71719);
+            border: none;
+            color: #ffffff;
+            box-shadow: 0 8px 32px rgba(228, 37, 39, 0.3);
+        }
+
+        /* Grey secondary variant — same footprint as .btn-sso */
+        .btn-grey {
+            background: #f3f4f6;
+            border: 2px solid #e5e7eb;
+            color: #4b5563;
+            box-shadow: 0 4px 20px rgba(17, 24, 39, 0.06);
+            font-family: inherit;
+        }
+
+        .btn-grey:hover {
+            background: #e5e7eb;
+            border-color: #d1d5db;
+            color: #374151;
+            box-shadow: 0 8px 32px rgba(17, 24, 39, 0.1);
+        }
+
+        .btn-grey .sso-icon {
+            width: 18px;
+            height: 18px;
+        }
+
+        .sso-icon {
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .sso-icon svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .divider {
+            display: flex;
+            align-items: center;
+            text-align: center;
+            margin: 24px 0;
+        }
+
+        .divider::before,
+        .divider::after {
+            content: '';
+            flex: 1;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .divider span {
+            padding: 0 12px;
+            font-size: 12px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .security-note {
+            margin-top: 28px;
+            padding: 14px;
+            background: #f0f9ff;
+            border: 1px solid #bae6fd;
+            border-radius: 8px;
+            font-size: 12px;
+            color: var(--text-muted);
+            text-align: center;
+            line-height: 1.6;
+        }
+
+        .security-note strong {
+            color: var(--primary-dark);
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .help-text {
+            margin-top: 24px;
+            font-size: 13px;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        .help-text a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.2s;
+        }
+
+        .help-text a:hover {
+            color: var(--primary-dark);
+        }
+
+        /* ── Smaller screens ── */
+        @media (max-width: 1280px) {
+            .nx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        /* Tablets and phones: one column. The story's opening (brand, headline, picture),
+           then the card, so signing in never needs a long scroll, then the rest. */
+        @media (max-width: 1023.98px) {
+            .nx-page {
+                grid-template-columns: minmax(0, 1fr);
+                align-items: start;
+                align-content: start;     /* packed from the top, never stretched to fill a tall screen */
+                max-width: 760px;
+                gap: 18px;
+                padding: 28px 24px 32px;
+            }
+
+            .nx-hero { display: contents; }
+            .nx-brand { order: 1; }
+            .nx-title { order: 2; margin-top: 4px; }
+            .nx-sub { order: 3; }
+            .nx-stage { order: 4; }
+            .nx-auth { order: 5; margin: 6px 0 10px; }
+            .nx-tiles { order: 6; }
+            .nx-foot { order: 7; }
+            .nx-stage-svg { max-height: none; }
+        }
+
+        /* Landscape phones: too short for the picture first, so the card comes straight after the headline */
+        @media (max-width: 1023.98px) and (max-height: 520px) {
+            .nx-auth { order: 3; }
+            .nx-sub { order: 4; }
+        }
+
+        /* Common laptop heights (820-940px tall, e.g. 1440x900): a little tighter, so nothing scrolls */
+        @media (min-width: 1024px) and (min-height: 820.02px) and (max-height: 940px) {
+            .nx-page { padding-top: 28px; padding-bottom: 28px; }
+            .nx-hero { gap: 16px; }
+            .nx-stage-svg { max-height: 37vh; }
+        }
+
+        /* Short laptop screens (720-820px tall): everything on one screen, the tiles in one compact row */
+        @media (min-width: 1024px) and (max-height: 820px) {
+            .nx-page { padding-top: 20px; padding-bottom: 20px; }
+            .nx-hero { gap: 14px; }
+            .nx-brand img { width: 38px; height: 38px; }
+            .nx-title { margin-top: 2px; font-size: clamp(24px, 2.5vw, 34px); }
+            .nx-sub { font-size: 14px; }
+            .nx-stage-svg { max-height: 33vh; }
+            .nx-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+            .nx-tile { padding: 10px 12px; }
+            .nx-tile-head { margin-bottom: 6px; }
+            .nx-tile strong { margin-bottom: 0; font-size: 13px; }
+            .nx-tile p { display: none; }
+        }
+
+        @media (max-width: 599.98px) {
+            .nx-page {
+                gap: 14px;
+                padding: 18px 16px 24px;
+            }
+
+            .nx-brand img { width: 38px; height: 38px; border-radius: 10px; }
+            .nx-title { font-size: 25px; }
+            .nx-sub { font-size: 14px; }
+            .nx-tiles { gap: 10px; }
+            .nx-tile { padding: 12px; }
+            .nx-tile p { font-size: 12px; }
+            .login-shell { border-radius: 16px; }
+            .flip-card-container { min-height: 455px; }
+
+            .flip-card-front,
+            .flip-card-back {
+                padding: 26px 22px;
+                border-radius: 16px;
+            }
+
+            .form-title { font-size: 21px; }
+
+            .btn-sso {
+                padding: 14px 16px;
+                font-size: 14px;
+            }
+        }
+
+        @media (max-width: 359.98px) {
+            .nx-tiles { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+</head>
+<body>
+{# Straight from signing out: the post-login whirlpool says goodbye, then opens onto this card. #}
+{% if signed_out_name %}
+{% include "main/_dashboard_intro.html" with dbi_kicker="Signed out securely" dbi_greeting="See you soon" dbi_name=signed_out_name dbi_skip="Click or press any key to continue" %}
+<script>try { localStorage.setItem('last_logout', Date.now()); } catch (e) {}</script>
+{% endif %}
+<canvas id="nxField" aria-hidden="true"></canvas>
+<div class="nx-page">
+    <div class="nx-hero">
+        <div class="nx-brand">
+            <img src="{% static 'img/Meril-logo-bluebg.jpg' %}" alt="Meril">
+            <div>
+                <strong>NexGen IT Automation</strong>
+            </div>
+        </div>
+
+        <h1 class="nx-title">Every Meril operation,<br><em>connected and automated.</em></h1>
+        <p class="nx-sub">One sign-in for every NexGen app across operations, logistics, finance, compliance and approvals, each one run, tracked and kept in one place.</p>
+
+        <div class="nx-stage">
+            {% include "main/_login_stage.html" %}
+        </div>
+
+        <ul class="nx-tiles">
+            <li class="nx-tile nx-scan">
+                <div class="nx-tile-head"><span class="nx-tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6v12M9 6v12M13 6v12M17 6v12M20 6v12"/></svg></span><span class="nx-tile-no">01</span></div>
+                <strong>Stock &amp; consignment</strong>
+                <p>Scans, audits and consignment stock, always accounted for.</p>
+            </li>
+            <li class="nx-tile nx-ship">
+                <div class="nx-tile-head"><span class="nx-tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span><span class="nx-tile-no">02</span></div>
+                <strong>Logistics &amp; exports</strong>
+                <p>Shipments, freight cost and export billing, tracked to the door.</p>
+            </li>
+            <li class="nx-tile nx-finance">
+                <div class="nx-tile-head"><span class="nx-tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h4"/></svg></span><span class="nx-tile-no">03</span></div>
+                <strong>Finance &amp; compliance</strong>
+                <p>GST, VAT and payments reconciled, not re-keyed.</p>
+            </li>
+            <li class="nx-tile nx-people">
+                <div class="nx-tile-head"><span class="nx-tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5"/><path d="M15.5 11.5l2 2l3.5-3.5"/></svg></span><span class="nx-tile-no">04</span></div>
+                <strong>Approvals &amp; people</strong>
+                <p>Purchase requests, vendors, visas and proctorships, signed off in one place.</p>
+            </li>
+        </ul>
+
+        <div class="nx-foot">
+            <button type="button" class="nx-pause" id="nxPause" aria-pressed="false" hidden>
+                <svg class="nx-pause-ico" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="2.6" height="9" rx="1"/><rect x="7.4" y="1.5" width="2.6" height="9" rx="1"/></svg>
+                <svg class="nx-play-ico" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z"/></svg>
+                <span class="nx-pause-text">Pause animation</span>
+            </button>
+            <div class="nx-legal">
+                <span>© {% now "Y" %} Meril Life Sciences Pvt. Ltd. · Support: <a href="mailto:scm.digitalsupport@merillife.com">scm.digitalsupport@merillife.com</a></span>
+                <small class="nx-credit">Developed and maintained by SCM-IT Team</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="nx-auth">
+        <div class="login-shell">
+        <div class="flip-card-container">
+            <div class="flip-card" id="loginFlipCard">
+
+                <!-- FRONT: Zoho SSO -->
+                <div class="flip-card-front">
+                    <div class="form-header">
+                        <div class="form-title">Welcome to NexGen</div>
+                        <div class="form-subtitle">
+                            Sign in securely using your Meril Zoho account to access automation tools and dashboards.
+                        </div>
+                    </div>
+
+                    <!-- Django messages for errors -->
+                    {% if messages %}
+                    <div class="messages">
+                        {% for message in messages %}
+                            <div class="error">
+                                <strong>Authentication Error:</strong><br>
+                                {{ message }}
+                            </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <!-- SSO Login Button -->
+                    <div class="sso-container">
+                        {# social_django stashes ?next= and honours it after the Zoho round-trip #}
+                        <a href="{% url 'social:begin' 'zoho' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="btn-sso btn-zoho">
+                            <span class="sso-icon">
+                                <!-- Zoho Icon SVG -->
+                                <svg viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M21.5 2h-19C1.7 2 1 2.7 1 3.5v17c0 .8.7 1.5 1.5 1.5h19c.8 0 1.5-.7 1.5-1.5v-17c0-.8-.7-1.5-1.5-1.5zM8 18H4v-2h4v2zm0-3H4v-2h4v2zm0-3H4V9h4v2zm0-3H4V6h4v2zm6 9h-4v-2h4v2zm0-3h-4v-2h4v2zm0-3h-4V9h4v2zm0-3h-4V6h4v2zm6 9h-4v-2h4v2zm0-3h-4v-2h4v2zm0-3h-4V9h4v2zm0-3h-4V6h4v2z"/>
+                                </svg>
+                            </span>
+                            <span>Sign in with Zoho SSO</span>
+                        </a>
+
+                        <button class="btn-sso btn-grey" onclick="flipLoginCard()" type="button">
+                            <span class="sso-icon">
+                                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.71 7.04c.39-.39.39-1.04 0-1.41l-2.34-2.34c-.37-.39-1.02-.39-1.41 0l-1.84 1.83 3.75 3.75M3 17.25V21h3.75L17.81 9.93l-3.75-3.75L3 17.25z"/></svg>
+                            </span>
+                            <span>Login with Username &amp; Password</span>
+                        </button>
+                    </div>
+
+                    <div class="security-note">
+                        <strong>🔒 Secure Authentication</strong>
+                        Your login is protected by Zoho's enterprise SSO. Only authorized Meril employees can access this system.
+                    </div>
+                </div>
+
+                <!-- BACK: Username + Password -->
+                <div class="flip-card-back">
+                    <div class="form-header">
+                        <div class="form-title">Login with Username & Password</div>
+                        <div class="form-subtitle">
+                            Sign in with your username and password.
+                        </div>
+                    </div>
+
+                    {% if form.errors %}
+                    <div class="messages">
+                        <div class="error">
+                            <strong>Login failed:</strong> Invalid username or password.
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <form method="post" action="" autocomplete="off">
+                        {% csrf_token %}
+                        {% comment %}
+                        Without this, LoginView falls back to LOGIN_REDIRECT_URL and the page
+                        the user was heading for (e.g. a session link from a notification
+                        email) is discarded.
+                        {% endcomment %}
+                        <input type="hidden" name="next" value="{{ next }}">
+                        <div class="form-group">
+                            <label for="id_username">Username</label>
+                            <input type="text" id="id_username" name="username"
+                                   placeholder="Enter username"
+                                   value="{{ form.username.value|default:'' }}"
+                                   autocomplete="username">
+                        </div>
+                        <div class="form-group">
+                            <label for="id_password">Password</label>
+                            <input type="password" id="id_password" name="password"
+                                   placeholder="Enter password"
+                                   autocomplete="current-password">
+                        </div>
+                        <button type="submit" class="btn-submit">Sign In</button>
+                    </form>
+
+                    <button class="back-to-sso" onclick="flipLoginCard()" type="button">
+                        ← Back to Zoho SSO
+                    </button>
+                </div>
+
+            </div>
+        </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Flip card toggle
+    function flipLoginCard() {
+        document.getElementById('loginFlipCard').classList.toggle('flipped');
+    }
+
+    // If the back face has form errors, auto-flip to show them
+    (function () {
+        {% if form.errors %}flipLoginCard();{% endif %}
+    })();
+
+    // Clear any cached Zoho session data on page load
+    (function() {
+        // Clear all session storage
+        sessionStorage.clear();
+        
+        // Clear sensitive local storage keys
+        const keysToRemove = [
+            'auth_token',
+            'user_data',
+            'session_id',
+            'zoho_session',
+            'zoho_authenticated',
+            'zoho_user',
+            'translator_state',
+            'app_state'
+        ];
+        
+        keysToRemove.forEach(key => {
+            localStorage.removeItem(key);
+        });
+        
+        // Prevent caching by adding unique parameter to Zoho login URL
+        // This ensures fresh authentication every time
+        document.querySelectorAll('a[href*="social:begin"]').forEach(link => {
+            const originalHref = link.getAttribute('href');
+            link.setAttribute('href', originalHref + '?nocache=' + new Date().getTime());
+        });
+        
+        // Clear browser cache on page visibility change
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') {
+                // User came back to page - clear any cached auth
+                sessionStorage.clear();
+            }
+        });
+    })();
+</script>
+
+<script src="{% static 'js/login-stage.js' %}" defer></script>
+<script src="{% static 'js/login-field.js' %}" defer></script>
+{% include "_matomo.html" %}
+</body>
+</html>

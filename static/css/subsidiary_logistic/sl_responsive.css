@@ -1,0 +1,346 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Subsidiary Logistics Cost — phone & tablet layer
+
+   Loaded LAST on all four screens (home, dashboard, records, upload), after
+   sl_dashboard.css / sub.css and the shared master_page / data_table / modal
+   components, so it only ever adds to or narrows what those already say.
+   Nothing here changes the desktop layout above 1024px except the overflow
+   guards in the first two sections, which are no-ops at desktop widths.
+
+   Breakpoints: 1024 tablet · 768 small tablet · 480 phone.
+   "Touch" rules key off (hover: none) and (pointer: coarse) as well as
+   width, so a landscape phone wider than 768px still gets them.
+═══════════════════════════════════════════════════════════════════════ */
+
+
+/* ═══ OVERFLOW GUARDS (all widths) ══════════════════════════════════════
+   Grid tracks with a fixed minmax() floor wider than the viewport push the
+   page sideways on a 360px phone (charts 340px, alerts 180px). min()
+   caps the floor at the container width. Wide tables scroll inside their
+   own box, with momentum on iOS. */
+
+.sl-chart-grid { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+.sl-alert-grid { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+
+.sl-chart-grid > .sl-panel,
+.sl-kpi-grid > *,
+.slh-grid > * { min-width: 0; }
+
+.sl-tbl-scroll,
+.sub-tbl-wrap > div {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+}
+
+/* The chart canvas is absolutely sized by Chart.js; never let it be wider
+   than its box while a resize is pending. */
+.sl-chart-box canvas { max-width: 100%; }
+
+
+/* ═══ EDIT MODAL (all widths) ═══════════════════════════════════════════
+   The body carries an inline max-height of 65vh, which together with the
+   header and footer is taller than a landscape phone — the Save button fell
+   off the bottom. The dialog is now capped at the viewport and only the
+   body scrolls, so the footer is always on screen. */
+
+#slEditOverlay .lmodal {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
+}
+
+#slEditOverlay .lmodal-hdr,
+#slEditOverlay .lmodal-footer { flex: 0 0 auto; }
+
+#slEditOverlay .lmodal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;   /* beats the inline 65vh */
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+
+
+/* ═══ TABLET (≤1024px) ══════════════════════════════════════════════════
+   Sidebar is still open at 769–1024px, leaving ~520–770px of content.
+   Filters share the row evenly and wrap to a second row instead of being
+   squashed; header actions drop under the title as one wrapping row. */
+
+@media (max-width: 1024px) {
+    .lm-header { padding: 20px 22px 0; }
+    .lm-inner  { padding: 20px 22px 52px; }
+
+    .lm-header-top { gap: 12px 16px; }
+    .lm-header-title { flex: 1 1 320px; min-width: 0; }
+    .lm-header-title h1 { font-size: 20px; }
+
+    .sl-filters > .sl-field { flex: 1 1 170px; }
+
+    .sl-kpi-grid { grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); }
+
+    /* Upload: the 300px column guide leaves the drop zone too narrow. */
+    .upload-grid { grid-template-columns: minmax(0, 1fr) 260px !important; }
+
+    .slh-wrap { padding: 26px 20px 52px; }
+}
+
+
+/* ═══ SMALL TABLET (≤768px) ═════════════════════════════════════════════
+   Sidebar is off-canvas from here down. Filters go two-up (sl_dashboard.css
+   stacks them into a column at 700px, where an inline flex-basis such as
+   the search box's 240px became a 240px-TALL field — rows restore it).
+   The tab bar keeps one line and scrolls sideways. */
+
+@media (max-width: 768px) {
+    .lm-header { padding: 18px 16px 0; }
+    .lm-inner  { padding: 18px 16px 44px; }
+
+    .lm-header-top { margin-bottom: 16px; }
+    .lm-header-title { flex-basis: 100%; }
+    .lm-header-title h1 { font-size: clamp(17px, 4.6vw, 20px); line-height: 1.25; }
+    .lm-header-title h1 i { font-size: .85em; }
+    .lm-header-title p { font-size: 12.5px; line-height: 1.45; }
+
+    /* Filter bar — two per row; the batch picker keeps a row to itself. */
+    .sl-filters {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 12px;
+        padding: 14px;
+    }
+
+    .sl-filters > .sl-field,
+    .sl-filters > .sl-btn { flex: 1 1 calc(50% - 6px) !important; min-width: 0; }
+
+    .sl-panel .sl-filters > .sl-field { flex-basis: 100% !important; }
+
+    .sl-filters > .sl-spacer { display: none; }
+    .sl-filters > .sl-btn { justify-content: center; }
+    .sl-filters .sl-select { width: 100%; min-width: 0; }
+
+    /* KPI tiles — 2 to 3 across depending on width. */
+    .sl-kpi-grid { grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); }
+
+    /* Panel headers carry a right-hand note that must wrap, not overflow. */
+    .sl-panel-hdr { flex-wrap: wrap; row-gap: 4px; }
+    .sl-panel-body { padding: 14px; }
+    .sl-panel-body-flush { padding: 0; }
+
+    /* Wide tables keep their columns and scroll inside the panel. */
+    .sub-tbl { min-width: 860px; }
+    .sub-tbl td { white-space: nowrap; }
+
+    /* Pagination centres and wraps. */
+    .sl-pagi { justify-content: center; text-align: center; }
+    .sl-pagi-btns { flex-wrap: wrap; justify-content: center; }
+
+    /* Upload: drop zone above the column guide; tabs scroll on one line. */
+    .upload-grid { grid-template-columns: minmax(0, 1fr) !important; }
+
+    .lm-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .lm-tabs::-webkit-scrollbar { display: none; }
+    .lm-tab-btn { flex: 0 0 auto; }
+
+    .sub-upload-actions,
+    #previewContent > div:last-child { flex-wrap: wrap; }
+
+    .sub-upload-zone { padding: 28px 18px; }
+
+    /* Edit modal — overlay gutter 8px, dialog near full screen. */
+    #slEditOverlay { padding: 8px; }
+    #slEditOverlay .lmodal {
+        max-height: calc(100vh - 16px);
+        max-height: calc(100dvh - 16px);
+        border-radius: 14px;
+    }
+    #slEditOverlay .lmodal-hdr { padding: 14px 16px; }
+    #slEditOverlay .lmodal-body { padding: 16px; }
+    #slEditOverlay .lmodal-footer { padding: 12px 16px; }
+
+    .lmodal-record-lbl { flex-shrink: 1; min-width: 0; }
+
+    /* Home */
+    .slh-header h1 { font-size: clamp(19px, 5.2vw, 24px); flex-wrap: wrap; row-gap: 8px; }
+    .slh-role-badge { margin-left: 0; }
+}
+
+
+/* ═══ TOUCH (coarse pointer, or ≤768px) ═════════════════════════════════
+   Tap targets ≥40px, and 16px text in every field so iOS Safari does not
+   zoom the page when one is focused. */
+
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+    .sl-actions .btn,
+    .sl-btn,
+    .sub-btn,
+    .lmodal-footer .btn,
+    .lm-tab-btn,
+    .lp-back { min-height: 40px; }
+
+    .sl-btn-sm { min-height: 40px; padding-top: 7px; padding-bottom: 7px; }
+
+    .sl-select,
+    .form-input,
+    .form-select {
+        min-height: 40px;
+        font-size: 16px;
+    }
+
+    .sl-pagi-btn { min-width: 40px; height: 40px; font-size: 14px; border-radius: 8px; }
+    .sl-pagi-btns { gap: 6px; }
+
+    /* Row checkboxes: a bigger box, and the whole cell stays the target. */
+    .sl-tbl input[type="checkbox"] { width: 20px; height: 20px; margin: 0; vertical-align: middle; }
+
+    #slEditClose {
+        min-width: 40px;
+        min-height: 40px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+    }
+}
+
+
+/* ═══ PHONE (≤480px) ════════════════════════════════════════════════════
+   Header actions become a two-column grid of full-width buttons (an odd
+   last one spans both); filters stack one per row; KPI tiles go two-up with
+   the icon above the figure so the figure keeps its full width; charts get
+   a readable fixed height; modal form is one column with a split footer. */
+
+@media (max-width: 480px) {
+    .lm-header { padding: 16px 16px 0; }
+    .lm-inner  { padding: 16px 16px 40px; }
+
+    .lm-header-title p { font-size: 12px; }
+
+    .sl-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+    }
+
+    .sl-actions .btn {
+        justify-content: center;
+        min-width: 0;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.2;
+        padding: 8px 10px;
+    }
+
+    .sl-actions .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+    .lp-back { margin-bottom: 12px; }
+
+    /* Filters — one per row; the two batch buttons stay side by side. */
+    .sl-filters > .sl-field { flex-basis: 100% !important; }
+    .sl-filters > .sl-btn { white-space: normal; text-align: center; line-height: 1.2; }
+
+    /* KPI tiles */
+    .sl-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .sl-kpi-col { gap: 10px; }
+    .sl-kpi {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 12px;
+    }
+    .sl-kpi-icon { width: 34px; height: 34px; font-size: 13px; border-radius: 9px; }
+    .sl-kpi-body { width: 100%; }
+    .sl-kpi-value { font-size: clamp(14px, 4.2vw, 16px); white-space: normal; overflow-wrap: anywhere; }
+    .sl-kpi-label { font-size: 10px; letter-spacing: .03em; }
+
+    /* Charts */
+    .sl-chart-grid { gap: 14px; }
+    .sl-chart-box,
+    .sl-chart-empty { height: 250px; }
+    .sl-chart-empty p { padding: 0 12px; text-align: center; }
+
+    .sl-panel-hdr { padding: 11px 14px; font-size: 11.5px; }
+    .sl-panel-body { padding: 12px; }
+    .sl-panel-body-flush { padding: 0; }
+
+    .sl-alert { padding: 12px; }
+
+    /* Records action bar: buttons full width, rows-per-page select too. */
+    .sl-actions-bar > .sl-btn { justify-content: center; }
+
+    /* Pagination: page summary on its own line, ellipsis if it runs long. */
+    .sl-pagi > .sl-muted {
+        flex-basis: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
+    }
+
+    /* Upload action rows: primary action full width, the rest two-up. */
+    .sub-upload-actions {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px !important;
+    }
+    .sub-upload-actions > :first-child { grid-column: 1 / -1; }
+    .sub-upload-actions .sub-btn,
+    #previewContent > div:last-child .sub-btn {
+        justify-content: center;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.2;
+    }
+    #previewContent > div:last-child .sub-btn { flex: 1 1 0; min-width: 0; }
+
+    .sub-upload-zone { padding: 24px 14px; }
+    .sub-upload-zone .upload-icon { font-size: 2rem; margin-bottom: 8px; }
+
+    /* Edit modal */
+    #slEditOverlay .lmodal-hdr { gap: 10px; padding: 12px 12px 12px 14px; }
+    #slEditOverlay .lmodal-hdr > div:nth-child(2) { min-width: 0; }
+    #slEditOverlay .lmodal-hdr h3 { font-size: 15px; }
+    #slEditOverlay .lmodal-hdr p {
+        font-size: 11.5px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    #slEditOverlay .lmodal-icon { width: 34px; height: 34px; }
+    #slEditOverlay .form-grid { grid-template-columns: 1fr; gap: 12px; }
+    #slEditOverlay .lmodal-body { padding: 14px; }
+    #slEditOverlay .lmodal-footer { padding: 10px 12px; }
+    #slEditOverlay .lmodal-footer .btn { flex: 1 1 0; justify-content: center; }
+
+    .lmodal-record-row { gap: 10px; font-size: 12.5px; }
+    .lmodal-record-lbl { margin-right: 0; }
+
+    /* Home */
+    .slh-wrap { padding: 18px 16px 44px; }
+    .slh-header { margin-bottom: 20px; }
+    .slh-header p { font-size: 13px; }
+    .slh-card { padding: 16px; gap: 14px; }
+    .slh-icon { width: 40px; height: 40px; }
+}
+
+
+/* ═══ VERY NARROW (≤340px) ══════════════════════════════════════════════
+   Below the 360px target (e.g. 320px devices) two KPI tiles across no
+   longer fit a money figure; fall back to one. */
+
+@media (max-width: 340px) {
+    .sl-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+    .sl-actions { grid-template-columns: minmax(0, 1fr); }
+    .sl-actions .btn:last-child:nth-child(odd) { grid-column: auto; }
+}

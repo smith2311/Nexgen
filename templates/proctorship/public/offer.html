@@ -1,0 +1,147 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="same-origin">
+    <title>Proctoring request | Meril</title>
+    <link rel="icon" type="image/jpeg" href="{% static 'img/Meril-logo-bluebg.jpg' %}">
+    <link rel="stylesheet" href="{% static 'css/helvetica-neue-fonts.css' %}">
+    <link rel="stylesheet" href="{% static 'proctorship/css/calendar.css' %}">
+</head>
+<body>
+{% comment %}
+A request offered to one proctor (views_public.offer). The email's three buttons open this page with that
+answer chosen; one tap here sends it. Once they are confirmed, the case documents are here too — only here.
+{% endcomment %}
+<header class="pc-topbar">
+    <div class="pc-top">
+        <img src="{% static 'img/Meril-logo-bluebg.jpg' %}" alt="Meril" class="pc-logo">
+    </div>
+</header>
+
+<main class="pc-main po-main">
+    <section class="pc-intro">
+        <p class="pc-hello">Dear {{ proctor.name }}</p>
+        {% if late and req.status == "confirmed" %}
+        <h1>Thank you — another proctor has confirmed</h1>
+        <p class="pc-how">Another proctor confirmed this visit just before your answer reached us, so we won't need to call on you this time.
+            Thank you very much for answering — we hope to count on you for one of the next visits.</p>
+        {% elif late %}
+        <h1>This request has moved on</h1>
+        <p class="pc-how">Your answer came after the deadline, so the request has gone to another proctor. Please contact
+            {{ contact.name }}{% if contact.email %} — <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% endif %} — if you'd still like to help.</p>
+        {% elif state == "open" %}
+        <h1>Are you available to proctor?</h1>
+        <p class="pc-how">{{ req.hospital }}, {{ req.city }} · <b>{{ req.dates_label }}</b>. Please answer before <b>{{ reply_by }}</b>.</p>
+        {% elif state == "tentative" %}
+        <h1>Thank you — we've noted tentative</h1>
+        <p class="pc-how">{{ contact.name }} will be in touch to confirm with you{% if offer.confirm_by %} by {{ offer.confirm_by|date:"j F" }}{% endif %}. As soon as you know, you can confirm — or tell us you can't come — here.</p>
+        {% elif state == "confirmed" %}
+        <h1>You're confirmed for this visit</h1>
+        <p class="pc-how">Thank you. {{ in_touch }} from Meril will be in touch about travel logistics. Your page has the details of the visit; the case documents will be available on this same link as soon as Meril has them.</p>
+        {% elif state == "declined" %}
+        <h1>Thank you for letting us know</h1>
+        <p class="pc-how">We've noted that you aren't available for this visit and will ask another proctor.</p>
+        {% elif state == "expired" %}
+        <h1>This request has moved on</h1>
+        <p class="pc-how">We didn't hear back before the deadline, so it was offered to another proctor. Please contact
+            {{ contact.name }}{% if contact.email %} — <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% endif %} — if you'd still like to help.</p>
+        {% elif state == "dropped" %}
+        <h1>Thank you for letting us know</h1>
+        <p class="pc-how">We've noted that you can no longer attend this visit, and your days are free again in your calendar. Thank you — we hope to count on you for one of the next visits.</p>
+        {% elif state == "past" %}
+        <h1>This visit's dates have passed</h1>
+        <p class="pc-how">The first case day has gone by, so there's nothing to answer and no need to keep the days free. Thank you all the same — we hope to count on you for one of the next visits.</p>
+        {% elif state == "cancelled" %}
+        <h1>This visit was cancelled</h1>
+        <p class="pc-how">The request has been cancelled, so there's nothing to answer and no need to keep the days free.{% if req.cancel_note %} The reason: “{{ req.cancel_note }}”.{% endif %} Thank you all the same.</p>
+        {% elif beaten %}
+        <h1>Thank you — another proctor has confirmed</h1>
+        <p class="pc-how">Another proctor has been confirmed for this visit, so we won't need to call on you this time, and you're free to plan those days as you wish. Thank you very much for your availability — we hope to count on you for one of the next visits.</p>
+        {% else %}
+        <h1>Thank you — you're no longer needed for this visit</h1>
+        <p class="pc-how">We've been able to make other arrangements for this visit, so you're free to plan those days as you wish. Thank you very much for your availability — we hope to count on you for one of the next visits.</p>
+        {% endif %}
+    </section>
+
+    {% if can_answer %}
+    <form method="post" action="{% url 'proctorship:offer_answer' offer.token %}" class="po-answer po-three" id="poAnswer">
+        {% csrf_token %}
+        <div class="po-choices" role="radiogroup" aria-label="Your answer">
+            <label class="po-choice c-available"><input type="radio" name="answer" value="available"{% if answer == "available" %} checked{% endif %}><span><b>✓ Available</b><small>I can proctor this visit</small></span></label>
+            <label class="po-choice c-not"><input type="radio" name="answer" value="not_available"{% if answer == "not_available" %} checked{% endif %}><span><b>✕ Not available</b><small>Please ask someone else</small></span></label>
+            {% if state == "open" %}<label class="po-choice c-tentative"><input type="radio" name="answer" value="tentative"{% if answer == "tentative" %} checked{% endif %}><span><b>? Tentative</b><small>I can't confirm yet</small></span></label>{% endif %}
+        </div>
+
+        <div class="po-extra" data-for="not_available" hidden>
+            <label for="poWhy">Anything we should know? <em>Optional</em></label>
+            <textarea id="poWhy" name="reason" rows="2" maxlength="2000" placeholder="For example: I'm at a congress that week"></textarea>
+        </div>
+        <div class="po-extra" data-for="tentative" hidden>
+            <label for="poReason">What do you need before confirming?</label>
+            <select id="poReason" name="tentative_reason">
+                {% for key, label in tentative_reasons %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+            <label for="poNote">A word for Meril <em>Optional</em></label>
+            <textarea id="poNote" name="reason" rows="2" maxlength="2000" disabled placeholder="For example: waiting on my department's rota"></textarea>
+            <label for="poBy">I can confirm by <em>Optional — by {{ req.first_date|date:"j M" }}, the first case day</em></label>
+            <input type="date" id="poBy" name="confirm_by" max="{{ confirm_by_max|date:'Y-m-d' }}">
+            {% if confirm_late %}<p class="po-error" role="alert">That's after the first case day ({{ req.first_date|date:"j M Y" }}). Please choose that day or earlier — or leave it empty.</p>{% endif %}
+        </div>
+
+        <button type="submit" class="po-btn po-send" id="poSend" disabled>Choose an answer</button>
+        {% if state == "open" %}<p class="po-small">Without an answer by {{ reply_by }}, the request moves on to another proctor and closes for you.</p>{% endif %}
+    </form>
+    {% endif %}
+
+    {% if state == "confirmed" and files or state == "confirmed" and ct_link %}
+    <section class="po-card po-files">
+        <h2>Case documents</h2>
+        <ul>
+            {% for f in files %}<li><a href="{% url 'proctorship:offer_file' offer.token f.pk %}"><i aria-hidden="true">⬇</i> {{ f.name }}</a> <small>{{ f.get_kind_display }} · {{ f.size|filesizeformat }}</small></li>{% endfor %}
+            {% if ct_link %}<li><a href="{{ ct_link }}" target="_blank" rel="noopener noreferrer"><i aria-hidden="true">↗</i> CT (DICOM) — open the link</a>
+                {% if ct_access or ct_patient_dob %}<dl class="po-facts po-access">
+                    {% if ct_access %}<dt>Password</dt><dd><code>{{ ct_access }}</code></dd>{% endif %}
+                    {% if ct_patient_dob %}<dt>Patient's date of birth</dt><dd>{{ ct_patient_dob|date:"j F Y" }}</dd>{% endif %}
+                </dl>{% endif %}</li>{% endif %}
+        </ul>
+        <p class="po-small">Patient data: for this visit only. Please don't forward these files.</p>
+    </section>
+    {% endif %}
+
+    {% if state == "open" or state == "tentative" or state == "confirmed" %}
+    <section class="po-card">
+        <h2>The visit</h2>
+        <dl class="po-facts">
+            <dt>Hospital</dt><dd>{{ req.hospital }}, {{ req.city }} ({{ req.country }})</dd>
+            <dt>Case dates</dt><dd>{{ req.dates_label }}{% if req.days > 1 %} ({{ req.days }} days){% endif %}{% if req.start_time %}, starting {{ req.start_time|time:"H:i" }}{% endif %}</dd>
+            <dt>Cases planned</dt><dd>{{ req.n_cases }} · {{ req.series_label }}</dd>
+            <dt>Requesting physician</dt><dd>{{ req.physician }}</dd>
+            <dt>Meril contact</dt><dd>{{ req.poc_label }}</dd>
+        </dl>
+        {% for title, rows in case_blocks %}
+        <h3>{{ title }}</h3>
+        <dl class="po-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+        {% endfor %}
+        {% if state == "confirmed" and req.notes %}<h3>Notes from the site</h3><p class="po-notes">{{ req.notes }}</p>{% endif %}
+        {% for u in added %}{% if u.note %}{% if forloop.first %}<h3>Added since it was sent</h3>{% endif %}
+        <p class="po-notes"><small>{{ u.created_at|date:"j M Y" }}</small><br>{{ u.note|linebreaksbr }}</p>{% endif %}{% endfor %}
+        <details class="po-more-info">
+            <summary>Everything else on the request</summary>
+            {% for title, rows in sections %}
+            <h3>{{ title }}</h3>
+            <dl class="po-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+            {% endfor %}
+        </details>
+    </section>
+    {% else %}
+    <p class="po-small">{{ req.hospital }}, {{ req.city }} · {{ req.dates_label }}</p>
+    {% endif %}
+
+    <p class="pc-foot">This page is for you alone, so please don't forward it. Questions? Ask {{ contact.name }}{% if contact.email %} — <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% endif %}.</p>
+</main>
+<script src="{% static 'proctorship/js/offer.js' %}"></script>
+</body>
+</html>

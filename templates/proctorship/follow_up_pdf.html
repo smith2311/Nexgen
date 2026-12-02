@@ -1,0 +1,59 @@
+{% comment %}
+A follow-up as a PDF (pdf.follow_up) - the clinical specialist's case feedback or the proctor's feedback, read back
+like the programme's own form, then the tracker's machine-readable lines. xhtml2pdf: tables do the layout.
+{% endcomment %}<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{ title }} - {{ req.reference }}</title>
+    <style>
+        {% if fonts %}
+        @font-face { font-family: Body; src: url("{{ fonts.regular }}"); }
+        @font-face { font-family: Body; src: url("{{ fonts.bold }}"); font-weight: bold; }
+        {% endif %}
+        @page { size: A4; margin: 1.4cm 1.2cm 1.9cm 1.2cm;
+                @frame footer { -pdf-frame-content: foot; bottom: 0.8cm; margin-left: 1.2cm; margin-right: 1.2cm; height: 0.8cm; } }
+        body { font-family: {% if fonts %}Body, {% endif %}Helvetica, Arial, sans-serif; font-size: 9.5pt; color: #16162b; }
+        .brand { font-size: 8.5pt; color: #2D0099; font-weight: bold; }
+        h1 { font-size: 17pt; margin: 2pt 0 3pt; color: #16162b; }
+        .meta { font-size: 9pt; color: #6b6880; }
+        .last-meta { border-bottom: 2pt solid #2D0099; padding-bottom: 8pt; margin-bottom: 4pt; }
+        h2 { font-size: 9.5pt; color: #2D0099; text-transform: uppercase; margin: 14pt 0 5pt; padding-bottom: 3pt;
+             border-bottom: 0.6pt solid #d9cffb; -pdf-keep-with-next: true; }
+        table { width: 100%; border-collapse: collapse; }
+        td { padding: 3.5pt 0; vertical-align: top; border-bottom: 0.4pt solid #f0eff5; }
+        td.k { width: 44%; color: #6b6880; padding-right: 10pt; }
+        td.v { font-weight: bold; }
+        .masthead td { border: 0; padding: 0 0 6pt; vertical-align: bottom; }
+        .masthead td.tag { text-align: right; }
+        table.rec { margin-top: 16pt; }
+        table.rec td { padding: 8pt; border: 0.6pt solid #e3e1ea; background-color: #fafafc;
+               font-family: Courier; font-size: 7pt; color: #4a4763; }
+        .rec-title { font-size: 7pt; color: #6b6880; font-weight: bold; text-transform: uppercase; margin-bottom: 4pt; }
+        #foot { font-size: 7.5pt; color: #9fb3c8; }
+    </style>
+</head>
+<body>
+{% if logo %}
+<table class="masthead"><tr>
+    <td><img src="{{ logo }}" width="80" height="34" alt="Meril"></td>
+    <td class="tag"><span class="brand">Myval Proctorship Programme</span></td>
+</tr></table>
+{% else %}<div class="brand">Meril · Myval Proctorship Programme</div>{% endif %}
+<h1>{{ title }}</h1>
+<div class="meta">{{ req.reference }} &nbsp;·&nbsp; {{ req.hospital }}, {{ req.city }} &nbsp;·&nbsp; {{ req.dates_label }} &nbsp;·&nbsp; operator {{ req.physician }}</div>
+<div class="meta last-meta">Completed by {{ fu.name|default:"-" }} · sent {{ sent|date:"j M Y, H:i" }}</div>
+
+{% for title, rows in sections %}
+<h2>{{ title }}</h2>
+<table>{% for label, value in rows %}<tr><td class="k">{{ label }}</td><td class="v">{{ value|linebreaksbr }}</td></tr>{% endfor %}</table>
+{% endfor %}
+
+{# One table cell, so the record is never split over two pages (Vishesh, 18 Nov). #}
+<table class="rec"><tr><td><div class="rec-title">Machine-readable record - do not edit</div>{{ record|linebreaksbr }}</td></tr></table>
+
+<pdf:spacer height="{{ note_room }}pt">
+
+<div id="foot">{{ req.reference }} · {{ title }} · Meril · page <pdf:pagenumber> of <pdf:pagecount></div>
+</body>
+</html>

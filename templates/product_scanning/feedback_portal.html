@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Feedback & Support{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboard-backdrop.css' %}">
+<link rel="stylesheet" href="{% static 'css/feedback.css' %}">
+{% endblock %}
+
+{% block content %}
+{% include "_ocean_backdrop.html" %}
+<div class="fb" id="fbPortal" data-api="{{ api_base }}" data-csrf="{{ csrf_token }}">
+
+  <header class="fb-head">
+    <div>
+      <span class="fb-kicker"><i class="fas fa-life-ring" aria-hidden="true"></i> Support</span>
+      <h1>Feedback &amp; Support</h1>
+      <p>Report a problem or suggest an improvement. The NexGen team reads every ticket and replies here.</p>
+    </div>
+    <div class="fb-head-actions">
+      <a href="{{ back_url|default:'/dashboard/' }}" class="fb-btn fb-btn-glass"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back</span></a>
+      {% if is_admin %}
+      <a href="{% url 'feedback_inbox_global' %}" class="fb-btn fb-btn-light">
+        <i class="fas fa-inbox" aria-hidden="true"></i><span>Inbox</span>
+        {% if unread_count %}<span class="fb-count" title="{{ unread_count }} unread">{{ unread_count }}</span>{% endif %}
+      </a>
+      {% endif %}
+    </div>
+  </header>
+
+  {# Phones and tablets: one pane at a time #}
+  <div class="fb-tabs" role="tablist" aria-label="Feedback">
+    <button type="button" class="fb-tab is-active" role="tab" aria-selected="true" data-show="new"><i class="fas fa-pen" aria-hidden="true"></i> New ticket</button>
+    <button type="button" class="fb-tab" role="tab" aria-selected="false" data-show="mine"><i class="fas fa-ticket-alt" aria-hidden="true"></i> My tickets <span class="fb-tab-count" data-mine-count></span></button>
+  </div>
+
+  <div class="fb-portal-grid">
+
+    <section class="fb-sheet is-shown" data-pane="new" aria-labelledby="fbNewTitle">
+      <div class="fb-sheet-head">
+        <h2 id="fbNewTitle"><span class="fb-ico" aria-hidden="true"><i class="fas fa-pen"></i></span> New ticket</h2>
+      </div>
+      <form class="fb-sheet-body fb-form" id="fbForm" novalidate>
+        <div class="fb-field">
+          <label class="fb-label" for="fbTitle">Title</label>
+          <input type="text" id="fbTitle" class="fb-input" maxlength="255" required autocomplete="off"
+                 placeholder="A short summary, e.g. “Export button does nothing”">
+        </div>
+
+        <fieldset class="fb-field">
+          <legend class="fb-label">Type</legend>
+          <div class="fb-cats">
+            {% for val, label in category_choices %}
+            <label class="fb-cat" data-cat="{{ val }}">
+              <input type="radio" name="category" value="{{ val }}"{% if forloop.first %} checked{% endif %}>
+              <span class="fb-cat-ico" aria-hidden="true"><i class="fas {% if val == 'bug' %}fa-bug{% elif val == 'feature' %}fa-lightbulb{% elif val == 'ux' %}fa-palette{% elif val == 'performance' %}fa-gauge-high{% elif val == 'data' %}fa-database{% else %}fa-comment-dots{% endif %}"></i></span>
+              <span>{{ label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <fieldset class="fb-field">
+          <legend class="fb-label">Severity</legend>
+          <div class="fb-sev">
+            {% for val, label in severity_choices %}
+            <label data-sev="{{ val }}"><input type="radio" name="severity" value="{{ val }}"{% if val == 'medium' %} checked{% endif %}><span class="fb-dot" aria-hidden="true"></span>{{ label }}</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <div class="fb-field">
+          <label class="fb-label" for="fbModule">App</label>
+          <select id="fbModule" class="fb-select">
+            {% for val, label in module_choices %}
+            <option value="{{ val }}"{% if val == 'other' %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="fb-field">
+          <label class="fb-label" for="fbDescription">Description</label>
+          <textarea id="fbDescription" class="fb-input" required
+                    placeholder="What happened, and what did you expect? For a bug, the steps to repeat it help us fix it fast."></textarea>
+        </div>
+
+        <div class="fb-field">
+          <span class="fb-label">Screenshot <small>Optional</small></span>
+          <div class="fb-drop" id="fbDrop">
+            <input type="file" id="fbShot" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Attach a screenshot">
+            <span class="fb-drop-ico" aria-hidden="true"><i class="fas fa-image"></i></span>
+            <span class="fb-drop-text">
+              <strong>Drop an image, paste it, or browse</strong>
+              <span>PNG, JPG or WebP, up to 5 MB</span>
+            </span>
+          </div>
+          <div class="fb-file" id="fbShotChosen" hidden></div>
+        </div>
+
+        <button type="submit" class="fb-btn fb-btn-primary fb-submit" id="fbSubmit">
+          <i class="fas fa-paper-plane" aria-hidden="true"></i> Submit ticket
+        </button>
+      </form>
+    </section>
+
+    <section class="fb-sheet fb-mine" data-pane="mine" id="fbMine" aria-labelledby="fbMineTitle">
+      <div class="fb-list-view">
+        <div class="fb-sheet-head">
+          <h2 id="fbMineTitle"><span class="fb-ico is-violet" aria-hidden="true"><i class="fas fa-ticket-alt"></i></span> My tickets</h2>
+          <span class="fb-sheet-sub" id="fbMineSub"></span>
+        </div>
+        <div class="fb-list" id="fbMineList" aria-live="polite"></div>
+      </div>
+      <div class="fb-ticket-view">
+        <div class="fb-tv-head">
+          <button type="button" class="fb-icon-btn" data-back aria-label="Back to my tickets"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
+          <div class="fb-tv-main" id="fbTvHead"></div>
+        </div>
+        <div class="fb-thread" id="fbThread" aria-live="polite"></div>
+        <div id="fbComposerSlot"></div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="fb-toast" id="fbToast" role="status" aria-live="polite"></div>
+<div class="fb-lightbox" id="fbLightbox"><img src="" alt="Screenshot, full size"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/feedback.js' %}"></script>
+{% endblock %}

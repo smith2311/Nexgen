@@ -1,0 +1,125 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="same-origin">
+    <title>My availability | Meril</title>
+    <link rel="icon" type="image/jpeg" href="{% static 'img/Meril-logo-bluebg.jpg' %}">
+    <link rel="stylesheet" href="{% static 'css/helvetica-neue-fonts.css' %}">
+    <link rel="stylesheet" href="{% static 'css/font-awesome.min.css' %}">
+    <link rel="stylesheet" href="{% static 'proctorship/css/calendar.css' %}">
+</head>
+<body>
+{% csrf_token %}
+{% if as_admin %}
+<div class="pc-admin">
+    <span><i class="fas fa-user-shield"></i> Admin view of {{ proctor.name }}'s calendar — changes are saved under your name.</span>
+    <a href="{% url 'proctorship:dashboard' %}?tab=proctors">Back to dashboard</a>
+</div>
+{% endif %}
+
+<header class="pc-topbar">
+    <div class="pc-top">
+        <img src="{% static 'img/Meril-logo-bluebg.jpg' %}" alt="Meril" class="pc-logo">
+        <div class="pc-top-right">
+            <div class="pc-save" id="pcSave" aria-live="polite"></div>
+            {# "Close", not "Done": every tap is already saved, nothing waits for this button (Xavier, 16 Nov). #}
+            <button type="button" class="pc-done" id="pcDone">Close</button>
+        </div>
+    </div>
+</header>
+
+<main class="pc-main">
+    <section class="pc-intro">
+        <p class="pc-hello">Hello {{ proctor.name }}</p>
+        <h1>Which days can you proctor?</h1>
+        <p class="pc-how">Every day is tentative until you mark it. Tap the days you're available or unavailable, then choose. Everything saves automatically.</p>
+        {# The tutorial Xavier filmed (19 Nov), also attached to the first link email. Loaded only when opened. #}
+        <details class="pc-note pc-video">
+            <summary>How it works: a short video</summary>
+            <video controls playsinline preload="none" src="{% static 'proctorship/video/proctor-calendar-how-to.mp4' %}"></video>
+        </details>
+    </section>
+
+    <div class="pc-booked" id="pcBooked" role="note" hidden></div>
+
+    <nav class="pc-ribbon" id="pcRibbon" aria-label="Your year — jump to a month"></nav>
+
+    <section class="pc-cal">
+        <div class="pc-nav">
+            <button type="button" class="pc-nav-btn" id="pcPrev" aria-label="Previous month"><i class="fas fa-chevron-left"></i></button>
+            <span class="pc-nav-title" id="pcNavTitle" aria-live="polite"></span>
+            <button type="button" class="pc-nav-btn" id="pcNext" aria-label="Next month"><i class="fas fa-chevron-right"></i></button>
+            <button type="button" class="pc-nav-today" id="pcToday">Today</button>
+        </div>
+        <div class="pc-months" id="pcMonths"></div>
+        <div class="pc-key" aria-hidden="true">
+            <span><i class="pc-chip k-available"></i>Available</span>
+            <span><i class="pc-chip k-tentative"></i>Tentative (any day not marked)</span>
+            <span><i class="pc-chip k-unavailable"></i>Unavailable</span>
+            <span><i class="pc-chip k-holiday"></i>Public holiday</span>
+            <span><i class="pc-chip k-congress"></i>Congress</span>
+            <span><i class="pc-chip k-booked"></i>Booked for a Meril visit</span>
+        </div>
+    </section>
+
+    <section class="pc-summary" aria-labelledby="pcSumTitle">
+        <h2 id="pcSumTitle">Your marked days</h2>
+        <p class="pc-sum-how">From today on. Days you haven't marked count as tentative.</p>
+        <p class="pc-sum-updated" id="pcUpdated"{% if not proctor.availability_updated_at %} hidden{% endif %}>Last updated on <b>{{ proctor.availability_updated_at|date:"j F Y" }}</b></p>
+        <div class="pc-sum-grid" id="pcSumGrid">
+            <div id="pcSumRows"></div>
+            <p class="pc-sum-total">Total <span class="n-available"><b data-total="available"></b> available</span> · <span class="n-unavailable"><b data-total="unavailable"></b> unavailable</span></p>
+        </div>
+        <p class="pc-sum-empty" id="pcSumEmpty" hidden>No days marked yet.</p>
+    </section>
+
+    <details class="pc-note" {% if proctor.comment %}data-has-note{% endif %}>
+        <summary>{% if proctor.comment %}Your note to Meril{% else %}Add a note for Meril{% endif %}</summary>
+        <textarea id="pcComment" rows="3" maxlength="2000" placeholder="For example: weekdays only, or I can travel within Germany">{{ proctor.comment }}</textarea>
+        <button type="button" class="pc-btn" id="pcCommentSave">Save note</button>
+    </details>
+
+    <p class="pc-foot">This link is yours alone, so please don't forward it. It doesn't expire — come back whenever your plans change.</p>
+</main>
+
+<div class="pc-sheet" id="pcSheet" role="dialog" aria-label="Mark the selected days" hidden>
+    <div class="pc-sheet-head">
+        <span id="pcSheetCount"></span>
+        <button type="button" class="pc-link" id="pcDeselect">Deselect</button>
+    </div>
+    <button type="button" class="pc-fill" id="pcFill" hidden></button>
+    <div class="pc-choices">
+        <button type="button" class="pc-choice c-available" data-status="available"><i class="fas fa-check"></i>Available</button>
+        <button type="button" class="pc-choice c-tentative" data-status="tentative"><i class="fas fa-question"></i>Tentative</button>
+        <button type="button" class="pc-choice c-unavailable" data-status="unavailable"><i class="fas fa-times"></i>Unavailable</button>
+    </div>
+</div>
+
+<div class="pc-finish" id="pcFinish" role="dialog" aria-modal="true" aria-labelledby="pcFinishTitle" hidden>
+    <div class="pc-finish-card">
+        <i class="fas fa-check-circle pc-finish-icon" aria-hidden="true"></i>
+        <h2 id="pcFinishTitle">Thank you, {{ proctor.name }}</h2>
+        <p class="pc-finish-summary" id="pcFinishSummary"></p>
+        <p class="pc-finish-text">Your availability is saved. To change it later, open the same link from your email — it doesn't expire.</p>
+        {% if as_admin %}
+        <a class="pc-btn pc-finish-btn" href="{% url 'proctorship:dashboard' %}?tab=proctors">Back to dashboard</a>
+        {% else %}
+        <button type="button" class="pc-btn pc-finish-btn" id="pcClose">Close this page</button>
+        <p class="pc-finish-hint" id="pcCloseHint" hidden>You can now close this tab.</p>
+        {% endif %}
+        <button type="button" class="pc-link" id="pcBack">Back to my calendar</button>
+    </div>
+</div>
+
+<div class="pc-toast" id="pcToast" role="status" hidden>
+    <span id="pcToastText"></span>
+    <button type="button" class="pc-link" id="pcUndo">Undo</button>
+</div>
+
+{{ data|json_script:"pc-data" }}
+<script src="{% static 'proctorship/js/calendar.js' %}"></script>
+</body>
+</html>

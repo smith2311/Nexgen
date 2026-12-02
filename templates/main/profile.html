@@ -1,0 +1,639 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}My profile{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboard-backdrop.css' %}">
+<link rel="stylesheet" href="{% static 'css/profile.css' %}">
+{% endblock %}
+
+{% block content %}
+{% include "_ocean_backdrop.html" %}
+<div class="pf">
+
+  {# Who you are, at a glance — and the three tabs #}
+  <header class="pf-head">
+    <div class="pf-id">
+      <div class="pf-avatar">
+        {# The photo opens larger; the camera changes it. Without a photo, the circle adds one. #}
+        {% if profile.avatar %}
+        <a class="pf-avatar-face" href="{{ profile.avatar.url }}" target="_blank" rel="noopener" data-photo-view title="View your photo">
+          <img src="{{ profile.avatar.url }}" alt="">
+          <span class="pf-avatar-zoom" aria-hidden="true"><i class="fas fa-expand"></i></span>
+          <span class="pf-sr">View your photo</span>
+        </a>
+        {% else %}
+        <label class="pf-avatar-face" for="pfAvatarFile" title="Add a photo">
+          <span class="pf-initials">{{ profile.get_avatar_initials }}</span>
+          <span class="pf-sr">Add a photo</span>
+        </label>
+        {% endif %}
+        <label class="pf-avatar-edit" for="pfAvatarFile" title="Change your photo"><i class="fas fa-camera" aria-hidden="true"></i><span class="pf-sr">Change your photo</span></label>
+      </div>
+      <div class="pf-who">
+        <h1 class="pf-name">{{ user.get_full_name|default:user.username }}</h1>
+        {% if profile.designation or profile.department %}
+        <p class="pf-role">{{ profile.designation }}{% if profile.designation and profile.department %}<span class="pf-dot" aria-hidden="true">·</span>{% endif %}{{ profile.department }}</p>
+        {% endif %}
+      </div>
+    </div>
+    <ul class="pf-facts">
+      {% if user.email %}<li><i class="fas fa-envelope" aria-hidden="true"></i><span>{{ user.email }}</span></li>{% endif %}
+      {% if profile.phone %}<li><i class="fas fa-phone" aria-hidden="true"></i><span>{{ profile.phone }}</span></li>{% endif %}
+      {% if profile.location %}<li><i class="fas fa-location-dot" aria-hidden="true"></i><span>{{ profile.location }}</span></li>{% endif %}
+      <li><i class="fas fa-calendar" aria-hidden="true"></i><span>Member since <time data-utc="{{ user.date_joined|date:'c' }}" data-fmt="month-year">{{ user.date_joined|date:"M Y" }}</time></span></li>
+    </ul>
+    <nav class="pf-tabs" role="tablist" aria-label="Profile sections">
+      <a href="?tab=profile" class="pf-tab" role="tab" id="pfTab-profile" data-tab="profile" aria-controls="pf-profile" aria-selected="{% if active_tab == 'profile' %}true{% else %}false{% endif %}"><i class="fas fa-user" aria-hidden="true"></i><span>Profile</span></a>
+      <a href="?tab=settings" class="pf-tab" role="tab" id="pfTab-settings" data-tab="settings" aria-controls="pf-settings" aria-selected="{% if active_tab == 'settings' %}true{% else %}false{% endif %}"><i class="fas fa-sliders" aria-hidden="true"></i><span>Preferences</span></a>
+      <a href="?tab=security" class="pf-tab" role="tab" id="pfTab-security" data-tab="security" aria-controls="pf-security" aria-selected="{% if active_tab == 'security' %}true{% else %}false{% endif %}"><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Security</span></a>
+    </nav>
+  </header>
+
+  {% if messages %}
+  <div class="pf-alerts">
+    {% for msg in messages %}
+    <div class="pf-alert {% if msg.level_tag == 'error' %}is-error{% else %}is-ok{% endif %}" role="status">
+      <i class="fas fa-{% if msg.level_tag == 'error' %}circle-exclamation{% else %}circle-check{% endif %}" aria-hidden="true"></i>
+      <span>{{ msg }}</span>
+      <button type="button" class="pf-alert-close" data-dismiss aria-label="Dismiss"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# ── Profile tab ── #}
+  <section class="pf-panel" id="pf-profile" role="tabpanel" aria-labelledby="pfTab-profile" {% if active_tab != 'profile' %}hidden{% endif %}>
+    <div class="pf-card">
+      <div class="pf-card-head">
+        <h2>Your details</h2>
+        <p>How you appear to colleagues across NexGen.</p>
+      </div>
+
+      <form class="pf-photo" method="post" action="{% url 'profile_avatar' %}" enctype="multipart/form-data" id="pfAvatarForm">
+        {% csrf_token %}
+        {% if profile.avatar %}
+        <a class="pf-photo-preview" href="{{ profile.avatar.url }}" target="_blank" rel="noopener" data-photo-view title="View your photo"><img src="{{ profile.avatar.url }}" alt=""><span class="pf-sr">View your photo</span></a>
+        {% else %}
+        <div class="pf-photo-preview" aria-hidden="true"><span>{{ profile.get_avatar_initials }}</span></div>
+        {% endif %}
+        <div class="pf-photo-text">
+          <div class="pf-photo-title">Photo</div>
+          <div class="pf-hint">JPG, PNG or WebP</div>
+          {% if avatar_form.avatar.errors %}<div class="pf-error" role="alert">{{ avatar_form.avatar.errors|join:" " }}</div>{% endif %}
+          <div class="pf-error" id="pfAvatarError" role="alert" hidden></div>
+        </div>
+        <div class="pf-photo-actions">
+          <input type="file" name="avatar" id="pfAvatarFile" class="pf-sr" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+          <label for="pfAvatarFile" class="pf-btn pf-btn-secondary" id="pfAvatarPick"><i class="fas fa-arrow-up-from-bracket" aria-hidden="true"></i><span>{% if profile.avatar %}Change{% else %}Upload{% endif %}</span></label>
+          {% if profile.avatar %}
+          <button type="submit" name="remove" value="1" class="pf-btn pf-btn-quiet" formnovalidate>Remove</button>
+          {% endif %}
+        </div>
+      </form>
+
+      <form method="post" action="{% url 'profile_update' %}" id="pfDetailsForm" data-track novalidate>
+        {% csrf_token %}
+        {% with f=details_form %}
+        {% if f.non_field_errors %}<div class="pf-error pf-error-block" role="alert">{{ f.non_field_errors|join:" " }}</div>{% endif %}
+        <div class="pf-grid">
+          {% if f.first_name %}
+          <div class="pf-field">
+            <label for="{{ f.first_name.id_for_label }}">First name</label>
+            {{ f.first_name }}
+            {% if f.first_name.errors %}<div class="pf-error">{{ f.first_name.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field">
+            <label for="{{ f.last_name.id_for_label }}">Last name</label>
+            {{ f.last_name }}
+            {% if f.last_name.errors %}<div class="pf-error">{{ f.last_name.errors|join:" " }}</div>{% endif %}
+          </div>
+          {% else %}
+          <div class="pf-field">
+            <span class="pf-label">Name</span>
+            <div class="pf-static"><span>{{ user.get_full_name|default:user.username }}</span><i class="fas fa-lock" aria-hidden="true"></i></div>
+            <div class="pf-hint">From your Zoho account.</div>
+          </div>
+          {% endif %}
+          <div class="pf-field">
+            <span class="pf-label">Email</span>
+            <div class="pf-static"><span>{{ user.email|default:"—" }}</span><i class="fas fa-lock" aria-hidden="true"></i></div>
+            <div class="pf-hint">Your sign-in identity. Ask IT to change it.</div>
+          </div>
+          <div class="pf-field">
+            <label for="{{ f.phone.id_for_label }}">Phone</label>
+            {{ f.phone }}
+            {% if f.phone.errors %}<div class="pf-error">{{ f.phone.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field">
+            <label for="{{ f.designation.id_for_label }}">Designation</label>
+            {{ f.designation }}
+            {% if f.designation.errors %}<div class="pf-error">{{ f.designation.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field">
+            <label for="{{ f.department.id_for_label }}">Department</label>
+            {{ f.department }}
+            {% if f.department.errors %}<div class="pf-error">{{ f.department.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field">
+            <label for="{{ f.location.id_for_label }}">Location</label>
+            {{ f.location }}
+            {% if f.location.errors %}<div class="pf-error">{{ f.location.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field pf-span">
+            <label for="{{ f.bio.id_for_label }}">About</label>
+            {{ f.bio }}
+            {% if f.bio.errors %}<div class="pf-error">{{ f.bio.errors|join:" " }}</div>{% endif %}
+          </div>
+        </div>
+        {% endwith %}
+        <div class="pf-card-foot">
+          <span class="pf-unsaved" data-unsaved {% if not details_form.errors %}hidden{% endif %}>Unsaved changes</span>
+          <button type="submit" class="pf-btn pf-btn-primary">Save changes</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  {# ── Preferences tab ── #}
+  <section class="pf-panel" id="pf-settings" role="tabpanel" aria-labelledby="pfTab-settings" {% if active_tab != 'settings' %}hidden{% endif %}>
+    <form class="pf-card" method="post" action="{% url 'settings_update' %}" data-track>
+      {% csrf_token %}
+      {% with f=preferences_form %}
+      <div class="pf-card-head">
+        <h2>Preferences</h2>
+        <p>How NexGen shows times, and what it tells you about.</p>
+      </div>
+
+      <div class="pf-section">
+        <div class="pf-section-label">
+          <h3><label for="pfTimezone">Time zone</label></h3>
+          <p>Dates and times across NexGen are shown in this zone. <b>Automatic</b> follows the device you're using — a
+             laptop that travels follows along — so there's nothing to set; pick a zone only to fix one. Every country is listed — type its name to find it.</p>
+        </div>
+        <div class="pf-section-body">
+          {{ f.timezone }}
+          {% if f.timezone.errors %}<div class="pf-error">{{ f.timezone.errors|join:" " }}</div>{% endif %}
+          <div class="pf-hint pf-clock"><i class="far fa-clock" aria-hidden="true"></i><span id="pfTzNow"></span></div>
+        </div>
+      </div>
+
+      <div class="pf-section">
+        <div class="pf-section-label">
+          <h3>Notifications</h3>
+          <p>Choose what reaches you.</p>
+        </div>
+        <div class="pf-section-body">
+          <label class="pf-switch-row">
+            <span class="pf-switch-text">
+              <span class="pf-switch-title">Email</span>
+              <span class="pf-hint">Updates sent to {{ user.email|default:"your email" }}.</span>
+            </span>
+            <input type="checkbox" name="notif_email" class="pf-switch" {% if f.notif_email.value %}checked{% endif %}>
+          </label>
+          <label class="pf-switch-row">
+            <span class="pf-switch-text">
+              <span class="pf-switch-title">In-app</span>
+              <span class="pf-hint">The bell in the top bar.</span>
+            </span>
+            <input type="checkbox" name="notif_browser" class="pf-switch" {% if f.notif_browser.value %}checked{% endif %}>
+          </label>
+          <label class="pf-switch-row">
+            <span class="pf-switch-text">
+              <span class="pf-switch-title">Scan &amp; shipment updates</span>
+              <span class="pf-hint">SA Product Scanning batches, transfers and remarks, in the bell.</span>
+            </span>
+            <input type="checkbox" name="notif_shipment" class="pf-switch" {% if f.notif_shipment.value %}checked{% endif %}>
+          </label>
+        </div>
+      </div>
+      {% endwith %}
+
+      <div class="pf-card-foot">
+        <span class="pf-unsaved" data-unsaved {% if not preferences_form.errors %}hidden{% endif %}>Unsaved changes</span>
+        <button type="submit" class="pf-btn pf-btn-primary">Save preferences</button>
+      </div>
+    </form>
+  </section>
+
+  {# ── Security tab ── #}
+  <section class="pf-panel" id="pf-security" role="tabpanel" aria-labelledby="pfTab-security" {% if active_tab != 'security' %}hidden{% endif %}>
+    <div class="pf-card">
+      <div class="pf-card-head">
+        <h2>Sign-in</h2>
+        <p>How you get into NexGen.</p>
+      </div>
+      {% if is_sso %}
+      <div class="pf-row">
+        <span class="pf-row-icon" aria-hidden="true"><i class="fas fa-key"></i></span>
+        <div class="pf-row-text">
+          <div class="pf-row-title">Zoho single sign-on</div>
+          <div class="pf-hint">Your password and two-step verification are managed in your Zoho account.</div>
+        </div>
+        <a class="pf-btn pf-btn-secondary" href="https://accounts.zoho.in" target="_blank" rel="noopener noreferrer"><span>Zoho Accounts</span><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      </div>
+      {% endif %}
+
+      {% if password_form %}
+      <form class="pf-password" method="post" action="{% url 'profile_password' %}" novalidate>
+        {% csrf_token %}
+        <div class="pf-row-title">{% if is_sso %}Password for username sign-in{% else %}Password{% endif %}</div>
+        {% if password_form.non_field_errors %}<div class="pf-error pf-error-block" role="alert">{{ password_form.non_field_errors|join:" " }}</div>{% endif %}
+        <div class="pf-grid">
+          <div class="pf-field pf-span">
+            <label for="pfPwOld">Current password</label>
+            <input type="password" name="old_password" id="pfPwOld" class="pf-input" autocomplete="current-password" required>
+            {% if password_form.old_password.errors %}<div class="pf-error">{{ password_form.old_password.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field">
+            <label for="pfPwNew">New password</label>
+            <input type="password" name="new_password1" id="pfPwNew" class="pf-input" autocomplete="new-password" required>
+            {% if password_form.new_password1.errors %}<div class="pf-error">{{ password_form.new_password1.errors|join:" " }}</div>{% endif %}
+          </div>
+          <div class="pf-field">
+            <label for="pfPwNew2">Confirm new password</label>
+            <input type="password" name="new_password2" id="pfPwNew2" class="pf-input" autocomplete="new-password" required>
+            {% if password_form.new_password2.errors %}<div class="pf-error">{{ password_form.new_password2.errors|join:" " }}</div>{% endif %}
+          </div>
+        </div>
+        <div class="pf-hint">At least 8 characters, not only numbers, and not something common. Changing it signs out your other devices.</div>
+        <div class="pf-actions">
+          <button type="submit" class="pf-btn pf-btn-primary">Change password</button>
+        </div>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="pf-card">
+      <div class="pf-card-head">
+        <h2>Sessions</h2>
+        <p>Where you're signed in.</p>
+      </div>
+      <div class="pf-row">
+        <span class="pf-row-icon" aria-hidden="true"><i class="fas fa-right-to-bracket"></i></span>
+        <div class="pf-row-text">
+          <div class="pf-row-title">Last sign-in</div>
+          <div class="pf-hint">{% if user.last_login %}<time data-utc="{{ user.last_login|date:'c' }}" data-fmt="datetime">{{ user.last_login|date:"l, d M Y, H:i" }}</time>{% else %}—{% endif %}</div>
+        </div>
+      </div>
+      <form class="pf-row" method="post" action="{% url 'profile_signout_others' %}" data-confirm="Sign out of NexGen on every other device and browser? You stay signed in here.">
+        {% csrf_token %}
+        <span class="pf-row-icon is-warn" aria-hidden="true"><i class="fas fa-display"></i></span>
+        <div class="pf-row-text">
+          <div class="pf-row-title">Other devices</div>
+          <div class="pf-hint">Signed in on a shared computer, or lost a phone? Sign out everywhere else. You stay signed in here.</div>
+        </div>
+        <button type="submit" class="pf-btn pf-btn-danger">Sign out other sessions</button>
+      </form>
+    </div>
+  </section>
+
+  {# A picked photo is fitted to the circle here before it uploads. Outside the panels, so it opens from any tab. #}
+  <dialog class="pf-dialog pf-crop" id="pfCrop" aria-labelledby="pfCropTitle">
+    <div class="pf-dialog-head">
+      <h2 id="pfCropTitle">Crop your photo</h2>
+      <button type="button" class="pf-dialog-x" data-crop-cancel aria-label="Cancel"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <div class="pf-crop-stage" id="pfCropStage" tabindex="0" aria-label="Photo position" aria-describedby="pfCropHint">
+      <img id="pfCropImg" alt="" draggable="false">
+      <span class="pf-crop-ring" aria-hidden="true"></span>
+    </div>
+    <div class="pf-crop-zoom">
+      <i class="fas fa-image" aria-hidden="true"></i>
+      <input type="range" id="pfCropZoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom">
+      <i class="fas fa-image is-big" aria-hidden="true"></i>
+    </div>
+    <p class="pf-hint pf-crop-hint" id="pfCropHint">Drag to move it. Scroll, pinch or slide to zoom. What's inside the circle is what people see.</p>
+    <div class="pf-dialog-foot">
+      <button type="button" class="pf-btn pf-btn-secondary" data-crop-cancel>Cancel</button>
+      <button type="button" class="pf-btn pf-btn-primary" id="pfCropSave"><i class="fas fa-check" aria-hidden="true"></i><span>Save photo</span></button>
+    </div>
+  </dialog>
+
+  {% if profile.avatar %}
+  {# The current photo, large #}
+  <dialog class="pf-dialog pf-viewer" id="pfViewer" aria-label="Your photo">
+    <div class="pf-viewer-body">
+      <img src="{{ profile.avatar.url }}" alt="Your profile photo">
+      <button type="button" class="pf-dialog-x" data-viewer-close aria-label="Close"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+      <div class="pf-viewer-foot">
+        <span class="pf-viewer-name">{{ user.get_full_name|default:user.username }}</span>
+        <button type="button" class="pf-btn pf-btn-secondary" data-viewer-change><i class="fas fa-camera" aria-hidden="true"></i><span>Change photo</span></button>
+      </div>
+    </div>
+  </dialog>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  'use strict';
+  var root = document.querySelector('.pf');
+  if (!root) return;
+
+  // Tabs switch in place; the address keeps ?tab= so a refresh or a shared link opens the same one.
+  var tabs = Array.prototype.slice.call(root.querySelectorAll('.pf-tab'));
+  function show(name, focus) {
+    tabs.forEach(function (t) {
+      var on = t.dataset.tab === name;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    });
+    try { history.replaceState(null, '', '?tab=' + name); } catch (e) { /* file:// previews */ }
+  }
+  tabs.forEach(function (t, i) {
+    t.tabIndex = t.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    t.addEventListener('click', function (e) { e.preventDefault(); show(t.dataset.tab); });
+    t.addEventListener('keydown', function (e) {
+      var step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      show(tabs[(i + step + tabs.length) % tabs.length].dataset.tab, true);
+    });
+  });
+
+  // Alerts can be dismissed.
+  root.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-dismiss]');
+    if (btn) btn.closest('.pf-alert').remove();
+  });
+
+  // A form says when it has changes that aren't saved yet.
+  root.querySelectorAll('form[data-track]').forEach(function (form) {
+    var note = form.querySelector('[data-unsaved]');
+    if (!note) return;
+    // A refused save comes back with the note showing: nothing in it is saved yet, whatever is typed.
+    var refused = !note.hidden;
+    var saved = new URLSearchParams(new FormData(form)).toString();
+    var check = function () { note.hidden = !refused && new URLSearchParams(new FormData(form)).toString() === saved; };
+    form.addEventListener('input', check);
+    form.addEventListener('change', check);
+  });
+
+  // A picked photo is fitted to the circle first: drag to place it, zoom to frame it. What
+  // uploads is that square, so every avatar shows exactly what was framed here.
+  var file = document.getElementById('pfAvatarFile');
+  var avatarForm = document.getElementById('pfAvatarForm');
+  var avatarError = document.getElementById('pfAvatarError');
+  var crop = document.getElementById('pfCrop');
+  var stage = document.getElementById('pfCropStage');
+  var pic = document.getElementById('pfCropImg');
+  var zoom = document.getElementById('pfCropZoom');
+  var saveBtn = document.getElementById('pfCropSave');
+  var MAX_PICK = 20 * 1024 * 1024;  // a phone photo is fine: the crop that uploads is far under the 5 MB limit
+  var OUT = 800;                    // px square; the viewer shows it at up to 560
+  var MAX_ZOOM = 4;
+
+  var canCrop = !!(crop && crop.showModal && window.DataTransfer && window.URL && URL.createObjectURL);
+  try { new DataTransfer(); } catch (e) { canCrop = false; }
+
+  function fail(msg) {
+    avatarError.textContent = msg;
+    avatarError.hidden = false;
+    file.value = '';
+    show('profile');  // the message is on the Profile tab
+  }
+  function upload() {
+    avatarError.hidden = true;
+    root.classList.add('is-uploading');
+    document.getElementById('pfAvatarPick').querySelector('span').textContent = 'Uploading…';
+    avatarForm.submit();
+  }
+
+  // The photo sits at (x, y) in the frame, `side` px square, at base * z: base just covers
+  // the frame, and z is the zoom on top of it (1 to MAX_ZOOM).
+  var source = null, srcUrl = '', srcType = '', natW = 0, natH = 0;
+  var side = 0, base = 1, z = 1, x = 0, y = 0, busy = false;
+
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function paint() {
+    var s = base * z;
+    x = clamp(x, side - natW * s, 0);  // the photo always covers the whole frame
+    y = clamp(y, side - natH * s, 0);
+    pic.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
+  }
+  function layout() {
+    // Keep what's centred in the frame centred when the frame changes size (a phone turned).
+    var s0 = base * z;
+    var cx = side ? (side / 2 - x) / s0 : natW / 2;
+    var cy = side ? (side / 2 - y) / s0 : natH / 2;
+    side = stage.clientWidth;
+    base = side / Math.min(natW, natH);
+    pic.style.width = natW * base + 'px';
+    pic.style.height = natH * base + 'px';
+    x = side / 2 - cx * base * z;
+    y = side / 2 - cy * base * z;
+    paint();
+  }
+  // Zoom keeping the point (px, py) of the frame where it is: the pointer, or the centre.
+  function zoomTo(nz, px, py) {
+    nz = clamp(nz, 1, MAX_ZOOM);
+    if (px == null) { px = side / 2; py = side / 2; }
+    x = px - (px - x) * nz / z;
+    y = py - (py - y) * nz / z;
+    z = nz;
+    zoom.value = z;
+    paint();
+  }
+
+  function openCrop(f) {
+    var url = URL.createObjectURL(f);
+    var img = new Image();
+    img.onload = function () {
+      source = img; srcUrl = url; srcType = f.type;
+      natW = img.naturalWidth; natH = img.naturalHeight;
+      side = 0; z = 1; zoom.value = 1;
+      pic.src = url;
+      avatarError.hidden = true;
+      crop.showModal();
+      layout();
+      stage.focus();
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      fail("That file can't be opened as a photo. Choose a JPG, PNG or WebP.");
+    };
+    img.src = url;
+  }
+  // Drops the picked photo, so picking the same one again opens it again.
+  function discard() {
+    if (busy || !source) return;
+    URL.revokeObjectURL(srcUrl);
+    pic.removeAttribute('src');
+    source = null;
+    file.value = '';
+  }
+  function closeCrop() {
+    if (busy) return;
+    discard();
+    crop.close();
+  }
+
+  // Draws the framed square at `out` px. A big photo shrinks in halves, which stays sharp
+  // where one big step would go jagged; the first step is capped for phone canvas limits.
+  function canvasOf(size, opaque, draw) {
+    var c = document.createElement('canvas');
+    c.width = c.height = size;
+    var ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    if (opaque) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size); }
+    draw(ctx);
+    return c;
+  }
+  function render(sx, sy, sw, out, opaque) {
+    var size = out;
+    while (size * 2 < sw && size * 2 <= 4096) size *= 2;
+    var c = canvasOf(size, opaque, function (ctx) { ctx.drawImage(source, sx, sy, sw, sw, 0, 0, size, size); });
+    while (size > out) {
+      var from = c, next = Math.max(out, Math.round(size / 2));
+      c = canvasOf(next, opaque, function (ctx) { ctx.drawImage(from, 0, 0, next, next); });
+      size = next;
+    }
+    return c;
+  }
+
+  if (file && avatarForm) {
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      if (!canCrop) {
+        // An older browser uploads the photo as picked; the circle shows its middle.
+        if (f.size > 5 * 1024 * 1024) return fail('That photo is over 5 MB. Choose a smaller one.');
+        return upload();
+      }
+      if (f.size > MAX_PICK) return fail('That photo is over 20 MB. Choose a smaller one.');
+      openCrop(f);
+    });
+  }
+
+  if (canCrop) {
+    crop.querySelectorAll('[data-crop-cancel]').forEach(function (b) { b.addEventListener('click', closeCrop); });
+    crop.addEventListener('cancel', function (e) { if (busy) e.preventDefault(); });  // Esc, mid-upload
+    crop.addEventListener('close', discard);  // closed with Esc
+    window.addEventListener('resize', function () { if (crop.open) layout(); });
+
+    // Drag with a mouse or a finger; two fingers pinch to zoom.
+    var pts = new Map(), pinch = null;
+    stage.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || busy) return;
+      stage.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pinch = null;
+      stage.classList.add('is-dragging');
+    });
+    stage.addEventListener('pointermove', function (e) {
+      var p = pts.get(e.pointerId);
+      if (!p) return;
+      if (pts.size === 1) {
+        x += e.clientX - p.x;
+        y += e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        paint();
+        return;
+      }
+      p.x = e.clientX; p.y = e.clientY;
+      var two = Array.from(pts.values()), r = stage.getBoundingClientRect();
+      var now = {
+        d: Math.hypot(two[0].x - two[1].x, two[0].y - two[1].y),
+        x: (two[0].x + two[1].x) / 2 - r.left,
+        y: (two[0].y + two[1].y) / 2 - r.top
+      };
+      if (pinch && pinch.d) {
+        x += now.x - pinch.x;
+        y += now.y - pinch.y;
+        zoomTo(z * now.d / pinch.d, now.x, now.y);
+      }
+      pinch = now;
+    });
+    function lift(e) {
+      pts.delete(e.pointerId);
+      pinch = null;
+      if (!pts.size) stage.classList.remove('is-dragging');
+    }
+    stage.addEventListener('pointerup', lift);
+    stage.addEventListener('pointercancel', lift);
+    stage.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var r = stage.getBoundingClientRect();
+      zoomTo(z * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    // From the keyboard: arrows move it (Shift for bigger steps), + and - zoom.
+    stage.addEventListener('keydown', function (e) {
+      var step = e.shiftKey ? 40 : 10;
+      var move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+      if (move) { e.preventDefault(); x += move[0]; y += move[1]; paint(); return; }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomTo(z * 1.1); }
+      else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomTo(z / 1.1); }
+    });
+    zoom.addEventListener('input', function () { zoomTo(parseFloat(zoom.value)); });
+
+    saveBtn.addEventListener('click', function () {
+      if (busy || !source) return;
+      var s = base * z, sw = Math.min(side / s, natW, natH);
+      var sx = clamp(-x / s, 0, natW - sw), sy = clamp(-y / s, 0, natH - sw);
+      var png = srcType === 'image/png';  // keeps a transparent background; anything else is a photo
+      var out = Math.max(1, Math.round(Math.min(OUT, sw)));
+      busy = true;
+      crop.classList.add('is-busy');
+      saveBtn.disabled = true;
+      saveBtn.querySelector('span').textContent = 'Saving…';
+      render(sx, sy, sw, out, !png).toBlob(function (blob) {
+        if (!blob) {
+          busy = false;
+          crop.classList.remove('is-busy');
+          saveBtn.disabled = false;
+          saveBtn.querySelector('span').textContent = 'Save photo';
+          crop.close();
+          return fail("That photo couldn't be cropped. Try another one.");
+        }
+        var dt = new DataTransfer();
+        dt.items.add(new File([blob], blob.type === 'image/png' ? 'photo.png' : 'photo.jpg', { type: blob.type }));
+        file.files = dt.files;
+        upload();
+      }, png ? 'image/png' : 'image/jpeg', 0.9);
+    });
+  }
+
+  // The photo opens large. (Without the dialog, its link opens the photo in a new tab.)
+  var viewer = document.getElementById('pfViewer');
+  if (viewer && viewer.showModal) {
+    root.querySelectorAll('[data-photo-view]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); viewer.showModal(); });
+    });
+    viewer.querySelector('[data-viewer-close]').addEventListener('click', function () { viewer.close(); });
+    viewer.querySelector('[data-viewer-change]').addEventListener('click', function () { viewer.close(); file.click(); });
+    // A click on the dimmed page around it closes it too.
+    viewer.addEventListener('click', function (e) { if (e.target === viewer) viewer.close(); });
+  }
+
+  // Asks before an action that can't be undone from here.
+  root.querySelectorAll('form[data-confirm]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.confirm(form.dataset.confirm)) e.preventDefault();
+    });
+  });
+
+  // The time now in the zone being picked — for Automatic, this device's own zone.
+  var tz = document.getElementById('pfTimezone');
+  var tzNow = document.getElementById('pfTzNow');
+  var device = (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })();
+  function tick() {
+    if (!tz || !tzNow) return;
+    var zone = tz.value === 'auto' ? device : tz.value;
+    try {
+      tzNow.textContent = (tz.value === 'auto' ? 'This device: ' + zone.replace(/_/g, ' ') + ' — now ' : 'Now there: ') +
+        new Intl.DateTimeFormat('en-IN', {
+          timeZone: zone || undefined, weekday: 'short', day: 'numeric', month: 'short',
+          hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+        }).format(new Date());
+    } catch (e) { tzNow.textContent = ''; }
+  }
+  if (tz) { tz.addEventListener('change', tick); tick(); setInterval(tick, 30000); }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+Payment Tracker — module user administration.
+
+A Payment Tracker Admin pre-provisions a Zoho SSO user by email and picks a role; the
+Zoho pipeline links the first login to that account by matching the email.
+Writes Payment Tracker Admin / Payment Tracker User group membership and nothing else, so
+what this screen shows and what views.py enforces cannot drift apart — one
+record of who has access, not two.
+{% endcomment %}
+
+{% block title %}Users — Payment Tracker{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'payment_tracker/css/payment_tracker.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="pt-page">
+  <header class="pt-header">
+    <div class="pt-heading">
+      <p class="pt-eyebrow">GLOBAL SCM · PAYMENT TRACKER</p>
+      <h1>Module users</h1>
+      <p class="pt-subtitle">
+        {{ members|length }} user{{ members|length|pluralize }} with Payment Tracker access
+        <span>·</span> Zoho SSO links first login by email
+      </p>
+    </div>
+    <div class="pt-users-head-actions">
+      <a class="pt-button pt-button-quiet" href="{% url 'payment_tracker:home' %}">
+        <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to dashboard
+      </a>
+    </div>
+  </header>
+
+  {% if banner.msg %}
+  {% comment %}
+  One-shot banner from ?msg=&tone= — kept out of the session so a hard refresh
+  clears it. tone is one of ok/warn/bad; the CSS carries the three palettes.
+  {% endcomment %}
+  <div class="pt-users-banner pt-users-banner-{{ banner.tone }}" role="status">
+    <i class="fa-solid {% if banner.tone == 'bad' %}fa-circle-exclamation{% elif banner.tone == 'warn' %}fa-triangle-exclamation{% else %}fa-circle-check{% endif %}" aria-hidden="true"></i>
+    <span>{{ banner.msg }}</span>
+  </div>
+  {% endif %}
+
+  <section class="pt-section pt-users-card" aria-labelledby="ptUsersAdd">
+    <div class="pt-section-heading">
+      <div>
+        <h2 id="ptUsersAdd">ADD A USER</h2>
+        <p>Pre-provision for Zoho SSO; the first login links to this account by email.</p>
+      </div>
+    </div>
+    <form method="post" action="{% url 'payment_tracker:users_add' %}" class="pt-users-add">
+      {% csrf_token %}
+      <label class="pt-users-field pt-users-field-wide">
+        <span>Email</span>
+        <input type="email" name="email" placeholder="person@merillife.com"
+               required autocomplete="off">
+      </label>
+      <label class="pt-users-field">
+        <span>Role</span>
+        <select name="role" required>
+          {% for value, label in role_choices %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="pt-users-field pt-users-field-submit">
+        <button type="submit" class="pt-button">
+          <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Add user
+        </button>
+      </div>
+    </form>
+    <p class="pt-users-hint">
+      If the email matches an existing account, that account is reused — the
+      Zoho pipeline will link their first login to it. Otherwise a Django
+      user is created with an unusable password, since Zoho is the only login
+      path.
+    </p>
+  </section>
+
+  <section class="pt-section" aria-labelledby="ptUsersList">
+    <div class="pt-section-heading">
+      <div>
+        <h2 id="ptUsersList">MEMBERS</h2>
+        <p>Users holding the Payment Tracker Admin or Payment Tracker User role.</p>
+      </div>
+      <span class="pt-total-pill">{{ members|length }} user{{ members|length|pluralize }}</span>
+    </div>
+    <div class="pt-table-scroll">
+      <table class="pt-table pt-users-table">
+        <thead>
+          <tr>
+            <th scope="col">Email</th>
+            <th scope="col">Name</th>
+            <th scope="col">Role</th>
+            <th scope="col">Last login</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="pt-users-actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in members %}
+          <tr{% if not row.is_active %} class="pt-users-inactive"{% endif %}>
+            <td>{{ row.email }}</td>
+            <td>{{ row.name|default:"—" }}</td>
+            <td>
+              {% if row.role == 'Payment Tracker Admin' %}
+              <span class="pt-role-badge pt-role-admin">Admin</span>
+              {% else %}
+              <span class="pt-role-badge pt-role-user">User</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if row.last_login %}
+                <span title="{{ row.last_login|date:'Y-m-d H:i' }}">{{ row.last_login|timesince }} ago</span>
+              {% else %}
+                <span class="pt-users-dash">Never</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if row.is_active %}
+              <span class="pt-role-badge pt-role-active">Active</span>
+              {% else %}
+              <span class="pt-role-badge pt-role-inactive">Inactive</span>
+              {% endif %}
+            </td>
+            <td class="pt-users-actions">
+              {% if row.is_self %}
+              {% comment %}
+              Self row: dim every action — the view refuses them anyway
+              (self-safety against last-admin lockout). The tooltip explains
+              why the buttons are not clickable here.
+              {% endcomment %}
+              <span class="pt-users-self" title="You can't change your own role, revoke or deactivate yourself — ask another admin.">
+                <i class="fa-solid fa-user" aria-hidden="true"></i> You
+              </span>
+              {% elif row.is_platform_admin %}
+              {# Platform admins are managed in Django admin, so they get no buttons here. #}
+              <span class="pt-users-self" title="Managed in Django admin">Platform admin</span>
+              {% else %}
+                {% if row.role == 'Payment Tracker Admin' %}
+                <form method="post" action="{% url 'payment_tracker:users_set_role' row.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="role" value="Payment Tracker User">
+                  <button type="submit" class="pt-button pt-button-sm pt-button-quiet"
+                          title="Switch to the User role">
+                    <i class="fa-solid fa-arrow-down" aria-hidden="true"></i> Make User
+                  </button>
+                </form>
+                {% else %}
+                <form method="post" action="{% url 'payment_tracker:users_set_role' row.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="role" value="Payment Tracker Admin">
+                  <button type="submit" class="pt-button pt-button-sm pt-button-quiet"
+                          title="Promote to Admin role">
+                    <i class="fa-solid fa-arrow-up" aria-hidden="true"></i> Make Admin
+                  </button>
+                </form>
+                {% endif %}
+
+                <form method="post"
+                      action="{% url 'payment_tracker:users_revoke' row.pk %}"
+                      onsubmit="return confirm('Revoke Payment Tracker access for {{ row.email|escapejs }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="pt-button pt-button-sm pt-users-danger">
+                    <i class="fa-solid fa-user-slash" aria-hidden="true"></i> Revoke
+                  </button>
+                </form>
+
+                {% comment %}
+                Deactivate is platform-wide, so it is only offered for an
+                account that has no access outside Payment Tracker.
+                {% endcomment %}
+                {% if row.is_active and row.can_deactivate %}
+                <form method="post"
+                      action="{% url 'payment_tracker:users_deactivate' row.pk %}"
+                      onsubmit="return confirm('Deactivate the Django account for {{ row.email|escapejs }}? They will not be able to sign in anywhere on the platform.');">
+                  {% csrf_token %}
+                  <button type="submit" class="pt-button pt-button-sm pt-users-danger"
+                          title="Block login across the whole platform">
+                    <i class="fa-solid fa-ban" aria-hidden="true"></i> Deactivate
+                  </button>
+                </form>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6" class="pt-empty">
+              No members yet — add a user above to grant Payment Tracker access.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+{% endblock %}

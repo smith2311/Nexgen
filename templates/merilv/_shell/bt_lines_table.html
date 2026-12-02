@@ -1,0 +1,57 @@
+{% load merilv_ui %}
+{% comment %}Per-SKU transfer lines. Rendered from the same dicts _bt_state_payload builds, so this first paint and branch_transfer.js's renderBtLines cannot disagree about the table. Keep the two in step: columns, classes and cell order here must match the string builder there.{% endcomment %}
+{% if lines %}
+<table class="mv-table mv-table--dense mv-table--zebra">
+    <thead><tr>
+        <th>SKU</th><th>Receiving</th>
+        <th class="mv-num">Required</th>
+        <th>Stock &amp; location</th>
+        <th class="mv-num">Picked</th><th class="mv-num">Pending</th>
+        <th>Progress</th><th>Dispatch</th><th>Remark</th>
+    </tr></thead>
+    <tbody>
+        {% for l in lines %}
+        <tr class="{% if l.pending <= 0 %}mv-fg-3{% endif %}" data-mv-bt-line="{{ l.id }}">
+            <td class="mv-mono mv-t-strong">{{ l.sku_code }}</td>
+            <td class="mv-mono">{{ l.receiving_node_code|default:"—" }}</td>
+            <td class="mv-num">{{ l.required|floatformat:0 }}</td>
+            <td>
+                <div class="mv-bt-where">
+                    {% if l.locked %}
+                    <span class="mv-mono">{{ l.assigned_batch|default:"—" }}</span>
+                    <span class="mv-t-caption">locked — already picked</span>
+                    {% else %}
+                    <span>
+                        <input type="text" class="mv-input mv-input--sm mv-mono" style="width:110px;"
+                               data-mv-bt-batch-input="{{ l.id }}" value="{{ l.assigned_batch }}" placeholder="Auto">
+                        {% if l.batch_overridden %}<span class="mv-badge mv-badge--warn" style="margin-left:4px;">Manual</span>{% endif %}
+                    </span>
+                    {% endif %}
+                    {% if l.parts|length > 1 %}
+                    <span class="mv-bt-parts">{% for part in l.parts %}<span class="mv-bt-part"><b>{{ part.batch }}</b> {{ part.location }} &times;{{ part.qty|floatformat:0 }}</span>{% endfor %}</span>
+                    {% else %}
+                    <span class="mv-t-caption mv-mono">{{ l.assigned_location|default:l.storage_location|default:"—" }}</span>
+                    {% endif %}
+                    {% if l.stock_note %}<span class="mv-badge mv-badge--{{ l.stock_tone }}">{{ l.stock_note }}</span>{% endif %}
+                </div>
+            </td>
+            <td class="mv-num">{{ l.picked|floatformat:0 }}</td>
+            <td class="mv-num">{% if l.pending > 0 %}<span class="mv-fg-warn">{{ l.pending|floatformat:0 }}</span>{% else %}0{% endif %}</td>
+            <td>
+                <div class="mv-bt-progress">
+                    <div class="mv-progress"><div class="mv-progress__bar mv-progress__bar--{{ l.remark_tone }}" style="width:{{ l.percent }}%"></div></div>
+                    <span class="mv-t-caption">{{ l.percent }}%</span>
+                </div>
+            </td>
+            <td>
+                {% if l.zone %}<span class="mv-badge mv-badge--neutral mv-zone{% if l.zone_class %} mv-zone--{{ l.zone_class }}{% endif %}">{{ l.zone }}</span>{% else %}<span class="mv-t-caption">—</span>{% endif %}
+                {% if l.mode %}<span class="mv-t-caption">{{ l.mode }}</span>{% endif %}
+            </td>
+            <td><span class="mv-badge mv-badge--solid-{{ l.remark_tone }}">{{ l.remark }}</span></td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="mv-empty">{% icon "transfer" 48 %}<div class="mv-empty__title">This plan has no lines</div></div>
+{% endif %}

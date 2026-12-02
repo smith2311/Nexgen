@@ -1,0 +1,860 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ req.request_no }}{% endblock %}
+{% block page_title %}EPCG Request{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/workflow.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page epcg-wf">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+
+      <a href="{% url 'epcg:requests' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG Requests
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-file-contract"></i> {{ req.request_no }}</h1>
+          <p>
+            <span class="wf-pill {{ req.stage_css }}">{{ req.stage_label }}</span>
+            {% if sub_status %}&middot; {{ sub_status }}{% endif %}
+            {% if req.rectification_round %}
+              &middot; rectification round {{ req.rectification_round }}
+            {% endif %}
+            {% if req.part_a_round %}
+              &middot; Part A round {{ req.part_a_round }}
+            {% endif %}
+          </p>
+        </div>
+        <div class="epcg-actions">
+          <a class="btn" href="{% url 'epcg:part_a_pdf' req.pk %}">
+            <i class="fas fa-file-pdf"></i> Part A PDF
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /.lm-header -->
+
+  <div class="lm-inner">
+
+    <div class="wf-track-card">
+      {% include "epcg_license/_progress.html" with steps=req.progress_steps %}
+    </div>
+
+    {% if messages %}
+      {% for msg in messages %}
+      <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+        <i class="fas fa-circle-info"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    {% comment %}
+ A rectification is the first thing Purchase needs to read — it says what
+       to fix. Shown at the very top, above the forms, for exactly that reason.
+    {% endcomment %}
+    {% if req.stage == 'rectification' and last_rectification %}
+    <div class="wf-callout amber">
+      <div class="wf-callout-hd">
+        <i class="fas fa-rotate-left"></i>
+        Rectification requested by {{ last_rectification.get_role_display }}
+        &middot; round {{ req.rectification_round }}
+      </div>
+      <p>{{ last_rectification.remark }}</p>
+      <small>{{ last_rectification.decided_by_email }} &middot;
+        {{ last_rectification.created_at|date:"d M Y, H:i" }}</small>
+    </div>
+    {% endif %}
+
+    {% comment %}
+ Part A send-back. Shown to whoever is looking while it is with Production,
+       and to the HOD on the resubmission, so they know what was asked to change.
+    {% endcomment %}
+    {% if last_part_a_send_back %}
+    {% if req.stage == 'part_a_rectification' or req.stage == 'hod' and req.part_a_round %}
+    <div class="wf-callout amber">
+      <div class="wf-callout-hd">
+        <i class="fas fa-rotate-left"></i>
+        {% if req.stage == 'hod' %}Resubmitted after rectification &middot;{% endif %}
+        Part A rectification requested by {{ last_part_a_send_back.get_role_display }}
+      </div>
+      <p>{{ last_part_a_send_back.remark }}</p>
+      <small>{{ last_part_a_send_back.decided_by_email }} &middot;
+        {{ last_part_a_send_back.created_at|date:"d M Y, H:i" }}</small>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         PART A — read-only for everyone past Stage 1
+    ═══════════════════════════════════════════════════════════════════ -->
+    <details class="wf-card" {% if req.stage == 'hod' or req.stage == 'purchase' or req.stage == 'rectification' %}open{% endif %}>
+      <summary class="wf-card-hd"><i class="fas fa-file-pen"></i> Part A &mdash; Production</summary>
+      <div class="wf-card-body wf-grid-3">
+        <div class="wf-f"><span class="wf-f-label">Entity / Company</span>
+          <div>{{ req.company.company_name|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Indent No.</span>
+          <div>{{ req.indent_no|default:"—" }}
+            {% if req.indent_source == 'manual' %}
+            <span class="wf-pill amber" title="No SAP connector is configured; this indent was keyed by hand.">manual</span>
+            {% endif %}
+          </div></div>
+        <div class="wf-f"><span class="wf-f-label">Indent Date</span>
+          <div>{{ req.indent_date|date:"d M Y"|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Indent Raised By</span>
+          <div>{{ req.indent_raised_by|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Production In-Charge</span>
+          <div>{{ req.production_incharge_name|default:"—" }}
+            {% if req.production_incharge_phone %}<br><small>{{ req.production_incharge_phone }}</small>{% endif %}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Plant Head</span>
+          <div>{{ req.plant_head_name|default:"—" }}
+            {% if req.plant_head_phone %}<br><small>{{ req.plant_head_phone }}</small>{% endif %}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Exported by self</span>
+          <div>{% if req.exported_by_self == 'True' %}Yes{% elif req.exported_by_self == 'False' %}No &mdash; {{ req.other_entity_name|default:"—" }}{% else %}—{% endif %}</div></div>
+        <div class="wf-f"><span class="wf-f-label">CE / USFDA</span>
+          <div>{% if req.ce_usfda_available == 'True' %}Yes{% elif req.ce_usfda_available == 'False' %}No &mdash; expected {{ req.ce_usfda_expected|default:"—" }}{% else %}—{% endif %}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Expected export year</span>
+          <div>{{ req.expected_export_year|default:"—" }}</div></div>
+      </div>
+      <div class="wf-card-body wf-card-body-flush">
+        <div class="wf-tbl-wrap">
+          <table class="wf-tbl">
+            <thead><tr>
+              <th>Sr.</th><th>Description</th><th>Application / Function</th>
+              <th>Goods produced</th><th>Material Code</th><th>HSN</th><th>Type</th><th>Qty</th>
+              <th>Plant Location</th><th>Used for</th>
+            </tr></thead>
+            <tbody>
+              {% for m in machinery %}
+              <tr>
+                <td>{{ m.row_no }}</td><td>{{ m.description|default:"—" }}</td>
+                <td>{{ m.application_function|default:"—" }}</td>
+                <td>{{ m.goods_produced|default:"—" }}</td>
+                <td>{{ m.material_code|default:"—" }}</td>
+                <td>{{ m.hsn_code|default:"—" }}</td><td>{{ m.goods_type|default:"—" }}</td>
+                <td>{{ m.quantity|default:"—" }}</td>
+                <td>{{ m.plant_location|default:"—" }}</td><td>{{ m.machine_used_for|default:"—" }}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="10" class="wf-empty"><p>No machinery rows.</p></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         STAGE 1b — HOD / REPORTING HEAD APPROVAL
+    ═══════════════════════════════════════════════════════════════════ -->
+    {% if req.hod_assignee_email %}
+    <div class="wf-card">
+      <div class="wf-card-hd"><i class="fas fa-user-tie"></i> HOD Approval</div>
+      <div class="wf-card-body">
+        <div class="wf-decision-grid">
+          <div class="wf-decision {% if hod_decision %}{{ hod_decision.decision }}{% elif req.hod_approved_at %}approved{% else %}pending{% endif %}">
+            <div class="wf-decision-hd">
+              <i class="fas fa-user-tie"></i>
+              {{ req.hod_assignee_name|default:req.hod_assignee_email }}
+            </div>
+            <div class="wf-decision-body">
+              {% if hod_decision %}
+                <span class="wf-pill {% if hod_decision.decision == 'approved' %}green{% elif hod_decision.decision == 'rejected' %}red{% else %}amber{% endif %}">
+                  {% if hod_decision.decision == 'rectification' %}Sent back for rectification{% else %}{{ hod_decision.get_decision_display }}{% endif %}
+                </span>
+                {% if hod_decision.remark %}<p>{{ hod_decision.remark }}</p>{% endif %}
+                <small>{{ hod_decision.decided_by_email }} &middot;
+                  {{ hod_decision.created_at|date:"d M Y, H:i" }}</small>
+              {% elif req.stage == 'hod' %}
+                <span class="wf-pill slate">Pending</span>
+                <small>{{ req.hod_assignee_email }}</small>
+              {% elif req.hod_approved_at %}
+                <span class="wf-pill green">Approved earlier</span>
+                <small>{{ req.hod_approved_at|date:"d M Y, H:i" }}
+                  &middot; Part A since sent back &mdash; needs approval again on resubmission</small>
+              {% else %}
+                <span class="wf-pill slate">Not yet submitted</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        {% if permissions.can_decide_hod %}
+        <form method="post" action="{% url 'epcg:hod_decision' req.pk %}"
+              id="hodDecisionForm" class="wf-decision-form">
+          {% csrf_token %}
+          <input type="hidden" name="decision" id="hodDecisionValue">
+          <label class="wf-f">
+            <span class="wf-f-label">Remark <em id="hodRemarkStar" hidden>*</em></span>
+            <textarea name="remark" id="hodRemark" class="wf-input" rows="2"
+                      placeholder="Required when sending back or rejecting. Say what Production must correct."></textarea>
+          </label>
+          <div class="wf-decision-actions">
+            <button type="submit" class="wf-btn wf-btn-success" data-hod-decision="approved">
+              <i class="fas fa-check"></i> Approve &amp; send to Purchase
+            </button>
+            <button type="submit" class="wf-btn" data-hod-decision="rectification">
+              <i class="fas fa-rotate-left"></i> Send back for Rectification
+            </button>
+            <button type="submit" class="wf-btn wf-btn-danger" data-hod-decision="rejected">
+              <i class="fas fa-ban"></i> Reject (Final)
+            </button>
+          </div>
+        </form>
+        {% elif req.stage == 'hod' %}
+        <p class="wf-note">
+          <i class="fas fa-circle-info"></i>
+          Waiting on the HOD. Purchase receives this request only after the HOD approves it.
+        </p>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+
+    {% if permissions.can_edit_part_b %}
+    <!-- ═══════════════════════════════════════════════════════════════════
+         SCREEN 3 — STAGE 2, PURCHASE: editable Part B
+    ═══════════════════════════════════════════════════════════════════ -->
+    <form method="post" id="partBForm" action="{% url 'epcg:part_b_save' req.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" id="partBAction" value="draft">
+      <input type="hidden" name="capital_goods_json" id="capitalGoodsJson">
+      <input type="hidden" name="purchase_orders_json" id="purchaseOrdersJson">
+
+      {% comment %}
+ One indent may be bought on several POs, so Part B lists them as a grid.
+       Rows are typed here or bulk-uploaded from the SAP PO export, which also
+       fills the capital goods grid; the port is then picked per row.
+      {% endcomment %}
+      <div class="wf-card wf-po-card">
+        <div class="wf-card-hd">
+          <i class="fas fa-cart-shopping"></i> Part B &mdash; Purchase Orders
+          <span class="wf-card-act wf-po-actions">
+            <a class="wf-btn" href="{% url 'epcg:po_template' req.pk %}">
+              <i class="fas fa-file-arrow-down"></i> Download Template
+            </a>
+            <button type="button" class="wf-btn" id="poUploadBtn">
+              <i class="fas fa-file-arrow-up"></i> Bulk Upload
+            </button>
+            <button type="button" class="wf-btn" id="addPoRow">
+              <i class="fas fa-plus"></i> Add Row
+            </button>
+          </span>
+        </div>
+        <div class="wf-card-body wf-grid-3">
+          <div class="wf-f">
+            <span class="wf-f-label">Indent No. (from Part A)</span>
+            <input class="wf-input" value="{{ req.indent_no }}" disabled>
+          </div>
+          <div class="wf-f">
+            <span class="wf-f-label">Indent Date (from Part A)</span>
+            <input class="wf-input" value="{{ req.indent_date|date:'d M Y' }}" disabled>
+          </div>
+          <div class="wf-f wf-po-status" id="poStatus" aria-live="polite"></div>
+        </div>
+        <div class="wf-po-warn" id="poWarnings" hidden></div>
+        <div class="wf-card-body wf-card-body-flush">
+          <div class="wf-tbl-wrap">
+            <table class="wf-tbl wf-tbl-edit wf-tbl-po" id="poTable">
+              <thead><tr>
+                <th style="width:44px">Sr.</th>
+                <th style="width:150px">Purchase Order No. <em>*</em></th>
+                <th style="width:140px">PO Date</th>
+                <th style="width:150px">Proforma Invoice No.</th>
+                <th style="width:140px">PI Date</th>
+                <th style="width:140px">Expected Delivery</th>
+                <th style="min-width:240px">Name &amp; Address of Supplier <em>*</em></th>
+                <th style="width:170px">Country <em>*</em></th>
+                <th style="width:230px">Port Name &amp; Code <em>*</em></th>
+                <th style="width:44px"></th>
+              </tr></thead>
+              <tbody id="poBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="poUploadFile" accept=".xlsx,.xlsm,.csv" hidden
+             aria-label="Bulk Upload"
+             data-url="{% url 'epcg:po_upload' req.pk %}">
+
+      {% comment %}
+ Upload preview: every SAP row with what will happen to it and why.
+       Nothing reaches the grids until Confirm, and nothing is saved until
+       Part B is saved.
+      {% endcomment %}
+      <div class="wf-modal-overlay" id="poPreview" hidden>
+        <div class="wf-modal" role="dialog" aria-modal="true"
+             aria-labelledby="poPreviewTitle">
+          <div class="wf-modal-hd">
+            <div class="wf-modal-icon"><i class="fas fa-eye"></i></div>
+            <div>
+              <h3 id="poPreviewTitle">Upload Preview</h3>
+              <p id="poPreviewSub"></p>
+            </div>
+            <button type="button" class="wf-modal-x" data-po-cancel
+                    aria-label="Close">&times;</button>
+          </div>
+          <div class="wf-modal-body">
+            <div class="wf-prev-stats" id="poPreviewStats"></div>
+            <div class="wf-po-warn" id="poPreviewWarn" hidden></div>
+            <h4 class="wf-prev-h">Purchase orders to be added</h4>
+            <div class="wf-tbl-wrap" id="poPreviewPos"></div>
+            <div class="wf-prev-h wf-prev-h-row">
+              <h4>Rows in the file</h4>
+              <div class="wf-prev-filter" id="poPreviewFilter" role="group"
+                   aria-label="Filter rows"></div>
+            </div>
+            <div class="wf-tbl-wrap wf-prev-rows" id="poPreviewRows"></div>
+          </div>
+          <div class="wf-modal-ft">
+            <span class="wf-modal-info" id="poPreviewInfo"></span>
+            <button type="button" class="wf-btn" data-po-cancel>
+              <i class="fas fa-times"></i> Cancel
+            </button>
+            <button type="button" class="wf-btn wf-btn-primary" id="poPreviewConfirm">
+              <i class="fas fa-check"></i> Confirm Upload
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- capital goods -->
+      <div class="wf-card">
+        <div class="wf-card-hd">
+          <i class="fas fa-boxes-stacked"></i> Details of Capital Goods to be Imported
+          <button type="button" class="wf-btn wf-card-act" id="addGoodsRow">
+            <i class="fas fa-plus"></i> Add Row
+          </button>
+        </div>
+        <div class="wf-card-body wf-card-body-flush">
+          <div class="wf-tbl-wrap">
+            <table class="wf-tbl wf-tbl-edit" id="goodsTable">
+              <thead><tr>
+                <th style="width:52px">Sr.</th>
+                <th>Description <em>*</em></th>
+                <th style="width:130px">Asset Code (Material)</th>
+                <th style="width:120px">HSN Code</th>
+                <th style="width:100px">Qty</th>
+                <th style="width:90px">UOM</th>
+                <th style="width:120px">Price in FC</th>
+                <th style="width:90px">Currency</th>
+                <th style="width:140px">Total Value (FC)</th>
+                <th style="width:48px"></th>
+              </tr></thead>
+              <tbody id="goodsBody"></tbody>
+              {% comment %}
+ Total is computed, never typed: Part I sums the FOB from this
+                 column, so a hand-edited figure would change the duty the
+                 licence is applied for.
+              {% endcomment %}
+              <tfoot><tr>
+                <td colspan="8" style="text-align:right;font-weight:700">Total</td>
+                <td class="num" id="goodsTotal" style="font-weight:700">0.00</td>
+                <td></td>
+              </tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- sign-off + assignments -->
+      <div class="wf-card">
+        <div class="wf-card-hd"><i class="fas fa-signature"></i> Sign-off &amp; Assignment</div>
+        <div class="wf-card-body wf-grid-3">
+          <label class="wf-f">
+            <span class="wf-f-label">Applicant Raised By</span>
+            <input type="text" name="applicant_raised_by" class="wf-input"
+                   value="{{ req.applicant_raised_by }}">
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Purchase Head</span>
+            <input type="text" name="purchase_head_name" class="wf-input"
+                   value="{{ req.purchase_head_name }}">
+          </label>
+          <label class="wf-f">
+            <span class="wf-f-label">Purchase Head Phone</span>
+            <input type="text" name="purchase_head_phone" class="wf-input"
+                   value="{{ req.purchase_head_phone }}">
+          </label>
+
+          {% comment %}
+            Pick-only: the options are the Import / GST members the admin keeps
+            in User Master. A saved reviewer who has since left the group is
+            still shown, flagged, so Purchase sees why submit refuses it.
+          {% endcomment %}
+          <div class="wf-f">
+            <label class="wf-f-label" for="importAssignee">Import Department reviewer <em>*</em></label>
+            <select name="import_assignee_email" id="importAssignee" class="wf-input"
+                    data-searchable data-assignee-name="importName"
+                    data-placeholder="Select an Import Department member…">
+              <option value="">— Select —</option>
+              {% for p in import_people %}
+              <option value="{{ p.email }}" data-name="{{ p.name }}" data-search="{{ p.username }}"
+                      {% if p.email|lower == req.import_assignee_email|lower %}selected{% endif %}>{{ p.name }} · {{ p.email }}</option>
+              {% endfor %}
+              {% if req.import_assignee_email and not import_assignee_listed %}
+              <option value="{{ req.import_assignee_email }}" data-name="{{ req.import_assignee_name }}" selected>{{ req.import_assignee_email }} — no longer in Import Department</option>
+              {% endif %}
+            </select>
+            <input type="hidden" name="import_assignee_name" id="importName"
+                   value="{{ req.import_assignee_name }}">
+            {% if not import_people %}
+            <small class="wf-f-warn">No Import Department members are set up — ask the EPCG admin to add them in User Master.</small>
+            {% endif %}
+          </div>
+          <div class="wf-f">
+            <label class="wf-f-label" for="gstAssignee">GST Team reviewer <em>*</em></label>
+            <select name="gst_assignee_email" id="gstAssignee" class="wf-input"
+                    data-searchable data-assignee-name="gstName"
+                    data-placeholder="Select a GST Team member…">
+              <option value="">— Select —</option>
+              {% for p in gst_people %}
+              <option value="{{ p.email }}" data-name="{{ p.name }}" data-search="{{ p.username }}"
+                      {% if p.email|lower == req.gst_assignee_email|lower %}selected{% endif %}>{{ p.name }} · {{ p.email }}</option>
+              {% endfor %}
+              {% if req.gst_assignee_email and not gst_assignee_listed %}
+              <option value="{{ req.gst_assignee_email }}" data-name="{{ req.gst_assignee_name }}" selected>{{ req.gst_assignee_email }} — no longer in GST Team</option>
+              {% endif %}
+            </select>
+            <input type="hidden" name="gst_assignee_name" id="gstName"
+                   value="{{ req.gst_assignee_name }}">
+            {% if not gst_people %}
+            <small class="wf-f-warn">No GST Team members are set up — ask the EPCG admin to add them in User Master.</small>
+            {% endif %}
+          </div>
+          <p class="wf-note wf-span-3">
+            <i class="fas fa-circle-info"></i>
+            Both reviewers are named here. Only the person you name can record
+            that department's decision &mdash; anyone else in the group can read
+            the request but not act on it.
+          </p>
+        </div>
+      </div>
+
+      <div class="wf-actionbar">
+        <a href="{% url 'epcg:requests' %}" class="wf-btn">Cancel</a>
+        <div class="wf-spacer"></div>
+        <button type="submit" class="wf-btn" data-pb="draft">
+          <i class="fas fa-floppy-disk"></i> Save as Draft
+        </button>
+        <button type="button" class="wf-btn wf-btn-danger" id="sendBackBtn">
+          <i class="fas fa-rotate-left"></i> Send Part A back for Rectification
+        </button>
+        <button type="submit" class="wf-btn wf-btn-primary" data-pb="submit">
+          <i class="fas fa-paper-plane"></i> Approve &amp; Submit
+        </button>
+      </div>
+    </form>
+
+    <!-- Send-back posts to the same handler but deliberately carries no Part B
+         fields: it must not persist edits that were never submitted. -->
+    <form method="post" action="{% url 'epcg:part_b_save' req.pk %}" id="sendBackForm" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="action" value="send_back">
+      <input type="hidden" name="remark" id="sendBackRemark">
+    </form>
+
+    {% elif req.reached_purchase %}
+    <!-- ═══ PART B — read-only ═══ -->
+    <details class="wf-card" {% if not req.is_part_a_open %}open{% endif %}>
+      <summary class="wf-card-hd"><i class="fas fa-cart-shopping"></i> Part B &mdash; Purchase</summary>
+      <div class="wf-card-body wf-card-body-flush">
+        <div class="wf-tbl-wrap">
+          <table class="wf-tbl">
+            <thead><tr><th>Sr.</th><th>PO No.</th><th>PO Date</th><th>PI No.</th>
+              <th>PI Date</th><th>Expected Delivery</th><th>Supplier</th>
+              <th>Country</th><th>Port</th></tr></thead>
+            <tbody>
+              {% for po in purchase_orders %}
+              <tr>
+                <td>{{ po.row_no }}</td>
+                <td>{{ po.po_no|default:"—" }}</td>
+                <td>{{ po.po_date|date:"d M Y"|default:"—" }}</td>
+                <td>{{ po.pi_no|default:"—" }}</td>
+                <td>{{ po.pi_date|date:"d M Y"|default:"—" }}</td>
+                <td>{{ po.expected_delivery_date|date:"d M Y"|default:"—" }}</td>
+                <td class="wf-pre">{{ po.supplier_name_address|default:"—" }}</td>
+                <td>{{ po.country|default:"—" }}</td>
+                <td>{{ po.port|default:"—" }}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="9" class="wf-empty"><p>No purchase orders entered yet.</p></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="wf-card-body wf-grid-3">
+        <div class="wf-f"><span class="wf-f-label">Applicant Raised By</span>
+          <div>{{ req.applicant_raised_by|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Purchase Head</span>
+          <div>{{ req.purchase_head_name|default:"—" }}</div></div>
+      </div>
+      {% if capital_goods %}
+      <div class="wf-card-body wf-card-body-flush">
+        <div class="wf-tbl-wrap">
+          <table class="wf-tbl">
+            <thead><tr><th>Sr.</th><th>Description</th><th>Asset Code</th><th>HSN</th><th class="num">Qty</th>
+              <th>UOM</th><th class="num">Price (FC)</th><th>Currency</th>
+              <th class="num">Total (FC)</th></tr></thead>
+            <tbody>
+              {% for g in capital_goods %}
+              <tr>
+                <td>{{ g.row_no }}</td><td>{{ g.description|default:"—" }}</td>
+                <td>{{ g.material_code|default:"—" }}</td>
+                <td>{{ g.hsn_code|default:"—" }}</td><td class="num">{{ g.quantity|default:"—" }}</td>
+                <td>{{ g.uom|default:"—" }}</td><td class="num">{{ g.price_in_fc|default:"—" }}</td>
+                <td>{{ g.currency|default:"—" }}</td>
+                <td class="num">{{ g.total_value_in_fc|default:"—" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+    </details>
+    {% endif %}
+
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         DOCUMENTS — the three mandatory PDFs
+    ═══════════════════════════════════════════════════════════════════ -->
+    {% if req.reached_purchase %}
+    {% include "epcg_license/_documents_card.html" %}
+
+    {% if permissions.can_edit_part_b %}
+    <form method="post" action="{% url 'epcg:document_upload' req.pk %}"
+          enctype="multipart/form-data" id="uploadForm"
+          data-max-mb="{{ max_upload_mb }}" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="doc_type" id="uploadDocType">
+      <input type="hidden" name="replace_id" id="uploadReplaceId">
+      <input type="file" name="file" id="uploadFile" accept="application/pdf,.pdf" multiple>
+    </form>
+    {% endif %}
+    {% endif %}
+
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         SCREENS 4 & 5 — STAGE 3, PARALLEL APPROVAL
+    ═══════════════════════════════════════════════════════════════════ -->
+    {% if req.stage == 'parallel' or import_decision or gst_decision %}
+    <div class="wf-card">
+      <div class="wf-card-hd"><i class="fas fa-gavel"></i> Parallel Approval</div>
+      <div class="wf-card-body">
+        <div class="wf-decision-grid">
+
+          {% comment %}
+ Import's standing position. On the GST screen this is the
+             "Import Dept Decision" banner the brief asks for — the same block
+             serves both, because both departments need to see the same fact.
+          {% endcomment %}
+          <div class="wf-decision {% if import_decision %}{{ import_decision.decision }}{% else %}pending{% endif %}">
+            <div class="wf-decision-hd">
+              <i class="fas fa-ship"></i> Import Department
+            </div>
+            <div class="wf-decision-body">
+              {% if import_decision %}
+                <span class="wf-pill {% if import_decision.decision == 'approved' %}green{% elif import_decision.decision == 'rejected' %}red{% else %}amber{% endif %}">
+                  {{ import_decision.get_decision_display }}
+                </span>
+                {% if import_decision.remark %}<p>{{ import_decision.remark }}</p>{% endif %}
+                <small>{{ import_decision.decided_by_email }} &middot;
+                  {{ import_decision.created_at|date:"d M Y, H:i" }}</small>
+              {% else %}
+                <span class="wf-pill slate">Pending</span>
+                <small>{{ req.import_assignee_email|default:"Not assigned" }}</small>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="wf-decision {% if gst_decision %}{{ gst_decision.decision }}{% else %}pending{% endif %}">
+            <div class="wf-decision-hd">
+              <i class="fas fa-file-invoice-dollar"></i> GST Team
+            </div>
+            <div class="wf-decision-body">
+              {% if gst_decision %}
+                <span class="wf-pill {% if gst_decision.decision == 'approved' %}green{% elif gst_decision.decision == 'rejected' %}red{% else %}amber{% endif %}">
+                  {{ gst_decision.get_decision_display }}
+                </span>
+                {% if gst_decision.is_override %}
+                  <span class="wf-pill amber" title="{{ gst_decision.override_reason }}">override</span>
+                {% endif %}
+                {% if gst_decision.remark %}<p>{{ gst_decision.remark }}</p>{% endif %}
+                <small>{{ gst_decision.decided_by_email }} &middot;
+                  {{ gst_decision.created_at|date:"d M Y, H:i" }}</small>
+              {% else %}
+                <span class="wf-pill slate">Pending</span>
+                <small>{{ req.gst_assignee_email|default:"Not assigned" }}</small>
+              {% endif %}
+            </div>
+          </div>
+
+        </div>
+
+        {% if permissions.can_decide_import or permissions.can_decide_gst %}
+        <form method="post" action="{% url 'epcg:record_decision' req.pk %}"
+              id="decisionForm" class="wf-decision-form">
+          {% csrf_token %}
+          {% comment %}
+ Somebody in both groups has to say which hat they are wearing; the
+             server then checks they are that department's named assignee.
+          {% endcomment %}
+          <input type="hidden" name="role" id="decisionRole"
+                 value="{% if permissions.can_decide_import %}import{% else %}gst{% endif %}">
+          <input type="hidden" name="decision" id="decisionValue">
+
+          {% if permissions.can_decide_import and permissions.can_decide_gst %}
+          <label class="wf-f">
+            <span class="wf-f-label">Acting as</span>
+            <select class="wf-input" id="roleSelect" style="max-width:260px">
+              <option value="import">Import Department</option>
+              <option value="gst">GST Team</option>
+            </select>
+          </label>
+          {% endif %}
+
+          <label class="wf-f">
+            <span class="wf-f-label">
+              Remark <em id="remarkStar" hidden>*</em>
+            </span>
+            <textarea name="remark" id="decisionRemark" class="wf-input" rows="2"
+                      placeholder="Required when rejecting or requesting rectification."></textarea>
+          </label>
+
+          {% if needs_override and permissions.can_decide_gst %}
+          {% comment %}
+ Only rendered when there is actually an Import decision to override,
+             so an ordinary approval is never asked to justify itself.
+          {% endcomment %}
+          <label class="wf-f" id="overrideField" hidden>
+            <span class="wf-f-label">Override reason <em>*</em></span>
+            <textarea name="override_reason" class="wf-input" rows="2"
+                      placeholder="Approving over the Import department's decision — state why."></textarea>
+            <small class="wf-muted">
+              The Import department recorded
+              &ldquo;{{ import_decision.get_decision_display }}&rdquo;. Approving
+              now overrides that and is logged as an override.
+            </small>
+          </label>
+          {% endif %}
+
+          <div class="wf-decision-actions">
+            <button type="submit" class="wf-btn wf-btn-success" data-decision="approved">
+              <i class="fas fa-check"></i> Approve
+            </button>
+            <button type="submit" class="wf-btn" data-decision="rectification">
+              <i class="fas fa-rotate-left"></i> Rectification
+            </button>
+            <button type="submit" class="wf-btn wf-btn-danger" data-decision="rejected">
+              <i class="fas fa-ban"></i> Reject (Final)
+            </button>
+          </div>
+        </form>
+        {% elif req.stage == 'parallel' %}
+        <p class="wf-note">
+          <i class="fas fa-circle-info"></i>
+          You can read this request, but only the named reviewer for each
+          department can record its decision.
+        </p>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         SCREEN 6 — STAGE 4, GST: PART I
+    ═══════════════════════════════════════════════════════════════════ -->
+    {% if part_i %}
+    <div class="wf-card">
+      <div class="wf-card-hd">
+        <i class="fas fa-calculator"></i> EPCG &ndash; Part I Register
+        <span class="wf-card-act">
+          {% if part_i.merge_group %}
+          <span class="wf-pill blue" title="Filed together with other requests as one EPCG application">
+            <i class="fas fa-object-group"></i> {{ part_i.merge_group.group_no }}
+          </span>
+          {% endif %}
+          <span class="wf-pill {% if part_i.epcg_license_no %}green{% elif part_i.application_file_no %}blue{% else %}amber{% endif %}">
+            {{ part_i.license_status }}
+          </span>
+        </span>
+      </div>
+      <div class="wf-card-body wf-grid-4">
+        <div class="wf-f"><span class="wf-f-label">DGFT Lic. Sr. No.</span>
+          <div>{{ part_i.dgft_lic_sr_no|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">EPCG Application File No. / Date</span>
+          <div>{{ part_i.application_file_no|default:"—" }} &middot;
+            {{ part_i.application_file_date|date:"d M Y"|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">EPCG License No. / Date</span>
+          <div>{{ part_i.epcg_license_no|default:"—" }} &middot;
+            {{ part_i.epcg_license_date|date:"d M Y"|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">EPCG License Document</span>
+          <div>{% if part_i.license_file %}<a href="{{ part_i.license_file.url }}" target="_blank" rel="noopener">
+            <i class="fas fa-paperclip"></i> {{ part_i.license_file_name }}</a>{% else %}—{% endif %}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Total Duty Saved (INR)</span>
+          <div>{{ part_i.duty_saved_inr|default_if_none:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Export Obligation (INR)</span>
+          <div>{{ part_i.export_obligation_inr|default_if_none:"—" }}</div></div>
+      </div>
+      {% if permissions.can_open_part_i %}
+      <div class="wf-actionbar">
+        <a class="wf-btn" href="{% url 'epcg:part_i_export' req.pk %}">
+          <i class="fas fa-file-excel"></i> Export to Excel
+        </a>
+        <div class="wf-spacer"></div>
+        <a class="wf-btn wf-btn-primary" href="{% url 'epcg:part_i' %}?request={{ req.pk }}">
+          <i class="fas fa-pen-to-square"></i>
+          {% if permissions.can_fill_part_i %}Fill Part I{% elif permissions.can_update_licence %}Update Licence{% else %}Open Part I{% endif %}
+        </a>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         PART II — IMPORTS (BOE) & INSTALLATION CERTIFICATE
+    ═══════════════════════════════════════════════════════════════════ -->
+    {% if permissions.can_open_part_ii or part_ii %}
+    <div class="wf-card">
+      <div class="wf-card-hd">
+        <i class="fas fa-ship"></i> EPCG &ndash; Part II
+        <span class="wf-card-act">
+          {% with status=part_ii.import_status|default:"Import Pending" %}
+          <span class="wf-pill {% if status == 'Import Completed' %}green{% elif status == 'Partially Imported' %}blue{% else %}amber{% endif %}">{{ status }}</span>
+          {% endwith %}
+        </span>
+      </div>
+      <div class="wf-card-body wf-grid-4">
+        <div class="wf-f"><span class="wf-f-label">IC File No. / Date</span>
+          <div>{{ part_ii.ic_file_no|default:"—" }} &middot;
+            {{ part_ii.ic_file_date|date:"d M Y"|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">IC Approval Date</span>
+          <div>{{ part_ii.ic_approval_date|date:"d M Y"|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">IC Approval Status</span>
+          <div>{% if part_ii.ic_approval_date %}Yes{% else %}Pending{% endif %}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Last updated</span>
+          <div>{{ part_ii.saved_at|date:"d M Y, H:i"|default:"Not started" }}</div></div>
+      </div>
+      {% if permissions.can_open_part_ii %}
+      <div class="wf-actionbar">
+        <a class="wf-btn" href="{% url 'epcg:part_ii_export' req.pk %}">
+          <i class="fas fa-file-excel"></i> Export to Excel
+        </a>
+        <div class="wf-spacer"></div>
+        <a class="wf-btn wf-btn-primary" href="{% url 'epcg:part_ii' %}?request={{ req.pk }}">
+          <i class="fas fa-pen-to-square"></i>
+          {% if permissions.can_fill_part_ii %}Update Part II{% else %}Open Part II{% endif %}
+        </a>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+
+    <!-- ═══ ASSIGNMENTS ═══ -->
+    <div class="wf-card">
+      <div class="wf-card-hd"><i class="fas fa-users"></i> Assignments</div>
+      <div class="wf-card-body wf-grid-3">
+        <div class="wf-f"><span class="wf-f-label">HOD / Reporting Head</span>
+          <div>{{ req.hod_assignee_name|default:req.hod_assignee_email|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Purchase</span>
+          <div>{{ req.purchase_assignee_name|default:req.purchase_assignee_email|default:"—" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">Import Department</span>
+          <div>{{ req.import_assignee_name|default:req.import_assignee_email|default:"Not assigned yet" }}</div></div>
+        <div class="wf-f"><span class="wf-f-label">GST Team</span>
+          <div>{{ req.gst_assignee_name|default:req.gst_assignee_email|default:"Not assigned yet" }}</div></div>
+      </div>
+    </div>
+
+
+    <!-- ═══ APPROVAL HISTORY ═══ -->
+    {% if approvals %}
+    <details class="wf-card">
+      <summary class="wf-card-hd"><i class="fas fa-clock-rotate-left"></i>
+        Approval History ({{ approvals|length }})</summary>
+      <div class="wf-card-body wf-card-body-flush">
+        <div class="wf-tbl-wrap">
+          <table class="wf-tbl">
+            <thead><tr><th>Round</th><th>Department</th><th>Decision</th>
+              <th>By</th><th>Remark</th><th>When</th></tr></thead>
+            <tbody>
+              {% for a in approvals %}
+              <tr>
+                <td>{% if a.role == 'hod' or a.role == 'purchase' %}Part A {{ a.part_a_round }}{% else %}{{ a.rectification_round }}{% endif %}</td>
+                <td>{{ a.get_role_display }}</td>
+                <td>{{ a.get_decision_display }}
+                  {% if a.is_override %}
+                  <span class="wf-pill amber" title="{{ a.override_reason }}">override</span>
+                  {% endif %}
+                </td>
+                <td>{{ a.decided_by_email|default:"—" }}</td>
+                <td>{{ a.remark|default:"—" }}</td>
+                <td>{{ a.created_at|date:"d M Y, H:i" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+    {% endif %}
+
+
+    <!-- ═══ AUDIT TRAIL ═══ -->
+    <details class="wf-card">
+      <summary class="wf-card-hd"><i class="fas fa-list-check"></i> Activity</summary>
+      <div class="wf-card-body wf-card-body-flush">
+        <div class="wf-tbl-wrap">
+          <table class="wf-tbl">
+            <thead><tr><th>When</th><th>Action</th><th>By</th><th>Role</th>
+              <th>Round</th><th>Detail</th></tr></thead>
+            <tbody>
+              {% for e in audit_events %}
+              <tr>
+                <td>{{ e.created_at|date:"d M Y, H:i" }}</td>
+                <td>{{ e.get_action_display }}</td>
+                <td>{{ e.actor_email|default:"—" }}</td>
+                <td>{{ e.actor_role|default:"—" }}</td>
+                <td>{{ e.rectification_round }}</td>
+                <td>{{ e.summary|default:"—" }}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="6" class="wf-empty"><p>No activity recorded.</p></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+
+  </div>
+</div>
+
+<div class="lm-toast" id="lmToast"><i class="fas fa-check-circle"></i><span class="toast-msg"></span></div>
+
+{{ capital_goods_seed|json_script:"goodsSeed" }}
+{% if po_options %}
+{{ purchase_orders_seed|json_script:"poSeed" }}
+{{ po_options|json_script:"poOptions" }}
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/epcg_license/searchable_select.js' %}"></script>
+<script src="{% static 'js/epcg_license/detail.js' %}"></script>
+{% endblock %}

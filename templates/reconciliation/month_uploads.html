@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Month-wise uploads{% endblock %}
+{% block page_title %}Month-wise uploads{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}?v=20261124-jobs">{% endblock %}
+
+{% block content %}
+<div class="rc-app">
+  <header class="rc-header">
+    <div class="rc-header-inner">
+      <a href="{% url 'reconciliation:dashboard' %}" class="rc-back"><i class="fas fa-arrow-left"></i> Filing summary</a>
+      <h1>Month-wise uploads</h1>
+      <p>See what arrived in an upload month, including earlier GST months and financial years.</p>
+    </div>
+  </header>
+  <div class="rc-inner">
+    {% include "reconciliation/_filter_notices.html" %}
+    <section class="rc-card">
+      <div class="rc-card-hdr"><h2>Filter saved uploads</h2></div>
+      <form method="get" class="rc-card-body">
+        <div class="rc-filters">
+          <div class="rc-field rc-field-wide">
+            <label for="muVendor">Vertical</label>
+            <select name="vendor" id="muVendor" class="rc-select"><option value="">All assigned</option>
+              {% for vertical in verticals %}<option value="{{ vertical.name }}" {% if spec.vendor == vertical.name %}selected{% endif %}>{{ vertical.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="rc-field">
+            <label for="muFinancialYear">Financial year</label>
+            <select name="financial_year" id="muFinancialYear" class="rc-select"><option value="">All</option>
+              {% for year in financial_years %}<option value="{{ year }}" {% if spec.financial_year == year %}selected{% endif %}>{{ year }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="rc-field">
+            <label for="muMonth">GST month</label>
+            <select name="month" id="muMonth" class="rc-select"><option value="">All</option>
+              {% for number, name in month_choices %}<option value="{{ number }}" {% if spec.month == number %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="rc-field">
+            <label for="muDateFrom">GST date from</label>
+            <input type="date" class="rc-input" id="muDateFrom" name="date_from" value="{{ spec.date_from|date:'Y-m-d' }}">
+          </div>
+          <div class="rc-field">
+            <label for="muDateTo">GST date to</label>
+            <input type="date" class="rc-input" id="muDateTo" name="date_to" value="{{ spec.date_to|date:'Y-m-d' }}">
+          </div>
+          <div class="rc-field">
+            <label for="muUploadYear">Upload year</label>
+            <select class="rc-select" id="muUploadYear" name="upload_year">
+              <option value="">All years</option>
+              {% for year in upload_years %}<option value="{{ year }}" {% if year == spec.upload_year %}selected{% endif %}>{{ year }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="rc-field">
+            <label for="muUploadMonth">Upload month</label>
+            <select name="upload_month" id="muUploadMonth" class="rc-select"><option value="">All</option>
+              {% for number, name in month_choices %}<option value="{{ number }}" {% if spec.upload_month == number %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="rc-field">
+            <label for="muUploadFrom">Uploaded from</label>
+            <input type="date" class="rc-input" id="muUploadFrom" name="upload_from" value="{{ spec.upload_from|date:'Y-m-d' }}">
+          </div>
+          <div class="rc-field">
+            <label for="muUploadTo">Uploaded to</label>
+            <input type="date" class="rc-input" id="muUploadTo" name="upload_to" value="{{ spec.upload_to|date:'Y-m-d' }}">
+          </div>
+          <div class="rc-field rc-field-wide">
+            <label for="muSearch">Search</label>
+            <input type="search" class="rc-input" id="muSearch" name="q" value="{{ spec.q }}" placeholder="Invoice, GSTIN, party">
+          </div>
+          <div class="rc-field">
+            <label for="muReason">Reason remark</label>
+            <input type="text" class="rc-input" id="muReason" name="reason" value="{{ spec.reason }}">
+          </div>
+          <div class="rc-field">
+            <label for="muPresence">Presence</label>
+            <input type="text" class="rc-input" id="muPresence" name="presence" value="{{ spec.presence }}">
+          </div>
+          <div class="rc-field">
+            <label for="muHealth">Health</label>
+            <input type="text" class="rc-input" id="muHealth" name="health" value="{{ spec.health }}">
+          </div>
+          <div class="rc-field">
+            <label for="muSegment">Segment</label>
+            <input type="text" class="rc-input" id="muSegment" name="segment" value="{{ spec.segment }}">
+          </div>
+          <div class="rc-field">
+            <label for="muSection">GSTR 1 section</label>
+            <input type="text" class="rc-input" id="muSection" name="section" value="{{ spec.section }}">
+          </div>
+          <div class="rc-field">
+            <label for="muStatus">Record status</label>
+            <select name="status" id="muStatus" class="rc-select">
+              <option value="" {% if not spec.status %}selected{% endif %}>Active</option>
+              <option value="deleted" {% if spec.status == 'deleted' %}selected{% endif %}>Removed</option>
+              <option value="all" {% if spec.status == 'all' %}selected{% endif %}>All</option>
+            </select>
+          </div>
+        </div>
+        <div class="rc-filter-actions">
+          <label class="rc-inline-check"><input type="checkbox" name="cancelled" value="1" {% if spec.cancelled %}checked{% endif %}> Cancelled only</label>
+          <span class="rc-spacer"></span>
+          {% if recon_perms.export %}<button type="submit" formaction="{% url 'reconciliation:export_month_uploads' %}" data-background-export="month" class="rc-btn rc-btn-ghost"><i class="fas fa-file-export"></i> Export selected rows</button>{% endif %}
+          <button type="submit" class="rc-btn rc-btn-primary"><i class="fas fa-check"></i> Apply</button>
+        </div>
+      </form>
+    </section>
+    <section class="rc-card">
+      <div class="rc-card-hdr"><h2>Saved upload results · {{ page.paginator.count }}</h2></div>
+      {% if rows %}
+      <div class="rc-table-wrap" style="max-height:650px;overflow:auto">
+        <table class="rc-table" style="width:max-content">
+          <thead><tr><th>Uploaded at</th><th>File</th><th>Financial year</th><th>GST month</th>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for row in rows %}<tr><td>{{ row.uploaded_at|date:'Y-m-d H:i' }}</td><td>{{ row.filename }}</td><td>{{ row.financial_year }}</td><td>{{ row.month }}</td>{% for value in row.values %}<td>{{ value|default_if_none:"" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      <div class="rc-pager"><span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        <div class="rc-pager-btns">
+          {% if page.has_previous %}<a class="rc-btn rc-btn-sm" href="?{{ query_string }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+          {% if page.has_next %}<a class="rc-btn rc-btn-sm" href="?{{ query_string }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+        </div>
+      </div>
+      {% else %}<div class="rc-empty">No saved upload results match these filters. Historical snapshots start with uploads made after this feature was installed.</div>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_modals %}
+{% include "reconciliation/_job_panel.html" %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/reconciliation/recon_jobs.js' %}?v=20261125-no-autodownload"></script>
+{% endblock %}

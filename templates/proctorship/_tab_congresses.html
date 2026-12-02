@@ -1,0 +1,72 @@
+{# Congresses tab — major congresses, marked on every proctor's calendar for reference. #}
+<form id="pxRowForm" method="post" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>
+
+<div class="px-toolbar">
+    <nav class="px-seg" aria-label="Reference dates">
+        <a href="?tab=holidays">Public holidays</a>
+        <a href="?tab=congresses" class="is-on">Congresses</a>
+    </nav>
+    <span class="px-grow"></span>
+    <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgCongressImport"><i class="fas fa-file-upload"></i> Upload</button>
+    <button type="button" class="px-btn" data-dialog="dlgCongress" data-congress-new><i class="fas fa-plus"></i> Add congress</button>
+</div>
+
+<p class="px-hint">Shown on every proctor's calendar as a reminder. Proctors can still mark these days.</p>
+
+<section class="px-card px-table-wrap">
+    <table class="px-table px-stack">
+        <thead><tr><th>Congress</th><th>Dates</th><th>Place</th><th>Notes</th><th></th></tr></thead>
+        <tbody>
+        {% for c in congresses %}
+        <tr{% if c.end_date < today %} class="is-inactive"{% endif %}>
+            <td class="px-cell-main"><b>{{ c.name }}</b>{% if c.website %}<small><a href="{{ c.website }}" target="_blank" rel="noopener noreferrer">{{ c.website|truncatechars:48 }}</a></small>{% endif %}</td>
+            <td class="px-nowrap">{{ c.start_date|date:"j M Y" }}{% if c.end_date != c.start_date %} – {{ c.end_date|date:"j M Y" }}{% endif %}</td>
+            <td data-label="Place">{{ c.place|default:"—" }}</td>
+            <td class="px-cell-note">{{ c.notes|default:"" }}</td>
+            <td class="px-actions px-cell-side">
+                <button type="button" class="px-icon-btn" title="Edit" data-dialog="dlgCongress"
+                        data-congress='{"id": "{{ c.id }}", "name": "{{ c.name|escapejs }}", "start_date": "{{ c.start_date|date:'Y-m-d' }}", "end_date": "{{ c.end_date|date:'Y-m-d' }}", "city": "{{ c.city|escapejs }}", "country": "{{ c.country }}", "website": "{{ c.website|escapejs }}", "notes": "{{ c.notes|escapejs }}"}'><i class="fas fa-pen"></i></button>
+                <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:congress_delete' c.id %}" class="px-icon-btn px-danger" title="Delete" data-confirm="Delete {{ c.name }}?"><i class="fas fa-trash-alt"></i></button>
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="px-empty"><p>No congresses yet. Add the major ones so proctors see them while planning.</p><button type="button" class="px-btn px-btn-ghost" data-dialog="dlgCongressImport"><i class="fas fa-file-upload"></i> Upload from Excel</button> <button type="button" class="px-btn" data-dialog="dlgCongress" data-congress-new><i class="fas fa-plus"></i> Add congress</button></td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+
+{# ── Upload congresses from Excel (sheets.import_congresses) ── #}
+<dialog id="dlgCongressImport" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:congress_import' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <header><h3>Upload congresses</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">An Excel or CSV file with a Congress, a First day and a Last day column — one row per congress; city, country, website and notes are optional. A row whose dates are still TBC is skipped. A congress already on the list is matched by its name and never added twice.</p>
+        <label class="px-drop"><i class="fas fa-file-excel"></i><input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <label class="px-check"><input type="checkbox" name="update" checked> Update the dates of congresses already on the list</label>
+        <p class="px-dialog-hint"><a href="{% url 'proctorship:congress_template' %}"><i class="fas fa-download"></i> Download the template</a> — the programme's prefill workbook works as it is, too.</p>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn"><i class="fas fa-file-upload"></i> Upload</button></footer>
+    </form>
+</dialog>
+
+<dialog id="dlgCongress" class="px-dialog">
+    <form method="post" action="{% url 'proctorship:congress_save' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="id" value="">
+        <header><h3 data-title-new="Add congress" data-title-edit="Edit congress">Add congress</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <div class="px-form-grid">
+            <label class="px-field px-span2"><span>Name *</span><input name="name" required maxlength="200" placeholder="e.g. EuroPCR"></label>
+            <label class="px-field"><span>From *</span><input type="date" name="start_date" required></label>
+            <label class="px-field"><span>To *</span><input type="date" name="end_date" required></label>
+            <label class="px-field"><span>City</span><input name="city" maxlength="100"></label>
+            <label class="px-field"><span>Country</span>
+                <select name="country"><option value="">—</option>{% for code, label in countries %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
+            </label>
+            <label class="px-field px-span2"><span>Website</span><input type="url" name="website" maxlength="200" placeholder="https://"></label>
+            <label class="px-field px-span2"><span>Notes</span><input name="notes" maxlength="300"></label>
+        </div>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn"><i class="fas fa-check"></i> Save</button></footer>
+    </form>
+</dialog>

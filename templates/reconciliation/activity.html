@@ -1,0 +1,451 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Activity — 3 Way Reconciliation{% endblock %}
+{% block page_title %}Activity{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}">
+{% include "reconciliation/_tailwind.html" %}
+{% endblock %}
+
+{% comment %}
+The activity dashboard.
+
+Layout follows the one rule that matters for a screen with several charts: the
+filter row sits above everything it scopes, and every chart and the table below
+all describe that same slice. There are no per-chart controls.
+
+The four charts are counted in the database (see _activity_charts in views.py),
+not from the timeline list — that list is capped at 400 rows per source, so
+counting it would quietly flatten every chart as soon as a period got busy.
+
+Colours: three categorical slots, Meril blue / orange / teal, used only by the
+stacked timeline where three series share one plot. The three ranked charts are
+single-series and take slot 1 for every bar — a value ramp there would
+double-encode bar length as hue and tell the reader nothing the length does not.
+{% endcomment %}
+
+{% block content %}
+<main class="rc-app rc-tw">
+  <div class="max-w-[1600px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+
+    {% url 'reconciliation:landing' as back_url %}
+    {% include "reconciliation/_back.html" with back_url=back_url back_label="Reconciliation home" %}
+
+    <header>
+      <span class="block text-[13px] font-bold uppercase tracking-wider text-brand-600 mb-1">Superadmin</span>
+      <h1 class="text-2xl font-bold text-gray-900 tracking-tight">Activity</h1>
+      <p class="mt-1 text-[15px] text-gray-500">Everything people have done in this module — uploads, exports, document
+        changes and access changes.</p>
+    </header>
+
+    {% comment %}
+    Stat tiles, not charts. Each of these is one number, and a bar chart of a
+    single value is the most common way a chart misses its point. Proportional
+    figures on purpose — tabular-nums makes a standalone number look loose at
+    this size.
+    {% endcomment %}
+    <section class="grid grid-cols-2 lg:grid-cols-5 gap-4" aria-label="Totals for the selected period">
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-5 transition hover:border-brand-600 hover:shadow-lg">
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-gray-500">Entries</span>
+        <span class="block mt-1.5 text-3xl font-bold text-gray-900 leading-none">{{ totals.entries }}</span>
+        <span class="block mt-1.5 text-[13px] text-gray-500">in the selected period</span>
+      </div>
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-5 transition hover:border-brand-600 hover:shadow-lg">
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-gray-500">Uploads</span>
+        <span class="block mt-1.5 text-3xl font-bold text-gray-900 leading-none">{{ totals.uploads }}</span>
+        <span class="block mt-1.5 text-[13px] text-gray-500">files read and imported</span>
+      </div>
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-5 transition hover:border-brand-600 hover:shadow-lg">
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-gray-500">Rows added</span>
+        <span class="block mt-1.5 text-3xl font-bold text-gray-900 leading-none">{{ totals.rows }}</span>
+        <span class="block mt-1.5 text-[13px] text-gray-500">by those uploads</span>
+      </div>
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-5 transition hover:border-brand-600 hover:shadow-lg">
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-gray-500">People</span>
+        <span class="block mt-1.5 text-3xl font-bold text-gray-900 leading-none">{{ totals.people }}</span>
+        <span class="block mt-1.5 text-[13px] text-gray-500">have done something here</span>
+      </div>
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-5 transition hover:border-brand-600 hover:shadow-lg">
+        <span class="block text-[13px] font-bold uppercase tracking-wider text-gray-500">Failed</span>
+        <span class="block mt-1.5 text-3xl font-bold leading-none {% if totals.failed %}text-red-600{% else %}text-gray-900{% endif %}">{{ totals.failed }}</span>
+        <span class="block mt-1.5 text-[13px] text-gray-500">uploads that errored</span>
+      </div>
+    </section>
+
+    {% comment %}
+    One filter row, above everything it scopes — the charts and the table both
+    re-render against this slice. Never a control inside a chart card.
+    {% endcomment %}
+    <form method="get"
+          class="bg-white rounded-xl border border-gray-200 shadow-2xs p-5 lg:p-6 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
+      <div class="md:col-span-3">
+        <label for="actWho" class="block text-[14px] font-semibold text-gray-800 mb-1.5">Person</label>
+        <div class="relative">
+          <select id="actWho" name="who"
+                  class="w-full text-[14px] py-2.5 pl-3.5 pr-8 border border-gray-200 rounded-lg text-gray-800 bg-white focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 appearance-none">
+            <option value="">Everyone</option>
+            {% for person in people %}
+            <option value="{{ person.pk }}" {% if filters.who == person.pk|stringformat:"s" %}selected{% endif %}>
+              {{ person.email|default:person.username }}
+            </option>
+            {% endfor %}
+          </select>
+          <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+          </div>
+        </div>
+      </div>
+      <div class="md:col-span-3">
+        <label for="actKind" class="block text-[14px] font-semibold text-gray-800 mb-1.5">Activity</label>
+        <div class="relative">
+          <select id="actKind" name="kind"
+                  class="w-full text-[14px] py-2.5 pl-3.5 pr-8 border border-gray-200 rounded-lg text-gray-800 bg-white focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 appearance-none">
+            <option value="">Everything</option>
+            {% for value, text in kind_choices %}
+            <option value="{{ value }}" {% if filters.kind == value %}selected{% endif %}>{{ text }}</option>
+            {% endfor %}
+          </select>
+          <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+          </div>
+        </div>
+      </div>
+      <div class="md:col-span-2">
+        <label for="actDays" class="block text-[14px] font-semibold text-gray-800 mb-1.5">Period</label>
+        <div class="relative">
+          <select id="actDays" name="days"
+                  class="w-full text-[14px] py-2.5 pl-3.5 pr-8 border border-gray-200 rounded-lg text-gray-800 bg-white focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600 appearance-none">
+            {% for value, text in day_choices %}
+            <option value="{{ value }}" {% if filters.days == value %}selected{% endif %}>{{ text }}</option>
+            {% endfor %}
+          </select>
+          <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+          </div>
+        </div>
+      </div>
+      <div class="md:col-span-4">
+        <label for="actQ" class="block text-[14px] font-semibold text-gray-800 mb-1.5">Search</label>
+        <input type="search" id="actQ" name="q" value="{{ filters.q }}"
+               placeholder="File name, vertical, person or action"
+               class="w-full px-3.5 py-2.5 text-[14px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 bg-white focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 focus:border-brand-600">
+      </div>
+      <div class="md:col-span-12 flex items-center justify-end gap-2">
+        <a href="{% url 'reconciliation:activity_log' %}"
+           class="inline-flex items-center gap-2 px-6 py-3 bg-gray-100 hover:bg-gray-200 border border-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">Show all</a>
+        <button type="submit"
+                class="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-br from-brand-600 to-brand-700 hover:from-brand-700 hover:to-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px transition">Apply</button>
+      </div>
+    </form>
+
+    <!-- ═══ Charts ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Activity over time</h2>
+        </div>
+        <span class="text-[13px] text-gray-500" id="actBucketNote"></span>
+      </div>
+      {# The container is sized to include the x-axis band, so the card never grows its own scrollbar. #}
+      <div class="p-4 lg:p-5">
+        <div class="h-[300px]"><canvas id="actTimeline" aria-label="Activity per period, by type"></canvas></div>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">What was done</h2>
+        </div>
+        <div class="p-4 lg:p-5"><div class="h-[300px]"><canvas id="actActions" aria-label="Count by action"></canvas></div></div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Who did it</h2>
+        </div>
+        <div class="p-4 lg:p-5"><div class="h-[300px]"><canvas id="actPeople" aria-label="Count by person"></canvas></div></div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Rows written per vertical</h2>
+        </div>
+        <div class="p-4 lg:p-5"><div class="h-[300px]"><canvas id="actVerticals" aria-label="Rows added and updated per vertical"></canvas></div></div>
+      </div>
+    </section>
+
+    {% comment %}
+    The table view. Every number in the charts above is reachable here as text,
+    which is what keeps the dashboard readable without colour.
+    {% endcomment %}
+    <section class="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Timeline</h2>
+          <span class="inline-flex items-center px-3 py-1 rounded-full text-[14px] font-bold uppercase tracking-wider bg-brand-600/10 text-brand-600 tabular-nums">
+            {{ totals.entries }} entr{{ totals.entries|pluralize:"y,ies" }}
+          </span>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto custom-scrollbar">
+        <table class="min-w-full divide-y divide-gray-200 text-left text-[14px]">
+          <thead class="bg-gray-50/90 text-gray-600 font-semibold tracking-wider text-[13px] uppercase border-b border-gray-200">
+            <tr>
+              <th scope="col" class="py-3 pl-4 pr-2 w-12">#</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">When</th>
+              <th scope="col" class="py-3 px-3 min-w-[200px]">Who</th>
+              <th scope="col" class="py-3 px-3 min-w-[180px]">What they did</th>
+              <th scope="col" class="py-3 px-3 min-w-[260px]">File</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Vertical</th>
+              <th scope="col" class="py-3 pr-4 pl-3 min-w-[240px]">Details</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 bg-white">
+            {% for row in page %}
+            <tr class="hover:bg-gray-50/80 transition">
+              <td class="py-2.5 pl-4 pr-2 text-gray-400 tabular-nums">{{ page.start_index|add:forloop.counter0 }}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap">
+                <strong class="block font-semibold text-gray-900 tabular-nums">{{ row.when|date:"d-m-Y" }}</strong>
+                <small class="block text-[13px] text-gray-500 tabular-nums">{{ row.when|date:"H:i" }}</small>
+              </td>
+              <td class="py-2.5 px-3 text-gray-700 font-mono text-[13px]">
+                {% if row.actor %}{{ row.actor.email|default:row.actor.username }}
+                {% else %}<span class="text-gray-400">System</span>{% endif %}
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[13px] font-bold uppercase tracking-wider
+                             {% if row.kind == 'access' %}bg-amber-500/10 text-amber-600
+                             {% elif row.kind == 'upload' %}bg-green-500/10 text-green-600
+                             {% else %}bg-gray-500/10 text-gray-700{% endif %}">
+                  <span class="w-1.5 h-1.5 rounded-full mr-1.5 {% if row.kind == 'access' %}bg-amber-500{% elif row.kind == 'upload' %}bg-green-500{% else %}bg-gray-400{% endif %}"></span>
+                  {{ row.action }}
+                </span>
+                {% if row.state %}<small class="block mt-0.5 text-[13px] text-gray-500">{{ row.state }}</small>{% endif %}
+              </td>
+              {% comment %}
+              The file name doubles as the way to get the file. Only upload rows
+              carry one, and only while the dump is still on disk — the view
+              checks that again and 404s if it has been cleared.
+              {% endcomment %}
+              <td class="py-2.5 px-3">
+                {% if row.filename %}
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-mono text-[13px] text-gray-700 break-all">{{ row.filename }}</span>
+                  {% if row.can_download %}
+                  <a href="{% url 'reconciliation:activity_download' row.job_id %}"
+                     title="Download {{ row.filename }}" aria-label="Download {{ row.filename }}"
+                     class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 border border-gray-200 hover:border-gray-300 text-gray-800 text-[13px] font-semibold rounded-lg transition shrink-0">
+                    <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                    </svg>
+                    Download
+                  </a>
+                  {% endif %}
+                </div>
+                {% else %}<span class="text-gray-400 font-mono">—</span>{% endif %}
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-gray-700">
+                {% if row.vertical %}{{ row.vertical }}{% else %}<span class="text-gray-400 font-mono">—</span>{% endif %}
+              </td>
+              <td class="py-2.5 pr-4 pl-3 text-gray-500" title="{{ row.detail }}">{{ row.detail|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="7">
+                <div class="px-6 py-14 text-center">
+                  <span class="w-12 h-12 mx-auto rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mb-3">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                    </svg>
+                  </span>
+                  <h3 class="text-[18px] font-bold text-gray-800">Nothing in this period</h3>
+                  <p class="mt-1 text-[14px] text-gray-500 max-w-xl mx-auto">Widen the period or clear the filters. Exports and document
+                    changes are only recorded from the day this screen was added;
+                    uploads and access changes go back further.</p>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if page.paginator.num_pages > 1 %}
+      <footer class="px-5 py-3 border-t border-gray-200 bg-gray-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-[14px] text-gray-600">
+        <span class="tabular-nums">Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+        <div class="inline-flex items-center gap-2">
+          {% if page.has_previous %}
+          <a href="?{{ query_string }}&amp;page={{ page.previous_page_number }}"
+             class="inline-flex items-center px-3 py-1.5 bg-white border border-gray-200 hover:border-brand-600 hover:text-brand-600 rounded-md transition">Previous</a>
+          {% endif %}
+          <span class="px-3 py-1.5 font-semibold text-white bg-brand-600 border border-brand-600 rounded-md tabular-nums">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}
+          <a href="?{{ query_string }}&amp;page={{ page.next_page_number }}"
+             class="inline-flex items-center px-3 py-1.5 bg-white border border-gray-200 hover:border-brand-600 hover:text-brand-600 rounded-md transition">Next</a>
+          {% endif %}
+        </div>
+      </footer>
+      {% endif %}
+    </section>
+  </div>
+</main>
+
+{{ charts|json_script:"actCharts" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'lib/chartjs/chart.umd.min.js' %}"></script>
+<script>
+(function () {
+  'use strict';
+  var node = document.getElementById('actCharts');
+  if (!node || typeof Chart === 'undefined') { return; }
+  var data = JSON.parse(node.textContent);
+
+  // Chrome and ink. Gridlines are solid hairlines one shade off the surface —
+  // a dashed grid reads as "threshold" when it is only a grid.
+  var INK = '#4b5563', GRID = '#e5e7eb', SURFACE = '#ffffff';
+  var SLOT = data.colors;
+
+  Chart.defaults.font.family = '"Helvetica Neue", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  Chart.defaults.font.size = 13;
+  Chart.defaults.color = INK;
+
+  var note = document.getElementById('actBucketNote');
+  if (note) {
+    note.textContent = data.timeline.bucket === 'week'
+      ? 'One bar per week' : 'One bar per day';
+  }
+
+  var tooltip = {
+    backgroundColor: '#1f2937', titleColor: '#ffffff', bodyColor: '#e5e7eb',
+    borderColor: 'rgba(255,255,255,.12)', borderWidth: 1,
+    padding: 10, cornerRadius: 8, displayColors: true, boxPadding: 4
+  };
+
+  function hasValues(block) {
+    return block && block.data && block.data.some(function (n) { return n > 0; });
+  }
+
+  // An empty canvas says nothing. Say it in words instead.
+  //
+  // The container is held before its markup is replaced: setting
+  // innerHTML detaches the canvas, after which canvas.parentNode is null.
+  // Reading it again threw a TypeError that stopped this script, so one empty
+  // chart left every chart after it unrendered.
+  function sayEmpty(canvas, message) {
+    var host = canvas && canvas.parentNode;
+    if (!host) { return; }
+    host.innerHTML =
+      '<div class="h-full flex flex-col items-center justify-center text-center px-4">' +
+      '<span class="text-[14px] font-semibold text-gray-600"></span>' +
+      '<span class="mt-1 text-[13px] text-gray-400">Nothing recorded for the current filters.</span></div>';
+    host.querySelector('span').textContent = message;
+  }
+
+  // ── activity over time ────────────────────────────────────────────────
+  // Three series share one plot, so this is the only chart here that carries
+  // the categorical palette and a legend.
+  (function () {
+    var canvas = document.getElementById('actTimeline');
+    var any = data.timeline.series.some(function (s) {
+      return s.data.some(function (n) { return n > 0; });
+    });
+    if (!any) { sayEmpty(canvas, 'No activity in this period'); return; }
+
+    new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: data.timeline.labels,
+        datasets: data.timeline.series.map(function (series, i) {
+          return {
+            label: series.label,
+            data: series.data,
+            backgroundColor: SLOT[i],
+            // A 2px ring in the surface colour is the gap between stacked
+            // segments. A separating border in a contrasting colour is not.
+            borderColor: SURFACE,
+            borderWidth: 2,
+            borderRadius: 4,
+            borderSkipped: false,
+            maxBarThickness: 34
+          };
+        })
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { stacked: true, grid: { display: false },
+               border: { color: GRID },
+               ticks: { color: INK, maxRotation: 0, autoSkipPadding: 12 } },
+          y: { stacked: true, beginAtZero: true,
+               grid: { color: GRID, drawTicks: false },
+               border: { display: false },
+               ticks: { color: INK, precision: 0, padding: 8 } }
+        },
+        plugins: {
+          legend: { position: 'bottom', align: 'start',
+                    labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true,
+                              pointStyle: 'circle', padding: 16, color: '#374151' } },
+          tooltip: tooltip
+        }
+      }
+    });
+  }());
+
+  // ── the three ranked charts ───────────────────────────────────────────
+  // One series each, so one colour for every bar and no legend: the card
+  // title names the series.
+  function ranked(id, block, emptyMessage, valueLabel) {
+    var canvas = document.getElementById(id);
+    if (!canvas) { return; }
+    if (!hasValues(block)) { sayEmpty(canvas, emptyMessage); return; }
+    new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: block.labels,
+        datasets: [{
+          label: valueLabel,
+          data: block.data,
+          backgroundColor: SLOT[0],
+          borderRadius: 4,
+          borderSkipped: 'start',
+          maxBarThickness: 22
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'nearest', axis: 'y', intersect: false },
+        scales: {
+          x: { beginAtZero: true,
+               grid: { color: GRID, drawTicks: false },
+               border: { display: false },
+               ticks: { color: INK, precision: 0, padding: 6 } },
+          y: { grid: { display: false },
+               border: { color: GRID },
+               ticks: { color: '#374151', autoSkip: false,
+                        callback: function (value) {
+                          var text = this.getLabelForValue(value);
+                          return text.length > 26 ? text.slice(0, 25) + '…' : text;
+                        } } }
+        },
+        plugins: { legend: { display: false }, tooltip: tooltip }
+      }
+    });
+  }
+
+  ranked('actActions', data.actions, 'No actions recorded', 'Times');
+  ranked('actPeople', data.people, 'Nobody active yet', 'Actions');
+  ranked('actVerticals', data.verticals, 'No rows written yet', 'Rows');
+}());
+</script>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% load e2c %}
+<div class="e2c-drawer-stats">
+  <span><b>{{ orders|length|cell|default:"0" }}</b> order{{ orders|length|pluralize }}</span>
+  <span><b>{{ lines|cell|default:"0" }}</b> line{{ lines|pluralize }}</span>
+  <span><b>{{ pending|amount:measure }}</b> {{ unit }} pending</span>
+</div>
+
+<div class="e2c-psearch" data-e2c-psearch>
+  <label class="e2c-psearch-box"><i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search" placeholder="Search order, customer, country or material…" aria-label="Search these orders" data-e2c-psearch-input autocomplete="off">
+  </label>
+  <select class="e2c-select e2c-psearch-sort" aria-label="Sort orders" data-e2c-psearch-sort>
+    <option value="age">Oldest first</option>
+    <option value="pending">Highest pending</option>
+    <option value="number">Order no.</option>
+  </select>
+  <div class="e2c-psearch-note">
+    <span data-e2c-psearch-count>{{ orders|length }} order{{ orders|length|pluralize }}</span>
+    {% if same_age is not None %}<span class="e2c-dim">· all at {{ same_age }} days</span>{% endif %}
+  </div>
+</div>
+
+<ul class="e2c-olist" data-e2c-olist>
+  {% for o in orders %}
+  <li class="e2c-oitem e2c-tone--{{ o.tone }}" data-search="{{ o.search }}" data-age="{{ o.oldest|default_if_none:'-1' }}"
+      data-pending="{{ o.pending|stringformat:'f' }}" data-number="{{ o.number }}">
+    <button type="button" class="e2c-oitem-head" data-e2c-order="{{ o.url }}" aria-expanded="false">
+      <span class="e2c-oitem-main">
+        <span class="e2c-oitem-top"><span class="e2c-oitem-no">{{ o.number }}</span>
+          {% if show_status %}{% for s in o.statuses %}<span class="e2c-step e2c-tone--{{ s.tone }}">{{ s.short }}</span>{% endfor %}{% endif %}</span>
+        <span class="e2c-oitem-cust" title="{{ o.customer|default:'' }}">{{ o.customer|default:"—" }}</span>
+        <span class="e2c-oitem-tags">
+          <span><i class="far fa-calendar"></i>{{ o.date|cell|default:"—" }}</span>
+          {% if o.country %}<span><i class="fas fa-location-dot"></i>{{ o.country }}</span>{% endif %}
+          {% if o.type %}<span>{{ o.type }}</span>{% endif %}
+          <span><i class="fas fa-layer-group"></i>{{ o.lines }} line{{ o.lines|pluralize }}</span>
+        </span>
+      </span>
+      <span class="e2c-oitem-side">
+        <span class="e2c-oitem-val">{% if o.pending %}<b>{{ o.pending|amount:measure }}</b>{% else %}<b class="e2c-dim">—</b>{% endif %}
+          {% if o.value %}<small>of {{ o.value|amount:measure }} {{ unit }}</small>{% else %}<small>{{ unit }}</small>{% endif %}</span>
+        {% if show_age and o.oldest is not None %}<span class="e2c-age{% if o.age_level %} e2c-age--{{ o.age_level }}{% endif %}">{{ o.oldest }}d</span>{% endif %}
+        <i class="fas fa-chevron-down e2c-oitem-caret" aria-hidden="true"></i>
+      </span>
+    </button>
+    <div class="e2c-oitem-body" hidden></div>
+  </li>
+  {% empty %}
+  <li class="e2c-empty"><i class="fas fa-magnifying-glass"></i><b>No orders here</b></li>
+  {% endfor %}
+</ul>
+<div class="e2c-empty" data-e2c-psearch-empty hidden><i class="fas fa-magnifying-glass"></i><b>No order matches</b><br>Try an order number, customer or material code.</div>
+
+<div class="e2c-drawer-foot">
+  <a class="e2c-btn e2c-btn-ghost e2c-btn-sm" href="{{ orders_link }}"><i class="fas fa-list-check"></i> View all in Order lines</a>
+</div>

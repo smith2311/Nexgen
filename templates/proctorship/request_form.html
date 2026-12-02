@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+The Proctorship Request Form (Myval Proctorship Programme, version 3) as five steps:
+Visit → Cases → Operator → Proctors → Send. Every answer of the programme's own form is here;
+request_form.js moves between the steps, builds the case cards, checks each step on "Next",
+and keeps the "This request" panel up to date. proctor_picker.js draws the proctor list, A to Z.
+{% endcomment %}
+
+{% block title %}{% if editing %}Edit {{ editing.reference }}{% else %}New proctorship request{% endif %}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'proctorship/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/requests.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="px-page rq-page">
+    <header class="px-hero rq-hero">
+        <div class="px-hero-row">
+            <h1>{% if editing %}Edit {{ editing.reference }}{% elif draft %}Draft request{% else %}New proctorship request{% endif %}</h1>
+            {% if test_recipient %}<span class="px-test" title="Every proctorship email goes to {{ test_recipient }} instead">Test mode</span>{% endif %}
+            {% if test_blocked %}<span class="px-test is-blocked" title="Test mode is on but has no test inboxes - add them in Masters → Request settings.">Test mode - nothing is sent</span>{% endif %}
+            <a href="{% url 'proctorship:guide' %}#send" class="px-back" title="How this works, step by step"><i class="fas fa-book-open"></i> Guide</a>
+            <a href="{{ back_url }}" class="px-back"><i class="fas fa-arrow-left"></i> Requests</a>
+        </div>
+    </header>
+
+    {% if messages %}
+    <div class="px-messages">
+        {% for message in messages %}
+        <div class="px-msg px-msg-{{ message.tags|default:'info' }}">{{ message }}<button type="button" class="px-msg-x" aria-label="Dismiss">&times;</button></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if draft %}
+    <div class="rq-draft-bar">
+        <i class="far fa-file-alt" aria-hidden="true"></i>
+        <span>A draft, saved {{ draft.updated_at|date:"j M, H:i" }}. Nothing has been sent - send it when it's complete.</span>
+        <span class="px-grow"></span>
+        <button type="submit" form="rqDraftDelete" class="px-link-sm rq-draft-delete"
+                data-confirm="Delete this draft?"
+                data-confirm-text="{{ draft.title }} goes for good. Nothing was sent, so nobody is told."
+                data-confirm-go="Delete draft"><i class="fas fa-trash-alt"></i> Delete draft</button>
+    </div>
+    <form id="rqDraftDelete" method="post" action="{% url 'proctorship:draft_delete' draft.pk %}" hidden>{% csrf_token %}</form>
+    {% endif %}
+
+    <form method="post" id="rqForm" class="rq-form" enctype="multipart/form-data" novalidate data-test="{{ test_recipient }}" data-upload-max="{{ upload_max_mb }}"{% if draft %} data-draft="{{ draft.pk }}"{% endif %}{% if editing %} data-editing="{{ editing.pk }}"{% endif %}>
+        {% csrf_token %}
+        <input type="hidden" name="case_count" id="rqCount" value="{% firstof v.case_count v.n_cases '1' %}">
+        <input type="hidden" name="draft" value="{{ draft.pk|default:'' }}">
+        <input type="hidden" name="draft_action" id="rqDraftAction" value="">
+        <input type="hidden" name="next" id="rqGoTo" value="">
+
+        <nav class="rq-steps" aria-label="Steps">
+            <ol>
+                <li><button type="button" data-goto="1"><span class="rq-step-n">1</span><span class="rq-step-t">Visit</span></button></li>
+                <li><button type="button" data-goto="2"><span class="rq-step-n">2</span><span class="rq-step-t">Cases</span></button></li>
+                <li><button type="button" data-goto="3"><span class="rq-step-n">3</span><span class="rq-step-t">Site preparation</span></button></li>
+                <li><button type="button" data-goto="4"><span class="rq-step-n">4</span><span class="rq-step-t">Proctors</span></button></li>
+                <li><button type="button" data-goto="5"><span class="rq-step-n">5</span><span class="rq-step-t">Send</span></button></li>
+            </ol>
+            <p class="rq-steps-now" id="rqStepNow" aria-live="polite"></p>
+        </nav>
+        <p class="rq-required-note">{% if editing %}Editing {{ editing.reference }} ({{ editing.get_status_display|lower }}) - every field can be changed; saving keeps a note of what changed and tells the proctors holding it and the requester. {% endif %}Fields marked <span class="rq-star" aria-hidden="true">*</span> are required.</p>
+
+        <div class="rq-layout">
+            <div class="rq-main">
+                {# ── 1 · Visit ── #}
+                <section class="px-card rq-step" data-step="1" data-next="The cases" aria-labelledby="rqH1">
+                    <header class="rq-step-head">
+                        <h2 id="rqH1" tabindex="-1">Where and when</h2>
+                        <p>The hospital, who to talk to there, and the days of the visit.</p>
+                    </header>
+                    <div class="rq-alert" role="alert" hidden></div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">Hospital</h3>
+                        <div class="rq-grid g3">
+                            {# The hospital master as you type (Vishesh, 18 Nov); a name not on it is used on this request, listed once approved. #}
+                            <div class="rq-field"><label class="rq-label" for="rqHospital">Hospital</label>
+                                <input name="hospital" id="rqHospital" value="{{ v.hospital }}" maxlength="200" list="rqHospitals" autocomplete="off" placeholder="Start typing - or write the hospital's full name" data-req>
+                                <small class="rq-hint rq-other-hint" id="rqHospitalNew" hidden>Not on the list yet: used on this request straight away; the proctorship team reviews it before it joins the hospital list.</small></div>
+                            <label class="rq-field"><span class="rq-label">City</span>
+                                <input name="city" value="{{ v.city }}" maxlength="100" list="rqCities" autocomplete="off" data-req></label>
+                            {# From the Countries list only: it decides the time zone, holidays and country managers. #}
+                            <label class="rq-field"><span class="rq-label">Country</span>
+                                <select name="country" class="rq-select" data-req data-rank>
+                                    <option value="">Choose the country…</option>
+                                    {% for c in countries %}<option value="{{ c }}"{% if c == country_now %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                                </select></label>
+                        </div>
+                    </div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">People</h3>
+                        {# Several of each (Vishesh's review): the first row is physician / poc, then physician-1, poc-1 … #}
+                        <div class="rq-grid g2 rq-people-grid">
+                            <div class="rq-field rq-people" data-people="physician">
+                                <span class="rq-label">Requesting physician</span>
+                                <div class="rq-people-rows">
+                                    {% for p in initial.physicians %}<div class="rq-person">
+                                        <input name="{% if forloop.first %}physician{% else %}physician-{{ forloop.counter0 }}{% endif %}" value="{{ p }}" maxlength="200" list="rqPhysicians" autocomplete="off" placeholder="Dr Firstname Lastname" aria-label="Requesting physician {{ forloop.counter }}"{% if forloop.first %} data-req{% endif %}>
+                                        {% if not forloop.first %}<button type="button" class="rq-person-x" aria-label="Remove this physician"><i class="fas fa-times"></i></button>{% endif %}
+                                    </div>{% endfor %}
+                                </div>
+                                <button type="button" class="px-link-sm rq-person-add"><i class="fas fa-plus" aria-hidden="true"></i> Add a physician</button>
+                            </div>
+                            <div class="rq-field rq-people" data-people="poc">
+                                <span class="rq-label">Meril point of contact <small>owns the logistics - pick from the list, or type a new name with their email</small></span>
+                                <div class="rq-people-rows">
+                                    {% for p in initial.pocs %}<div class="rq-person rq-person-pair">
+                                        <input name="{% if forloop.first %}poc{% else %}poc-{{ forloop.counter0 }}{% endif %}" value="{{ p.name }}" maxlength="200" list="rqPocs" autocomplete="off" placeholder="Name" aria-label="Meril point of contact {{ forloop.counter }}" data-poc-name{% if forloop.first %} id="rqPoc" data-req{% endif %}>
+                                        <input type="email" name="{% if forloop.first %}poc_email{% else %}poc_email-{{ forloop.counter0 }}{% endif %}" value="{{ p.email }}" maxlength="254" placeholder="Email" aria-label="Their email" data-poc-email>
+                                        {% if not forloop.first %}<button type="button" class="rq-person-x" aria-label="Remove this point of contact"><i class="fas fa-times"></i></button>{% endif %}
+                                    </div>{% endfor %}
+                                </div>
+                                <button type="button" class="px-link-sm rq-person-add"><i class="fas fa-plus" aria-hidden="true"></i> Add a point of contact</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">Visit</h3>
+                        <div class="rq-grid rq-when">
+                            <label class="rq-field"><span class="rq-label">First case day</span>
+                                <input type="date" name="first_date" id="rqFirst" value="{{ v.first_date }}" data-req data-rank></label>
+                            <div class="rq-field"><span class="rq-label" id="rqLenLabel">How long</span>
+                                <div class="rq-chips" role="group" aria-labelledby="rqLenLabel" id="rqLength">
+                                    <button type="button" class="rq-chip" data-days="1" aria-pressed="false">1 day</button>
+                                    <button type="button" class="rq-chip" data-days="2" aria-pressed="false">2 days</button>
+                                    <button type="button" class="rq-chip" data-days="3" aria-pressed="false">3 days</button>
+                                    <button type="button" class="rq-chip" data-days="other" aria-pressed="false">Other dates</button>
+                                </div></div>
+                            <label class="rq-field" id="rqLastField" hidden><span class="rq-label">Last case day</span>
+                                <input type="date" name="last_date" id="rqLast" value="{{ v.last_date }}" data-req data-rank></label>
+                            <label class="rq-field rq-narrow"><span class="rq-label">Start on day 1 <small>optional</small></span>
+                                <input type="time" name="start_time" value="{{ v.start_time }}"></label>
+                        </div>
+                        <p class="rq-hint" id="rqRangeInfo" hidden></p>
+                        <p class="rq-hint rq-site-holidays" id="rqSiteHolidays" hidden></p>
+                        <div class="rq-field"><span class="rq-label" id="rqSeriesLabel">Myval series to be implanted</span>
+                            {% include "proctorship/_chips.html" with name="series" options=lists.series value=v.series label="Myval series to be implanted" req=1 rank=1 add="series" %}</div>
+                    </div>
+
+                    <div class="rq-group rq-group-quiet">
+                        <h3 class="rq-group-title">This form</h3>
+                        <div class="rq-grid g3">
+                            <label class="rq-field"><span class="rq-label">Filled in by <small>you, as signed in</small></span>
+                                <input name="completed_by" value="{{ v.completed_by }}" maxlength="200" readonly class="rq-readonly"></label>
+                            <label class="rq-field"><span class="rq-label">Date of the request <small>today, on your own clock - it can't be back-dated</small></span>
+                                <input type="date" name="request_date" value="{{ v.request_date }}" readonly class="rq-readonly"></label>
+                        </div>
+                        {# Urgent: only for a first case under {{ urgent_days }} days away - the usual approval, flagged red, and the requester emails Vishesh. #}
+                        <div id="rqUrgentBox" data-urgent-days="{{ urgent_days }}" data-today="{{ v.request_date }}" hidden>
+                            {# Why so short, asked and required with it (Vishesh, 18 Nov). #}
+                            <label class="rq-field rq-short-notice"><span class="rq-label">Reason for the short notice <small>the first case is less than {{ urgent_days }} days after this request</small></span>
+                                <input name="short_notice_reason" value="{{ v.short_notice_reason }}" maxlength="300" placeholder="e.g. patient brought forward by the heart team; original proctor withdrew" data-req></label>
+                            <label class="rq-urgent">
+                                <input type="checkbox" name="urgent" value="on"{% if v.urgent %} checked{% endif %}>
+                                <span><b>Urgent</b> - the first case is less than {{ urgent_days }} days away. Tick it, then email {{ approver.first }}: it goes through the usual approval, flagged red, so it's approved first.</span>
+                            </label>
+                            <p class="rq-urgent-call" aria-live="polite"><i class="fas fa-envelope" aria-hidden="true"></i>
+                                Email {{ approver.name }}{% if approver.email %} at <a href="mailto:{{ approver.email }}">{{ approver.email }}</a>{% endif %} once it's sent, so it's approved first - by email only, so it stays written down.</p>
+                        </div>
+                    </div>
+                </section>
+
+                {# ── 2 · Cases ── #}
+                <section class="px-card rq-step" data-step="2" data-next="Site preparation" aria-labelledby="rqH2" hidden>
+                    <header class="rq-step-head">
+                        <h2 id="rqH2" tabindex="-1">The cases</h2>
+                        <p>How many cases the visit plans: a card opens for each one, and each needs at least its valve before you go on. The more you add, the better the proctor list fits the visit.</p>
+                    </header>
+                    <div class="rq-alert" role="alert" hidden></div>
+                    <div class="rq-field rq-planned">
+                        <label class="rq-label" for="rqPlanned">Number of cases planned <small>across the whole visit</small></label>
+                        <div class="rq-stepper">
+                            <button type="button" class="rq-step-btn" data-planned="-1" aria-label="One case fewer"><i class="fas fa-minus"></i></button>
+                            <input type="number" name="n_cases" id="rqPlanned" min="1" max="{{ lists.maxCases }}" step="1" inputmode="numeric"
+                                   value="{{ v.n_cases|default:'1' }}" aria-describedby="rqPlannedHint">
+                            <button type="button" class="rq-step-btn" data-planned="1" aria-label="One case more"><i class="fas fa-plus"></i></button>
+                        </div>
+                        <span class="rq-hint" id="rqPlannedHint">From 1 to {{ lists.maxCases }}.</span>
+                    </div>
+                    <div id="rqCases" class="rq-cases"></div>
+                    <button type="button" class="rq-add-case" id="rqAddCase"><i class="fas fa-plus"></i> <span>Add a case</span></button>
+                </section>
+
+                {# ── 3 · Operator ── #}
+                <section class="px-card rq-step" data-step="3" data-next="Choose proctors" aria-labelledby="rqH3" hidden>
+                    <header class="rq-step-head">
+                        <h2 id="rqH3" tabindex="-1">Site preparation</h2>
+                        <p>This hospital's experience with the Myval series, the imaging for the proctor, and who else is coming.</p>
+                    </header>
+                    <div class="rq-alert" role="alert" hidden></div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">Experience</h3>
+                        <div class="rq-grid g3">
+                            <label class="rq-field"><span class="rq-label">Myval series cases done to date at this hospital</span>
+                                <input type="number" inputmode="numeric" name="cases_done" id="rqDone" min="0" value="{{ v.cases_done }}" data-req></label>
+                            <label class="rq-field"><span class="rq-label">Of those, proctored</span>
+                                <input type="number" inputmode="numeric" name="cases_proctored" id="rqProctored" min="0" value="{{ v.cases_proctored }}" data-req></label>
+                        </div>
+                        <div class="rq-grid g3">
+                            {# Set from the cases done to date, no longer asked; the operator is always asked (Vishesh, 18 Nov). #}
+                            <div class="rq-field"><span class="rq-label">New site? <small>set from the cases done to date - {{ lists.newSiteMax }} or fewer is new</small></span>
+                                {% include "proctorship/_chips.html" with name="new_site" options=lists.yesNo value=v.new_site label="New site, set from the cases done" locked=1 %}</div>
+                            <div class="rq-field" id="rqNewOperator"><span class="rq-label">New operator? <small>first Myval series implant by this physician</small></span>
+                                {% include "proctorship/_chips.html" with name="new_operator" options=lists.yesNo value=v.new_operator label="New operator" req=1 %}</div>
+                        </div>
+                        <div class="rq-more" id="rqNewBlock" hidden>
+                            <div class="rq-grid g3">
+                                <label class="rq-field"><span class="rq-label">TAVI a year - site</span>
+                                    <input type="number" inputmode="numeric" name="vol_site" min="0" value="{{ v.vol_site }}" placeholder="e.g. 180" data-req></label>
+                                <label class="rq-field"><span class="rq-label">TAVI a year - operator</span>
+                                    <input type="number" inputmode="numeric" name="vol_operator" min="0" value="{{ v.vol_operator }}" placeholder="e.g. 60" data-req></label>
+                            </div>
+                            <div class="rq-field"><span class="rq-label">Technical orientation session done?</span>
+                                {% include "proctorship/_chips.html" with name="orientation" options=lists.orientation value=v.orientation label="Technical orientation session done" req=1 %}</div>
+                            <label class="rq-field rq-narrow" id="rqOrientationDate" hidden><span class="rq-label">When <small>optional</small></span>
+                                <input type="date" name="orientation_date" value="{{ v.orientation_date }}"></label>
+                            <label class="rq-field" id="rqOrientationWhy" hidden><span class="rq-label">Planned date and why it isn't done yet</span>
+                                <input name="orientation_note" value="{{ v.orientation_note }}" maxlength="300" placeholder="e.g. scheduled 12 Sep, calendar clash" data-req></label>
+                        </div>
+                    </div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">Imaging and language</h3>
+                        <div class="rq-grid g3">
+                            <div class="rq-field"><span class="rq-label">CT (DICOM) for the proctor?</span>
+                                {% include "proctorship/_chips.html" with name="ct_available" options=lists.yesNoPending value=v.ct_available label="CT (DICOM) available to share with the proctor" req=1 %}</div>
+                            <div class="rq-field"><span class="rq-label">3mensio report? <small>optional</small></span>
+                                {% include "proctorship/_chips.html" with name="three_mensio" options=lists.yesNoPending value=v.three_mensio label="3mensio report available" clear=1 %}</div>
+                            <label class="rq-field"><span class="rq-label">Language for proctoring <small>optional - type to find it</small></span>
+                                <select name="language" class="rq-select" data-rank>
+                                    <option value="">-</option>
+                                    {% for l in lists.languages %}<option value="{{ l }}"{% if l == v.language %} selected{% endif %}>{{ l }}</option>{% endfor %}
+                                </select></label>
+                        </div>
+                        {# The CT: a link (PACS or a file transfer) - no upload, a CT is too big to attach (Vishesh's review). #}
+                        <div class="rq-more rq-upload" id="rqCtFiles" hidden>
+                            <label class="rq-field"><span class="rq-label">Link to the CT <small>optional - PACS or a file transfer</small></span>
+                                <input type="url" name="ct_link" id="rqCtLink" value="{{ v.ct_link }}" maxlength="500" placeholder="{% if editing.ct_link %}A link is set - type a new one to replace it{% else %}https://{% endif %}"></label>
+                            <div class="rq-grid g2 rq-ct-access" id="rqCtAccess">
+                                <label class="rq-field"><span class="rq-label">Password or access code <small>if the link asks</small></span>
+                                    <input name="ct_access" value="{{ v.ct_access }}" maxlength="200" autocomplete="off"></label>
+                                <label class="rq-field"><span class="rq-label">Patient's date of birth <small>if the link asks</small></span>
+                                    <input type="date" name="ct_patient_dob" value="{{ v.ct_patient_dob }}"></label>
+                            </div>
+                            <p class="rq-hint" id="rqCtAccessHint">Patient data: only the confirmed proctor sees these, on their own page - never in an email, the PDF or a saved draft - and they're deleted after the case.</p>
+                        </div>
+                        <div class="rq-more rq-upload" id="rq3mFiles" hidden>
+                            <label class="rq-field"><span class="rq-label">Attach the 3mensio report <small>optional - PDF, images or a zip</small></span>
+                                <span class="rq-drop"><i class="fas fa-file-pdf" aria-hidden="true"></i>
+                                    <input type="file" name="three_mensio_files" multiple accept="{{ report_types }},image/*" data-upload></span></label>
+                            <ul class="rq-upload-list" data-upload-list="three_mensio_files" hidden></ul>
+                        </div>
+                        <div class="rq-more rq-upload" id="rqOtherFiles">
+                            <label class="rq-field"><span class="rq-label">Other documents <small>optional - any files the proctor should see before the case; add as many as you need</small></span>
+                                <span class="rq-drop"><i class="fas fa-file-alt" aria-hidden="true"></i>
+                                    <input type="file" name="other_files" multiple data-upload></span></label>
+                            <ul class="rq-upload-list" data-upload-list="other_files" hidden></ul>
+                        </div>
+                        <p class="rq-hint rq-upload-hint" id="rqUploadHint">Up to {{ upload_max_mb }} MB in all. They're sent with the request - a saved draft doesn't keep them - and more can be added later from the request's page.</p>
+                        <div class="rq-more" id="rqCtWhy" hidden>
+                            <label class="rq-field"><span class="rq-label">Why no CT yet, and the plan</span>
+                                <input name="ct_note" value="{{ v.ct_note }}" maxlength="300" placeholder="e.g. CT on local PACS only, export requested from radiology" data-req></label>
+                            <p class="rq-hint">The programme standard is DICOM to the proctor, not a 3mensio report alone. Flag it to the country manager if that can't be met before the case.</p>
+                        </div>
+                    </div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">Clinical specialist</h3>
+                        {# The CS list as you type, email filled in (Vishesh, 18 Nov); a new name comes with their email. Required (13 Nov). #}
+                        <div class="rq-grid g3">
+                            <div class="rq-field"><label class="rq-label" for="rqCs">Clinical specialist</label>
+                                <input name="cs_name" id="rqCs" value="{{ v.cs_name }}" maxlength="200" list="rqSpecialists" autocomplete="off" placeholder="Start typing - or write a new name" data-req></div>
+                            <label class="rq-field" id="rqCsEmailField" hidden><span class="rq-label">Their email</span>
+                                <input type="email" name="cs_email" value="{{ v.cs_email }}" maxlength="254"></label>
+                        </div>
+                        <p class="rq-hint rq-other-hint" id="rqCsNew" hidden>Their email is needed this once: they join the clinical specialists' list, to pick next time.</p>
+                    </div>
+
+                    <div class="rq-group">
+                        <h3 class="rq-group-title">Notes</h3>
+                        <label class="rq-field"><span class="rq-label">Anything the proctor should know before the case <small>optional</small></span>
+                            <textarea name="notes" rows="3">{{ v.notes }}</textarea></label>
+                    </div>
+                </section>
+
+                {# ── 4 · Proctors ── #}
+                <section class="px-card rq-step" data-step="4" data-next="Check and send" aria-labelledby="rqH4" hidden>
+                    <header class="rq-step-head">
+                        <h2 id="rqH4" tabindex="-1">Who should we ask?</h2>
+                        <p>{% if editing %}The proctors are changed on the request's page - Ask one more, Add proctors, or each proctor's own buttons.{% else %}Tick up to three proctors, in the order to ask them. Anyone unavailable on the visit dates is greyed out. You can also send it with none - the proctorship team then chooses. If you already reached one directly and they accepted, tick <b>This proctor has already accepted</b> next to their name.{% endif %}</p>
+                    </header>
+                    <div class="rq-alert" role="alert" hidden></div>
+                    <div class="rq-picker" id="rqPicker" data-rank-url="{% url 'proctorship:request_rank' %}" data-max="{{ max_proctors }}"{% if editing %} hidden{% endif %}>
+                        <input type="hidden" name="proctors" id="rqProctors" value="{{ v.proctors }}">
+                        <input type="hidden" name="accepted_proctor" value="{{ v.accepted_proctor }}">
+                    </div>
+                    {# Who put the name forward, not who accepted (Vishesh, 18 Nov) - asked even with no proctor chosen. #}
+                    <div class="rq-group">
+                        <div class="rq-grid g2">
+                            <label class="rq-field"><span class="rq-label">How was this proctor identified? <small>who put the name forward, not who accepted</small></span>
+                                <select name="proctor_source" class="rq-select" data-req>
+                                    <option value="">Choose…</option>
+                                    {% for s in lists.proctorSource %}<option value="{{ s }}"{% if s == v.proctor_source %} selected{% endif %}>{{ s }}</option>{% endfor %}
+                                </select></label>
+                        </div>
+                    </div>
+                    {% if not editing %}
+                    {# A proctor reached directly who already accepted (Vishesh, 29 Oct): why, for the approver. #}
+                    <div class="rq-group rq-direct" id="rqDirect" hidden>
+                        <label class="rq-field"><span class="rq-label">Why was <span data-accepted-name>the proctor</span> contacted directly, not through the platform?</span>
+                            <textarea name="direct_reason" rows="2" maxlength="2000" data-req placeholder="e.g. the physician asked them at a congress and they agreed on the spot">{{ v.direct_reason }}</textarea></label>
+                        <p class="rq-hint">Shown to the proctorship team when they approve. Once approved, <span data-accepted-name>the proctor</span> is confirmed straight away - no availability request is sent.</p>
+                    </div>
+                    {% endif %}
+                </section>
+
+                {# ── 5 · Send ── #}
+                <section class="px-card rq-step" data-step="5" aria-labelledby="rqH5" hidden>
+                    <header class="rq-step-head">
+                        <h2 id="rqH5" tabindex="-1">Check and send</h2>
+                        <p>Nothing has been sent yet. Read it through, then send it to the proctorship team for approval.</p>
+                    </header>
+                    <div class="rq-alert" role="alert" hidden></div>
+                    <div id="rqReview" class="rq-review"></div>
+                    <div class="rq-next-steps">
+                        <h3>What happens when you send it</h3>
+                        <ol id="rqWhatNext"></ol>
+                    </div>
+                </section>
+
+                <div class="rq-nav">
+                    <button type="button" class="px-btn px-btn-ghost" id="rqBack"><i class="fas fa-arrow-left"></i> Back</button>
+                    <button type="submit" name="action" value="draft" class="px-btn px-btn-ghost rq-save-draft" data-skip-check{% if editing %} hidden disabled{% endif %}
+                            title="Keep it as it is and finish later - it's under Requests → My drafts"><i class="far fa-save"></i> Save draft</button>
+                    <span class="px-grow"></span>
+                    <button type="button" class="px-btn" id="rqNext"></button>
+                    <button type="submit" class="px-btn rq-send" id="rqSend" hidden><i class="fas fa-paper-plane"></i> <span>Send</span></button>
+                </div>
+            </div>
+
+            <aside class="rq-ticket" id="rqTicket" aria-label="This request"></aside>
+        </div>
+    </form>
+
+    {# Leaving an unfinished request: keep it as a draft, or let it go. #}
+    <dialog id="rqLeave" class="px-dialog px-dialog-sm" aria-labelledby="rqLeaveTitle">
+        <div class="px-dialog-body">
+            <header><h3 id="rqLeaveTitle">{% if draft %}Save your changes to this draft?{% else %}Keep this request as a draft?{% endif %}</h3>
+                <button type="button" class="px-icon-btn" data-close aria-label="Keep editing"><i class="fas fa-times"></i></button></header>
+            <p class="px-dialog-text">{% if draft %}You've changed it since it was last saved. Save the changes, or leave the draft as it was.{% else %}It hasn't been sent and isn't complete. Save it as a draft to finish later - it'll be under Requests → My drafts - or discard what you've filled in.{% endif %}</p>
+            <footer class="rq-leave-actions">
+                <button type="button" class="px-btn px-btn-ghost rq-leave-discard" data-leave="discard">{% if draft %}Leave without saving{% else %}Discard it{% endif %}</button>
+                <span class="px-grow"></span>
+                <button type="button" class="px-btn px-btn-ghost" data-close>Keep editing</button>
+                <button type="button" class="px-btn" data-leave="save"><i class="far fa-save"></i> {% if draft %}Save changes{% else %}Save as draft{% endif %}</button>
+            </footer>
+        </div>
+    </dialog>
+</div>
+{# Suggestions: every list on the form, and what earlier requests said. #}
+<datalist id="rqHospitals">{% for h in memory.hospitals %}<option value="{{ h.name }}">{{ h.city }}{% if h.city and h.country %}, {% endif %}{{ h.country }}</option>{% endfor %}</datalist>
+<datalist id="rqSpecialists">{% for p in memory.specialists %}<option value="{{ p.name }}">{{ p.email }}</option>{% endfor %}</datalist>
+<datalist id="rqCities">{% for c in memory.cities %}<option value="{{ c }}">{% endfor %}</datalist>
+<datalist id="rqPhysicians">{% for p in memory.physicians %}<option value="{{ p }}">{% endfor %}</datalist>
+<datalist id="rqPocs">{% for p in memory.pocs %}<option value="{{ p.name }}">{{ p.email }}</option>{% endfor %}</datalist>
+{{ lists|json_script:"rq-lists" }}
+{{ memory|json_script:"rq-memory" }}
+{{ initial|json_script:"rq-initial" }}
+{{ field_errors|json_script:"rq-errors" }}
+{{ approver|json_script:"rq-approver" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'proctorship/js/dashboard.js' %}"></script>
+<script src="{% static 'proctorship/js/proctor_picker.js' %}"></script>
+<script src="{% static 'proctorship/js/request_form.js' %}"></script>
+{% endblock %}

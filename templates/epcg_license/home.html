@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}EPCG License Applications{% endblock %}
+{% block page_title %}EPCG License Applications{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+
+      <a href="{% url 'epcg:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-file-contract"></i> EPCG License Applications</h1>
+          <p>Import · Capital goods, duty saved and export obligation tracking</p>
+        </div>
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{{ total_count }}</div>
+            <div class="lm-hstat-lbl">Applications</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{{ item_count }}</div>
+            <div class="lm-hstat-lbl">Machines</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{{ company_count }}</div>
+            <div class="lm-hstat-lbl">Companies</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /.lm-header -->
+
+  <div class="lm-inner">
+
+    {% if messages %}
+      {% for msg in messages %}
+      <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+        <i class="fas fa-circle-info"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    <div class="epcg-toolbar">
+      <form method="get" action="{% url 'epcg:applications' %}">
+        <div class="search-wrap">
+          <i class="fas fa-search"></i>
+          <input type="search" id="epcgSearch" name="q" value="{{ search }}"
+                 aria-label="Search applications"
+                 placeholder="Search indent, PO, PI, supplier or country…">
+        </div>
+        <button type="submit" class="btn btn-ghost btn-sm"><i class="fas fa-filter"></i> Search</button>
+        {% if search %}<a href="{% url 'epcg:applications' %}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
+      </form>
+      <a href="{% url 'epcg:new' %}" class="btn btn-navy" style="margin-left:auto;">
+        <i class="fas fa-plus"></i> New Application
+      </a>
+    </div>
+
+    <div class="tbl-wrap">
+      <div class="tbl-head epcg-list-head">
+        <div>Indent No</div>
+        <div>Indent Date</div>
+        <div>PO No</div>
+        <div>Supplier</div>
+        <div>Company</div>
+        <div>Machines</div>
+        <div>Licenses</div>
+        <div></div>
+      </div>
+
+      {% for row in rows %}
+      <div class="tbl-row epcg-list-row">
+        <div class="tbl-id">{{ row.app.indent_no|default:"—" }}</div>
+        <div>{{ row.app.indent_date|date:"d M Y"|default:"—" }}</div>
+        <div class="tbl-name">{{ row.app.purchase_order_no|default:"—" }}</div>
+        <div class="epcg-supplier">{{ row.app.supplier_name_address|default:"—" }}</div>
+        <div>
+          {% if row.app.company %}
+          <span class="badge badge-blue">{{ row.app.company.short_acronym }}</span>
+          {% else %}—{% endif %}
+        </div>
+        <div><span class="badge badge-muted">{{ row.items }}</span></div>
+        <div><span class="badge {% if row.licenses %}badge-green{% else %}badge-muted{% endif %}">{{ row.licenses }}</span></div>
+        <div class="tbl-actions">
+          <a class="tbl-btn edit" href="{% url 'epcg:edit' row.app.pk %}" title="Open">
+            <i class="fas fa-pen"></i>
+          </a>
+          {% if can_delete %}
+          <form method="post" action="{% url 'epcg:delete' row.app.pk %}" class="epcg-del-form">
+            {% csrf_token %}
+            <button type="submit" class="tbl-btn del" title="Delete">
+              <i class="fas fa-trash-can"></i>
+            </button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <div class="empty-state">
+        <i class="fas fa-file-circle-plus"></i>
+        <p>
+          {% if search %}No application matches “{{ search }}”.
+          {% else %}No EPCG license application yet — start with <strong>New Application</strong>.{% endif %}
+        </p>
+      </div>
+      {% endfor %}
+    </div>
+
+  </div><!-- /.lm-inner -->
+</div><!-- /.lm-page -->
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('.epcg-del-form').forEach(function (form) {
+  form.addEventListener('submit', function (e) {
+    if (!confirm('Delete this EPCG license application and all its rows?')) e.preventDefault();
+  });
+});
+</script>
+{% endblock %}

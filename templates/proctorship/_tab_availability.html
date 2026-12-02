@@ -1,0 +1,123 @@
+{# "Who's available" tab — a date or a date range, one row per proctor. #}
+<form class="px-filters" method="get" id="pxRangeForm">
+    <input type="hidden" name="tab" value="availability">
+    {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+    <label class="px-field">
+        <span>From</span>
+        <input type="date" name="from" value="{{ start|date:'Y-m-d' }}" required data-autosubmit>
+    </label>
+    <label class="px-field">
+        <span>To</span>
+        <input type="date" name="to" value="{{ end|date:'Y-m-d' }}" required data-autosubmit>
+    </label>
+    <div class="px-quick" role="group" aria-label="Quick dates">
+        <button type="button" class="px-chip-btn" data-range="0">Today</button>
+        <button type="button" class="px-chip-btn" data-range="6">Next 7 days</button>
+        <button type="button" class="px-chip-btn" data-range="29">Next 30 days</button>
+    </div>
+    <details class="px-more"{% if country or proctor_id or weekdays %} open{% endif %}>
+        <summary>More filters{% if country or proctor_id or weekdays %} <span class="px-count">on</span>{% endif %} <i class="fas fa-chevron-down"></i></summary>
+        <div class="px-more-body">
+            <label class="px-field">
+                <span>Country</span>
+                <select name="country" data-autosubmit>
+                    <option value="">All countries</option>
+                    {% for code, label in countries %}<option value="{{ code }}" {% if code == country %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="px-field">
+                <span>Proctor</span>
+                <select name="proctor" data-autosubmit>
+                    <option value="">All proctors</option>
+                    {% for p in proctor_options %}<option value="{{ p.id }}" {% if p.id|stringformat:'s' == proctor_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="px-check" title="Saturdays and Sundays still show, but don't count">
+                <input type="checkbox" name="weekdays" value="1" {% if weekdays %}checked{% endif %} data-autosubmit> Weekdays only
+            </label>
+        </div>
+    </details>
+    <span class="px-grow"></span>
+    <a class="px-btn px-btn-ghost" href="{% url 'proctorship:export' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&country={{ country }}&proctor={{ proctor_id }}{% if weekdays %}&weekdays=1{% endif %}{% if show %}&show={{ show }}{% endif %}"><i class="fas fa-file-excel"></i> Download Excel</a>
+    <noscript><button type="submit" class="px-btn">Show</button></noscript>
+</form>
+
+{% if clamped %}<div class="px-note"><i class="fas fa-info-circle"></i> Showing the first {{ max_days }} days of that range.</div>{% endif %}
+
+<div class="px-chips">
+    <a class="px-chip{% if not show %} is-on{% endif %}" href="?tab=availability&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&country={{ country }}&proctor={{ proctor_id }}{% if weekdays %}&weekdays=1{% endif %}">All <b>{{ grid.rows|length }}</b></a>
+    {% for b in grid.buckets %}
+    {% if b.key != "partial" or not single_day %}
+    <a class="px-chip b-{{ b.key }}{% if show == b.key %} is-on{% endif %}" href="?tab=availability&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&country={{ country }}&proctor={{ proctor_id }}{% if weekdays %}&weekdays=1{% endif %}&show={{ b.key }}"><i class="px-sw s-{{ b.key }}"></i>{% if b.key == "available" and not single_day %}Available all days{% else %}{{ b.label }}{% endif %} <b>{{ b.count }}</b></a>
+    {% endif %}
+    {% endfor %}
+    <span class="px-chips-when">{% if single_day %}{{ start|date:"l j F Y" }}{% else %}{{ start|date:"j M" }} to {{ end|date:"j M Y" }}, {{ grid.counted_days }} day{{ grid.counted_days|pluralize }}{% if weekdays %} (weekdays){% endif %}{% endif %}</span>
+</div>
+
+{% if single_day %}
+<section class="px-card px-table-wrap">
+    <table class="px-table px-stack">
+        <thead><tr><th>Proctor</th><th>Status</th><th>Country</th><th>Hospital</th>{% if contacts %}<th>Phone</th><th>Email</th>{% endif %}<th></th></tr></thead>
+        <tbody>
+        {% for row in rows %}{% with cell=row.cells.0 p=row.proctor %}
+        <tr>
+            <td class="px-cell-main"><b>{{ p.name }}</b>{% if p.specialty %}<small>{{ p.specialty }}</small>{% endif %}</td>
+            <td class="px-cell-side"><span class="px-badge b-{{ row.bucket }}">{{ cell.label }}</span>{% if cell.holiday %} <span class="px-hol-tag" title="{{ cell.holiday }}"><i class="fas fa-umbrella-beach"></i> {{ cell.holiday|truncatechars:28 }}</span>{% endif %}</td>
+            <td data-label="Country">{{ p.country_name|default:"—" }}</td>
+            <td data-label="Hospital">{{ p.hospital|default:"—" }}{% if p.city %}, {{ p.city }}{% endif %}</td>
+            {% if contacts %}<td class="px-nowrap" data-label="Phone">{% if p.phone %}<a href="tel:{{ p.phone }}">{{ p.phone }}</a>{% else %}—{% endif %}</td>
+            <td data-label="Email">{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %}<span class="px-muted">No email yet</span>{% endif %}</td>{% endif %}
+            <td class="px-nowrap px-actions"><a class="px-link-sm" href="?tab=availability&proctor={{ p.id }}&from={{ start|date:'Y-m-d' }}&to={{ next_30|date:'Y-m-d' }}" title="This proctor's next 30 days">30 days <i class="fas fa-chevron-right"></i></a></td>
+        </tr>
+        {% endwith %}{% empty %}
+        <tr><td colspan="7" class="px-empty">No proctors match.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% else %}
+<section class="px-card px-grid-wrap">
+    <table class="px-grid">
+        <thead>
+        <tr>
+            <th class="px-grid-name">Proctor</th>
+            <th class="px-grid-sum">Summary</th>
+            {% for d in grid.days %}
+            <th class="px-grid-day{% if d.weekend %} is-weekend{% endif %}{% if not d.counted %} is-skipped{% endif %}{% if d.congresses %} has-congress{% endif %}"
+                title="{{ d.date|date:'l j F Y' }}{% for c in d.congresses %}&#10;Congress — {{ c }}{% endfor %}">
+                <small>{{ d.date|date:"D"|slice:":2" }}</small><b>{{ d.date|date:"j" }}</b>{% if d.date.day == 1 or forloop.first %}<small>{{ d.date|date:"M" }}</small>{% endif %}
+            </th>
+            {% endfor %}
+        </tr>
+        </thead>
+        <tbody>
+        {% for row in rows %}{% with p=row.proctor %}
+        <tr>
+            <th class="px-grid-name"{% if contacts %} title="{{ p.email|default:'No email yet' }}{% if p.phone %} · {{ p.phone }}{% endif %}"{% endif %}>
+                <a href="?tab=availability&proctor={{ p.id }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}{% if weekdays %}&weekdays=1{% endif %}">{{ p.name }}</a>
+                {% if p.comment %}<button type="button" class="px-comment" data-note="{{ p.comment }}" data-note-from="{{ p.name }}" title="Read their note" aria-label="Read {{ p.name }}'s note"><i class="fas fa-comment-dots"></i></button>{% endif %}
+                <small>{{ p.country_name|default:"—" }}{% if p.hospital %} · {{ p.hospital }}{% endif %}</small>
+                <span class="px-badge b-{{ row.bucket }} px-grid-badge">{{ row.bucket_label }}</span>
+            </th>
+            <td class="px-grid-sum">
+                <span class="px-badge b-{{ row.bucket }}">{{ row.bucket_label }}</span>
+                <small class="px-grid-counts" title="Available · Tentative · Unavailable · Not marked">{{ row.available }} · {{ row.tentative }} · {{ row.unavailable }} · {{ row.unmarked }}</small>
+            </td>
+            {% for c in row.cells %}<td class="px-cell s-{{ c.status|default:'none' }}{% if c.holiday %} is-holiday{% endif %}{% if not c.counted %} is-skipped{% endif %}{% if c.joins_prev %} j-prev{% endif %}{% if c.joins_next %} j-next{% endif %}" title="{{ c.date|date:'D j M' }} · {{ c.label }}{% if c.holiday %} · Holiday: {{ c.holiday }}{% endif %}"></td>{% endfor %}
+        </tr>
+        {% endwith %}{% empty %}
+        <tr><td colspan="{{ grid.days|length|add:2 }}" class="px-empty">No proctors match.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <div class="px-legend px-legend-foot">
+        <span><i class="px-sw s-available"></i>Available</span>
+        <span><i class="px-sw s-tentative"></i>Tentative</span>
+        <span><i class="px-sw s-unavailable"></i>Unavailable</span>
+        <span><i class="px-sw s-booked"></i>Booked for a visit</span>
+        <span><i class="px-sw s-none"></i>Not marked</span>
+        <span><i class="px-sw s-holiday"></i>Holiday in the proctor's country</span>
+        <span><i class="px-sw s-congress"></i>Congress</span>
+    </div>
+</section>
+{% endif %}

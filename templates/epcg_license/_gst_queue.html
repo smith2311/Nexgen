@@ -1,0 +1,62 @@
+{% comment %}
+  The GST queue in front of Part I, II and III — services/gst_queue.build().
+  Rendered in place of the empty state when no application is loaded; a row
+  opens the screen on that application. `part` names the screen ("I", "II",
+  "III"), `empty` is the text for an empty tab.
+{% endcomment %}
+<div class="epcg-wf gq">
+  <nav class="wf-tabs" aria-label="Part {{ part }} queue">
+    {% for t in queue.tabs %}
+    <a href="{{ t.url }}" class="wf-tab{% if t.key == queue.tab %} active{% endif %}"
+       {% if t.key == queue.tab %}aria-current="page"{% endif %}>
+      <i class="fas {{ t.icon }}"></i> {{ t.label }}
+      <span class="wf-tab-count">{{ t.count }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+
+  <div class="wf-tbl-wrap">
+    <table class="wf-tbl">
+      <thead>
+        <tr>
+          <th>Application #</th>
+          <th>Indent #</th>
+          <th>Entity</th>
+          <th>PO No.</th>
+          <th>Supplier</th>
+          {% if part != "I" %}<th>EPCG License No.</th>{% endif %}
+          <th>GST Assignee</th>
+          <th>Status</th>
+          <th class="num">Last Updated</th>
+          <th class="num">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in queue.rows %}
+        <tr class="wf-row" onclick="window.location='{{ queue.base_url }}?request={{ r.id }}'">
+          <td>
+            <strong>{{ r.label }}</strong>
+            {% if r.merged %}<div class="gq-sub"><i class="fas fa-object-group"></i> {{ r.request_nos }}</div>{% endif %}
+          </td>
+          <td>{{ r.indent_no|default:"—" }}</td>
+          <td>{{ r.company }}</td>
+          <td>{{ r.po_no|default:"—" }}</td>
+          <td class="gq-supplier">{{ r.supplier|default:"—" }}</td>
+          {% if part != "I" %}<td>{{ r.licence_no|default:"—" }}</td>{% endif %}
+          <td>{{ r.gst_assignee }}</td>
+          <td><span class="wf-pill {{ r.status_css }}">{{ r.status }}</span></td>
+          <td class="num" title="{{ r.updated_at|date:'d M Y, H:i' }}">{{ r.updated_at|timesince }} ago</td>
+          <td class="num"><a class="wf-link" href="{{ queue.base_url }}?request={{ r.id }}">Open</a></td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="{% if part == 'I' %}9{% else %}10{% endif %}" class="wf-empty">
+            <i class="fas fa-inbox"></i>
+            <p>{{ empty }}</p>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

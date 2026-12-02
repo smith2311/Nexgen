@@ -1,0 +1,177 @@
+{% load static %}<!--
+  Part A as a printable PDF, rendered by xhtml2pdf (pisa) — the same engine
+  visa_management.letter_renderer uses.
+
+  Section order and table columns follow New_EPCG_Application_Form.docx Part A.
+  NOTE: that document was not supplied with the brief, so this reproduces the
+  structure the brief itself enumerates screen-by-screen. It must be checked
+  against the real docx before the first filing goes out, because the licence
+  application is rejected on layout as well as on content.
+
+  Styling is deliberately plain and inline-ish: pisa supports a small subset of
+  CSS, and the platform's stylesheets (flex, grid, custom properties) render as
+  garbage through it.
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    @page { size: a4 portrait; margin: 14mm 12mm; }
+    body { font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #111; }
+    h1 { font-size: 13pt; margin: 0 0 2mm; text-align: center; }
+    .sub { text-align: center; font-size: 8pt; color: #555; margin: 0 0 6mm; }
+    .meta { width: 100%; margin-bottom: 5mm; }
+    .meta td { padding: 1.5mm 2mm; font-size: 8.5pt; border: 0.4pt solid #bbb; }
+    .meta .k { background: #f0f3f7; font-weight: bold; width: 26%; }
+    h2 { font-size: 10pt; margin: 5mm 0 2mm; padding-bottom: 1mm;
+         border-bottom: 0.8pt solid #0b1f3a; }
+    table.grid { width: 100%; border-collapse: collapse; }
+    table.grid th, table.grid td {
+      border: 0.4pt solid #999; padding: 1.5mm 1.8mm; font-size: 7.5pt;
+      vertical-align: top; text-align: left;
+    }
+    table.grid th { background: #e8edf4; font-weight: bold; }
+    .qa { width: 100%; border-collapse: collapse; }
+    .qa td { padding: 1.8mm 2mm; border-bottom: 0.4pt solid #ddd; font-size: 8.5pt; }
+    .qa .q { width: 55%; color: #333; }
+    .qa .a { font-weight: bold; }
+    .sign { width: 100%; margin-top: 8mm; }
+    .sign td { width: 25%; padding: 10mm 2mm 2mm; font-size: 8pt;
+               border-top: 0.4pt solid #333; text-align: center; }
+    .foot { margin-top: 8mm; font-size: 7pt; color: #777; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <h1>EPCG License Application &mdash; Part A</h1>
+  <p class="sub">Production Department &middot; Machinery Requirement</p>
+
+  <table class="meta">
+    <tr>
+      <td class="k">Request No.</td><td>{{ req.request_no }}</td>
+      <td class="k">Entity / Company</td><td>{{ req.company.company_name|default:"—" }}</td>
+    </tr>
+    <tr>
+      <td class="k">Indent No.</td><td>{{ req.indent_no|default:"—" }}</td>
+      <td class="k">Indent Date</td>
+      <td>{% if req.indent_date %}{{ req.indent_date|date:"d M Y" }}{% else %}—{% endif %}</td>
+    </tr>
+    <tr>
+      <td class="k">Raised By</td><td>{{ req.created_by|default:"—" }}</td>
+      <td class="k">Raised On</td><td>{{ req.created_at|date:"d M Y" }}</td>
+    </tr>
+  </table>
+
+  <h2>1. Details of Plant &amp; Machinery Required</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th style="width:5%">Sr.</th>
+        <th style="width:18%">Description of Plant &amp; Machinery</th>
+        <th style="width:13%">Application / Function</th>
+        <th style="width:14%">Goods (RM/SFG/FG) to be produced</th>
+        <th style="width:10%">Material Code</th>
+        <th style="width:8%">HSN Code</th>
+        <th style="width:7%">Type</th>
+        <th style="width:5%">Qty</th>
+        <th style="width:12%">Plant Location</th>
+        <th style="width:10%">Used for</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in machinery %}
+      <tr>
+        <td>{{ m.row_no }}</td>
+        <td>{{ m.description|default:"—" }}</td>
+        <td>{{ m.application_function|default:"—" }}</td>
+        <td>{{ m.goods_produced|default:"—" }}</td>
+        <td>{{ m.material_code|default:"—" }}</td>
+        <td>{{ m.hsn_code|default:"—" }}</td>
+        <td>{{ m.goods_type|default:"—" }}</td>
+        <td>{{ m.quantity|default:"—" }}</td>
+        <td>{{ m.plant_location|default:"—" }}</td>
+        <td>{{ m.machine_used_for|default:"—" }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="10">No machinery rows recorded.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>2. Additional Details</h2>
+  <table class="qa">
+    <tr>
+      <td class="q">If RM / SFG is produced, name the FG where it is consumed</td>
+      <td class="a">{{ req.fg_consumed_in|default:"—" }}</td>
+    </tr>
+    <tr>
+      <td class="q">Are the produced goods exported by self?</td>
+      <td class="a">
+        {% if req.exported_by_self == 'True' %}Yes
+        {% elif req.exported_by_self == 'False' %}No
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% if req.exported_by_self == 'False' %}
+    <tr>
+      <td class="q">Name of the other entity that exports the goods</td>
+      <td class="a">{{ req.other_entity_name|default:"—" }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+      <td class="q">Is CE Marking / USFDA approval available?</td>
+      <td class="a">
+        {% if req.ce_usfda_available == 'True' %}Yes
+        {% elif req.ce_usfda_available == 'False' %}No
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% if req.ce_usfda_available == 'False' %}
+    <tr>
+      <td class="q">If not, when is it expected</td>
+      <td class="a">{{ req.ce_usfda_expected|default:"—" }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+      <td class="q">Expected year of export</td>
+      <td class="a">{{ req.expected_export_year|default:"—" }}</td>
+    </tr>
+    <tr>
+      <td class="q">Any other remarks</td>
+      <td class="a">{{ req.production_remarks|default:"—" }}</td>
+    </tr>
+  </table>
+
+  <table class="sign">
+    <tr>
+      <td>
+        {{ req.indent_raised_by|default:"—" }}<br>
+        <b>Indent Raised By</b>
+      </td>
+      <td>
+        {{ req.production_incharge_name|default:"—" }}<br>
+        {% if req.production_incharge_phone %}{{ req.production_incharge_phone }}<br>{% endif %}
+        <b>Production In-Charge</b>
+      </td>
+      <td>
+        {{ req.plant_head_name|default:"—" }}<br>
+        {% if req.plant_head_phone %}{{ req.plant_head_phone }}<br>{% endif %}
+        <b>Plant Head</b>
+      </td>
+      <td>
+        {{ req.hod_assignee_name|default:req.hod_assignee_email|default:"—" }}<br>
+        {% if req.hod_approved_at %}Approved {{ req.hod_approved_at|date:"d M Y" }}<br>{% endif %}
+        <b>HOD / Reporting Head</b>
+      </td>
+    </tr>
+  </table>
+
+  <p class="foot">
+    {{ req.request_no }} &middot; generated {% now "d M Y, H:i" %} IST
+    {% if req.indent_source == 'manual' %}
+      &middot; indent entered manually
+    {% endif %}
+  </p>
+
+</body>
+</html>

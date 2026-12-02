@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ country }} Vendors{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+<style>
+.vm-country-page{max-width:1180px;margin:0 auto}.vm-country-hero{display:flex;align-items:center;gap:20px;margin-bottom:22px;padding:26px;border:1px solid var(--vlx-outline-variant);border-radius:18px;background:linear-gradient(135deg,#fff,#f4f9ff);box-shadow:0 7px 22px rgba(20,45,80,.06)}.vm-country-hero img{width:82px;height:55px;object-fit:cover;border-radius:7px;box-shadow:0 2px 8px rgba(20,45,80,.2)}.vm-country-hero h1{margin:3px 0 5px;font-size:28px;color:var(--vlx-ink)}.vm-country-hero p{margin:0;color:var(--vlx-on-surface-variant);font-size:13px}.vm-country-hero__count{margin-left:auto;text-align:center}.vm-country-hero__count strong{display:block;color:#1267b0;font-size:34px}.vm-country-hero__count span{color:var(--vlx-on-surface-variant);font-size:12px}.vm-vendor-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px}.vm-vendor-kpi{display:flex;align-items:center;gap:16px;min-height:118px;padding:20px;border:1px solid #dce7f2;border-radius:16px;background:#fff;color:inherit;text-decoration:none;box-shadow:0 4px 14px rgba(20,45,80,.04);transition:.18s ease}.vm-vendor-kpi:hover{border-color:#2f8bd5;box-shadow:0 7px 20px rgba(19,112,192,.13);transform:translateY(-1px)}.vm-vendor-kpi .vlx-avatar{width:48px;height:48px;font-size:18px}.vm-vendor-kpi__body{min-width:0;flex:1}.vm-vendor-kpi__body strong,.vm-vendor-kpi__body small,.vm-vendor-kpi__body span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vm-vendor-kpi__body strong{font-size:16px}.vm-vendor-kpi__body small{margin-top:5px;color:var(--vlx-on-surface-variant);font-size:13px}.vm-vendor-kpi__body span{margin-top:10px;color:#52708b;font-size:12px}.vm-vendor-kpi__body b{color:#1267b0;font-size:14px}.vm-vendor-kpi>i{color:#8ba5bd;font-size:13px}.vm-country-empty{padding:24px;border:1px dashed #c8d7e6;border-radius:14px;color:var(--vlx-on-surface-variant);text-align:center}@media(max-width:650px){.vm-country-hero{display:block}.vm-country-hero img{margin-bottom:14px}.vm-country-hero__count{margin-top:16px;text-align:left}.vm-vendor-kpi-grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="vlx"><div class="vlx-wrap vm-country-page">
+    <section class="vm-country-hero"><img src="https://flagcdn.com/w160/{{ flag_code }}.png" alt="{{ country }} flag"><div><span class="vm-eyebrow"><i class="fas fa-chart-line"></i> Country vendor KPIs</span><h1>{{ country }}</h1><p>Open a vendor card to view the complete vendor profile.</p></div><div class="vm-country-hero__count"><strong>{{ vendor_count }}</strong><span>active vendor{{ vendor_count|pluralize }}</span></div></section>
+    {% comment %}
+    Says so when the page is a filtered subset. The tile that opens this page
+    carries the directory's search and capability filters, so the count here
+    matches the count on the tile — but without this line the page would look
+    like the country's complete roster and quietly under-report it.
+    {% endcomment %}
+    {% if filtered %}
+    <p class="vlx-multi__note" style="margin:0 0 14px;">
+        <i class="fas fa-filter"></i>
+        <span>
+            Filtered view{% if selected_capabilities %} · vendors with all {{ selected_capabilities|length }} selected capabilit{{ selected_capabilities|length|pluralize:"y,ies" }}{% endif %}{% if q %} · matching “{{ q }}”{% endif %}.
+            <a href="{% url 'vendorlink:vendor_country_kpis' country %}" class="vlx-link">Show every vendor in {{ country }}</a>
+        </span>
+    </p>
+    {% endif %}
+    <section class="vm-vendor-kpi-grid">
+      {% for v in vendors %}<a href="{% url 'vendorlink:vendor_detail' v.pk %}" class="vm-vendor-kpi"><span class="vlx-avatar">{{ v.vendor_name|first|upper }}</span><span class="vm-vendor-kpi__body"><strong>{{ v.vendor_name }}</strong><small>{{ v.city|default:v.state|default:"Location not recorded" }}{% if v.warehouse_location %} · {{ v.warehouse_location|truncatechars:45 }}{% endif %}</small><span><b>{{ v.capability_count }}</b> capabilities{% if v.contact_person %} · {{ v.contact_person }}{% endif %}{% if v.email %} · {{ v.email }}{% endif %}</span></span><i class="fas fa-chevron-right"></i></a>{% empty %}<div class="vm-country-empty">{% if filtered %}No vendor in {{ country }} matches these filters.{% else %}No active vendors are registered in this country.{% endif %}</div>{% endfor %}
+    </section>
+</div></div>
+{% endblock %}

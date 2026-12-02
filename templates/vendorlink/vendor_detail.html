@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% load static vm_extras %}
+
+{% block title %}{{ vendor.vendor_name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="vlx">
+<div class="vlx-wrap">
+
+
+    {% if messages %}
+    <div class="vlx-alerts">
+        {% for m in messages %}
+        <div class="vlx-alert vlx-alert--{{ m.tags }}"><i class="fas fa-circle-info"></i><div>{{ m }}</div></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Header -->
+    <div class="vlx-detailhead">
+        <div class="vlx-detailhead__main">
+            <span class="vlx-avatar vlx-avatar--lg">{{ vendor.vendor_name|first|upper }}</span>
+            <div>
+                <h1 class="vlx-detailhead__title">{{ vendor.vendor_name }}</h1>
+                <div class="vlx-loc" style="margin-top:6px;"><i class="fas fa-location-dot"></i> {{ vendor.country }}{% if vendor.state %}, {{ vendor.state }}{% endif %}{% if vendor.city %}, {{ vendor.city }}{% endif %}</div>
+                <div class="vlx-detailhead__meta">
+                    <span class="vlx-pill vlx-pill--info"><i class="fas fa-shield-halved"></i> {{ vendor.capability_count }}/{{ capability_total }} capable</span>
+                    {% if onboarding_pending %}
+                    <span class="vlx-pill vlx-pill--pending" title="Credentials sent — the vendor has not signed in and set their own password yet."><i class="fas fa-hourglass-half"></i> Onboarding pending</span>
+                    {% elif vendor.is_active %}
+                    <span class="vlx-pill vlx-pill--active"><i class="fas fa-circle"></i> Active</span>
+                    {% else %}
+                    <span class="vlx-pill vlx-pill--draft"><i class="fas fa-circle-pause"></i> Inactive</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="vlx-detailhead__actions">
+            <a href="{% url 'vendorlink:commercial_list' %}?q={{ vendor.vendor_name|urlencode }}" class="vlx-btn vlx-btn--outline"><i class="fas fa-file-invoice-dollar"></i> Commercial Records</a>
+            {% if can_edit_commercial %}<a href="{% url 'vendorlink:commercial_create' %}?vendor={{ vendor.pk }}" class="vlx-btn vlx-btn--primary"><i class="fas fa-plus"></i> Add Rate Card</a>{% endif %}
+            {% if is_vm_admin %}
+            <a href="{% url 'vendorlink:vendor_edit' vendor.pk %}" class="vlx-btn vlx-btn--primary"><i class="fas fa-pen"></i> Edit</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="vlx-detailgrid">
+        <!-- LEFT column -->
+        <div class="vlx-stack">
+            <!-- Info -->
+            <div class="vlx-card">
+                <div class="vlx-card__body">
+                    <h3 class="vlx-section-title" style="margin-bottom:16px;"><i class="fas fa-circle-info"></i> Vendor Information</h3>
+                    <div class="vlx-info">
+                        <div><div class="vlx-info__label">Country</div><div class="vlx-info__value">{{ vendor.country }}</div></div>
+                        <div><div class="vlx-info__label">State / Region</div><div class="vlx-info__value">{{ vendor.state|default:"—" }}</div></div>
+                        <div><div class="vlx-info__label">City</div><div class="vlx-info__value">{{ vendor.city|default:"—" }}</div></div>
+                        <div><div class="vlx-info__label">Warehouse Location</div><div class="vlx-info__value">{{ vendor.warehouse_location|default:"—" }}</div></div>
+                        <div><div class="vlx-info__label">Contact Person</div><div class="vlx-info__value">{{ vendor.contact_person|default:"—" }}</div></div>
+                        <div><div class="vlx-info__label">Email</div><div class="vlx-info__value">{% if vendor.email %}<a href="mailto:{{ vendor.email }}">{{ vendor.email }}</a>{% else %}—{% endif %}</div></div>
+                        <div><div class="vlx-info__label">Mobile</div><div class="vlx-info__value">{{ vendor.mobile|default:"—" }}</div></div>
+                        <div><div class="vlx-info__label">Website</div><div class="vlx-info__value">{% if vendor.website %}<a href="{{ vendor.website }}" target="_blank" rel="noopener">{{ vendor.website }}</a>{% else %}—{% endif %}</div></div>
+                        <div><div class="vlx-info__label">Created</div><div class="vlx-info__value"><time data-utc="{{ vendor.created_at|date:'c' }}" data-fmt="short">{{ vendor.created_at|date:"d M Y" }}</time></div></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Departmental points of contact -->
+            <style>
+                .vl-poc-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px;align-items:center}
+                .vl-poc-toggle>summary{list-style:none;cursor:pointer;display:inline-flex}
+                .vl-poc-toggle>summary::-webkit-details-marker{display:none}
+            </style>
+            <div class="vlx-card" id="contacts">
+                <div class="vlx-card__body">
+                    <h3 class="vlx-section-title" style="margin-bottom:16px;"><i class="fas fa-users"></i> Departmental Points of Contact</h3>
+                    {% for poc in departmental_pocs %}
+                    <div style="padding:11px 0;border-bottom:1px solid var(--vlx-outline-variant);">
+                        <div style="display:flex;align-items:center;gap:12px;">
+                            <span class="vlx-avatar">{{ poc.name|first|upper }}</span>
+                            <div style="min-width:0;flex:1;"><strong style="display:block;">{{ poc.name }}</strong><span class="vlx-muted" style="font-size:.8rem;">{{ poc.department }}{% if poc.designation %} · {{ poc.designation }}{% endif %}</span><div style="font-size:.78rem;margin-top:3px;"><a href="mailto:{{ poc.email }}">{{ poc.email }}</a>{% if poc.phone %} · {{ poc.phone }}{% endif %}</div></div>
+                            {% if is_vm_admin %}
+                            <form method="post" action="{% url 'vendorlink:vendor_poc_delete' vendor.pk poc.pk %}" onsubmit="return confirm('Remove {{ poc.name|escapejs }} from the contacts?');">
+                                {% csrf_token %}
+                                <button type="submit" class="vlx-btn vlx-btn--danger-soft vlx-btn--sm" aria-label="Remove {{ poc.name }}" title="Remove contact"><i class="fas fa-trash"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                        {% if can_edit_contacts %}
+                        <details class="vl-poc-toggle" style="margin-top:6px;">
+                            <summary class="vlx-btn vlx-btn--ghost vlx-btn--sm"><i class="fas fa-pen"></i> Edit</summary>
+                            <form method="post" action="{% url 'vendorlink:vendor_poc_save' vendor.pk %}" class="vl-poc-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="poc_id" value="{{ poc.pk }}">
+                            <input class="vlx-input" name="name" maxlength="150" required placeholder="Name" aria-label="Name" value="{{ poc.name }}">
+                            <input class="vlx-input" name="department" maxlength="120" required placeholder="Department (e.g. Finance)" aria-label="Department" value="{{ poc.department }}">
+                            <input class="vlx-input" name="designation" maxlength="120" required placeholder="Designation (e.g. Manager)" aria-label="Designation" value="{{ poc.designation }}">
+                            <input class="vlx-input" type="email" name="email" maxlength="254" required placeholder="Email" aria-label="Email" value="{{ poc.email }}">
+                            <input class="vlx-input" name="phone" maxlength="40" placeholder="Phone (optional)" aria-label="Phone" value="{{ poc.phone }}">
+                            <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm"><i class="fas fa-check"></i> Save</button>
+                            </form>
+                        </details>
+                        {% endif %}
+                    </div>
+                    {% empty %}<p class="vlx-muted" style="margin:0;font-size:.85rem;">No departmental contacts have been added.</p>{% endfor %}
+                    {% if can_edit_contacts %}
+                    <details class="vl-poc-toggle" style="margin-top:14px;">
+                        <summary class="vlx-btn vlx-btn--outline vlx-btn--sm"><i class="fas fa-user-plus"></i> Add contact</summary>
+                        <form method="post" action="{% url 'vendorlink:vendor_poc_save' vendor.pk %}" class="vl-poc-form">
+                            {% csrf_token %}
+                            <input class="vlx-input" name="name" maxlength="150" required placeholder="Name" aria-label="Name">
+                            <input class="vlx-input" name="department" maxlength="120" required placeholder="Department (e.g. Finance)" aria-label="Department">
+                            <input class="vlx-input" name="designation" maxlength="120" required placeholder="Designation (e.g. Manager)" aria-label="Designation">
+                            <input class="vlx-input" type="email" name="email" maxlength="254" required placeholder="Email" aria-label="Email">
+                            <input class="vlx-input" name="phone" maxlength="40" placeholder="Phone (optional)" aria-label="Phone">
+                            <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm"><i class="fas fa-plus"></i> Add</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Capabilities -->
+            <div class="vlx-card">
+                <div class="vlx-card__body">
+                    <h3 class="vlx-section-title" style="margin-bottom:16px;"><i class="fas fa-layer-group"></i> Capabilities</h3>
+                    <div class="vlx-caplist">
+                        {% for field, label, icon in capability_fields %}
+                        <div class="vlx-caprow {% if vendor|attr:field %}on{% endif %}">
+                            <span class="vlx-caprow__ic"><i class="fas {{ icon }}"></i></span>
+                            <span class="vlx-caprow__name">{{ label }}</span>
+                            {% if vendor|attr:field %}
+                            <span class="vlx-pill vlx-pill--yes"><i class="fas fa-check"></i> Yes</span>
+                            {% else %}
+                            <span class="vlx-pill vlx-pill--draft">No</span>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT column -->
+        <div class="vlx-stack">
+            {% if is_vm_admin %}
+            <!-- Portal Access -->
+            <div class="vlx-card" style="border-left:3px solid {% if portal_user %}var(--vlx-success){% else %}var(--vlx-ink-300){% endif %};">
+                <div class="vlx-card__body">
+                    <h3 class="vlx-section-title" style="margin-bottom:16px;"><i class="fas fa-key" style="color:{% if portal_user %}var(--vlx-success){% else %}var(--vlx-ink-300){% endif %};"></i> Vendor Portal Access</h3>
+
+                    {% if portal_user %}
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+                        {% if onboarding_pending %}
+                        <span class="vlx-pill vlx-pill--pending"><i class="fas fa-hourglass-half"></i> Onboarding pending</span>
+                        {% else %}
+                        <span class="vlx-pill vlx-pill--yes"><i class="fas fa-circle-check"></i> Account active</span>
+                        {% endif %}
+                        <span class="vlx-muted" style="font-size:.82rem;">{{ portal_user.email }}</span>
+                    </div>
+                    <p class="vlx-muted" style="font-size:.82rem;line-height:1.6;margin-bottom:14px;">
+                        {% if onboarding_pending %}
+                        Login credentials have been emailed, but the vendor has not signed in and set their own password yet.
+                        {% else %}
+                        This vendor has a portal login. They can view and respond to price bid requests.
+                        {% endif %}
+                        Use the button below to <strong>reset their password</strong> and send fresh credentials if they can't log in.
+                    </p>
+                    {% if vendor.email %}
+                    <form method="post" action="{% url 'vendorlink:vendor_grant_access' vendor.pk %}"
+                          data-vl-confirm="Reset portal password for {{ vendor.vendor_name }} and resend credentials to {{ vendor.email }}?"
+                          data-vl-confirm-title="Reset Password">
+                        {% csrf_token %}
+                        <button type="submit" class="vlx-btn vlx-btn--outline vlx-btn--sm">
+                            <i class="fas fa-rotate"></i> Reset Password &amp; Resend Credentials
+                        </button>
+                    </form>
+                    {% endif %}
+
+                    {% else %}
+                    <p style="font-size:.82rem;line-height:1.6;margin-bottom:14px;" class="{% if not vendor.email %}vlx-error{% else %}vlx-muted{% endif %}">
+                        {% if vendor.email %}
+                        This vendor does not yet have a portal login account.
+                        Click the button below to create one and send credentials to <strong>{{ vendor.email }}</strong>.
+                        They will receive a temporary password and be prompted to set a permanent password on first login.
+                        {% else %}
+                        <i class="fas fa-exclamation-triangle"></i>
+                        No email address on file — add an email to this vendor before granting portal access.
+                        {% endif %}
+                    </p>
+                    {% if vendor.email %}
+                    <form method="post" action="{% url 'vendorlink:vendor_grant_access' vendor.pk %}"
+                          data-vl-confirm="Create a portal account for {{ vendor.vendor_name }} and send credentials to {{ vendor.email }}?"
+                          data-vl-confirm-title="Grant Portal Access">
+                        {% csrf_token %}
+                        <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm">
+                            <i class="fas fa-key"></i> Grant Portal Access &amp; Send Credentials
+                        </button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+</div>
+{% endblock %}

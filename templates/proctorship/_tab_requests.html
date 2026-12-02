@@ -1,0 +1,62 @@
+{# Requests tab — every proctorship request: who is being asked, and who is waiting for approval. #}
+<div class="px-toolbar">
+    <nav class="px-seg" aria-label="Show">
+        {% for f in filters %}<a href="?tab=requests&show={{ f.key }}" class="{% if show == f.key %}is-on{% endif %}">{{ f.label }} <b>{{ f.count }}</b></a>{% endfor %}
+    </nav>
+    <span class="px-grow"></span>
+    <a class="px-btn" href="{% url 'proctorship:request_new' %}"><i class="fas fa-plus"></i> New request</a>
+</div>
+
+{% if show == "drafts" %}
+{# Your requests saved before they were finished: carry on with one, or delete it. #}
+<form id="rqTabRowForm" method="post" hidden>{% csrf_token %}</form>
+<section class="px-card px-table-wrap">
+    <table class="px-table px-requests px-stack">
+        <thead><tr><th>Draft</th><th>Visit</th><th>Filled in so far</th><th>Last saved</th><th class="px-col-actions"><span class="px-sr">Actions</span></th></tr></thead>
+        <tbody>
+        {% for d in drafts %}
+        <tr data-href="{% url 'proctorship:request_new' %}?draft={{ d.pk }}">
+            <td class="px-cell-main"><a href="{% url 'proctorship:request_new' %}?draft={{ d.pk }}" class="px-name">{{ d.title }}</a><small>{{ d.data.country|default:"No country yet" }}</small></td>
+            <td data-label="Visit">{% if d.first_date %}{{ d.first_date|date:"D j M Y" }}{% if d.last_date and d.last_date != d.first_date %} – {{ d.last_date|date:"D j M" }}{% endif %}{% else %}<span class="px-muted">No dates yet</span>{% endif %}</td>
+            <td data-label="Filled in">{{ d.case_count }} case{{ d.case_count|pluralize }} · {{ d.proctor_count }} proctor{{ d.proctor_count|pluralize }} chosen</td>
+            <td class="px-nowrap" data-label="Last saved">{{ d.updated_at|date:"j M, H:i" }}</td>
+            <td class="px-actions">
+                <a class="px-btn px-btn-ghost px-btn-sm" href="{% url 'proctorship:request_new' %}?draft={{ d.pk }}"><i class="fas fa-pen"></i> Continue</a>
+                <button type="submit" form="rqTabRowForm" formaction="{% url 'proctorship:draft_delete' d.pk %}" class="px-icon-btn px-danger"
+                        aria-label="Delete the draft {{ d.title }}" title="Delete draft"
+                        data-confirm="Delete this draft?"
+                        data-confirm-text="{{ d.title }} goes for good. Nothing was sent, so nobody is told."
+                        data-confirm-go="Delete draft"><i class="fas fa-trash-alt"></i></button>
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="px-empty">
+            <p>No drafts. When you leave a request before it's finished, you can keep it here and carry on later.</p>
+            <a class="px-btn" href="{% url 'proctorship:request_new' %}"><i class="fas fa-plus"></i> New request</a>
+        </td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% else %}
+<section class="px-card px-table-wrap">
+    <table class="px-table px-requests px-stack">
+        <thead><tr><th>Request</th><th>Visit</th><th>Status</th><th>Where it stands</th></tr></thead>
+        <tbody>
+        {% for row in rows %}{% with req=row.req %}
+        <tr data-href="{% url 'proctorship:request_detail' req.pk %}"{% if req.red_flag and req.is_open %} class="is-flagged"{% endif %}>
+            <td class="px-nowrap px-cell-main"><a href="{% url 'proctorship:request_detail' req.pk %}" class="px-name">{{ req.reference }}</a><small>{{ req.created_at|date:"j M" }} · {{ req.completed_by }}</small></td>
+            <td><span class="px-name">{{ req.hospital }}</span><small>{{ req.city }}, {{ req.country }} · {{ req.dates_label }}</small></td>
+            <td class="px-cell-side"><span class="px-pill r-{{ req.status }}">{{ req.get_status_display }}</span>{% if req.red_flag and req.is_open %}<br><span class="rq-flag"><i class="fas fa-flag"></i> {{ req.flag_label }}</span>{% endif %}</td>
+            <td class="px-cell-note">{{ row.where }}</td>
+        </tr>
+        {% endwith %}{% empty %}
+        <tr><td colspan="4" class="px-empty">
+            <p>{% if show == "open" %}No open requests.{% else %}Nothing here.{% endif %}</p>
+            <a class="px-btn" href="{% url 'proctorship:request_new' %}"><i class="fas fa-plus"></i> New request</a>
+        </td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endif %}

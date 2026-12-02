@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+  Shared frame for the three Real Estate screens.
+
+  Holds the navy header, the section tabs and the toast, so the header markup
+  exists once rather than three times and the tabs cannot fall out of step.
+  A page uses it by extending it and filling `re_content`.
+
+  This comment sits BELOW the extends tag deliberately: Django requires
+  {% extends %} to be the very first tag in a template, and a comment above it
+  is a TemplateSyntaxError at render time.
+{% endcomment %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/real_estate/real_estate.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="re-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-building"></i> {% block re_title %}Real Estate{% endblock %}</h1>
+          <p>{% block re_subtitle %}{% endblock %}</p>
+        </div>
+        <div class="re-doc-actions">{% block re_actions %}{% endblock %}</div>
+      </div>
+
+      <nav class="re-tabs">
+        <a class="re-tab {% if active_section == 'dashboard' %}is-active{% endif %}"
+           href="{% url 'real_estate:dashboard' %}">
+          <i class="fas fa-gauge-high"></i> Dashboard
+        </a>
+        <a class="re-tab {% if active_section == 'master' %}is-active{% endif %}"
+           href="{% url 'real_estate:master' %}">
+          <i class="fas fa-city"></i> Real Estate Master
+        </a>
+        <a class="re-tab {% if active_section == 'payments' %}is-active{% endif %}"
+           href="{% url 'real_estate:payments' %}">
+          <i class="fas fa-file-invoice-dollar"></i> Payment Tracker
+        </a>
+        {% if re_can.manage_users %}
+        <a class="re-tab {% if active_section == 'users' %}is-active{% endif %}"
+           href="{% url 'real_estate:user_master' %}">
+          <i class="fas fa-users-gear"></i> User Master
+        </a>
+        {% endif %}
+      </nav>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+    {% block re_content %}{% endblock %}
+  </div>
+</div>
+
+<div class="re-toast" id="reToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+{{ constants|json_script:"re-constants" }}
+{{ re_can|json_script:"re-can" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/real_estate/re_common.js' %}"></script>
+{% block re_js %}{% endblock %}
+{% endblock %}

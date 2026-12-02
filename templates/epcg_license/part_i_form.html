@@ -1,0 +1,610 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}EPCG – Part I{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/workflow.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/gst_queue.css' %}">
+<link rel="stylesheet" href="{% static 'css/epcg_license/part_i.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'epcg:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG License
+      </a>
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-file-contract"></i> EPCG &mdash; Part I</h1>
+          <p>Plant &amp; Machinery Import &middot; EPCG License Register</p>
+        </div>
+        <div class="epcg-actions" id="piHeaderActions" hidden>
+          <a class="btn btn-ghost" id="piRequestLink" href="#">
+            <i class="fas fa-up-right-from-square"></i> <span id="piRequestNo"></span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    {% if messages %}
+    {% for msg in messages %}
+    <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+      <i class="fas fa-exclamation-circle"></i> {{ msg }}
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    <div class="alert-banner pi-flash" id="piFlash" hidden></div>
+
+    <form id="piForm" autocomplete="off" novalidate
+          data-preview-url="{{ preview_url }}"
+          data-data-url="{{ data_url_template }}"
+          data-merge-url="{{ merge_url }}"
+          data-hsn-url="{{ hsn_lookup_url }}">
+      {% csrf_token %}
+
+      <!-- Indent selection -->
+      <div class="form-block">
+        <div class="form-block-hdr"><i class="fas fa-magnifying-glass"></i> Select Indent
+          <button type="button" class="btn btn-ghost btn-sm pi-hdr-btn" id="piMergeOpen" hidden
+                  title="File two or more requests of one company as a single EPCG application">
+            <i class="fas fa-object-group"></i> Merge Requests
+          </button>
+        </div>
+        <div class="form-block-body">
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label" for="piIndent">Indent No. <span class="req">*</span></label>
+              <input class="form-input" type="search" id="piIndent" list="piIndentList"
+                     placeholder="Type to search Indent No., request no. or merged application no.">
+              <datalist id="piIndentList">
+                {% for a in applications %}
+                <option value="{{ a.label }}" data-id="{{ a.id }}"
+                        {% if a.id == selected_id %}data-selected{% endif %}>{{ a.stage_label }}</option>
+                {% endfor %}
+              </datalist>
+              <span class="form-hint">
+                {% if applications %}{{ applications|length }} application{{ applications|length|pluralize }} approved by
+                Import &amp; GST{% else %}No indent is waiting for Part I right now{% endif %}
+              </span>
+            </div>
+            <div class="form-field pi-summary" id="piSummary" hidden>
+              <label class="form-label">Loaded application</label>
+              <div class="pi-summary-row">
+                <span class="badge badge-blue" id="sumRequest"></span>
+                <span class="badge badge-teal" id="piStagePill"></span>
+                <span class="badge badge-muted"><span id="sumMachines">0</span>&nbsp;machine(s)</span>
+                <span class="pi-summary-acts">
+                <button type="button" class="btn btn-ghost btn-sm" id="piRefetch" hidden
+                        title="Discard the values on this sheet and load Part A & B again">
+                  <i class="fas fa-rotate"></i> Re-fetch from Part A &amp; B
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="piDemerge" hidden
+                        title="Split this application back into its requests">
+                  <i class="fas fa-object-ungroup"></i> Demerge
+                </button>
+                </span>
+              </div>
+              <span class="form-hint" id="sumHint"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Merge panel -->
+      <div class="form-block pi-merge" id="piMerge" hidden>
+        <div class="form-block-hdr"><i class="fas fa-object-group"></i> Merge into one EPCG Application
+          <span class="pi-hdr-note">Same company only &middot; a new EPCG application no. is generated</span></div>
+        <div class="form-block-body">
+          <p class="form-hint pi-merge-hint">
+            Tick the requests to file together. Each keeps its own indent, PO and machinery;
+            the EPCG License Details are entered once and apply to all of them. Demerging
+            later gives each request back its own EPCG application number.
+          </p>
+          <div id="piMergeList" class="pi-merge-list"></div>
+          <div class="pi-merge-actions">
+            <button type="button" class="btn btn-navy" id="piMergeGo" disabled>
+              <i class="fas fa-object-group"></i> Merge <span id="piMergeCount">0</span> requests
+            </button>
+            <button type="button" class="btn btn-ghost" id="piMergeCancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-block" id="piEmpty">
+        {% if queue %}
+        <div class="form-block-hdr"><i class="fas fa-list-check"></i> Requests for Part I
+          <span class="pi-hdr-note">Pick a request to open its register, or search the Indent No. above.</span></div>
+        <div class="form-block-body">
+          {% include "epcg_license/_gst_queue.html" with part="I" empty="Nothing here right now." %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+          <i class="fas fa-file-circle-question"></i>
+          <p>Select an Indent No. to load it.</p>
+        </div>
+        {% endif %}
+      </div>
+
+      <div id="piBody" hidden>
+
+        <div class="alert-banner error pi-errors" id="piErrors" hidden>
+          <i class="fas fa-exclamation-circle"></i>
+          <div>
+            <strong id="piErrorTitle">Please fix these before submitting</strong>
+            <ul id="piErrorList"></ul>
+          </div>
+        </div>
+
+        <!-- One sheet per request; a merged application has several -->
+        <div id="piSheets"></div>
+
+        <!-- Application totals — only on a merged application -->
+        <div class="form-block" id="piGrand" hidden>
+          <div class="form-block-hdr"><i class="fas fa-layer-group"></i> Application Totals
+            <span class="pi-hdr-note">Every request in this application together</span></div>
+          <div class="form-block-body">
+            <div class="pi-kpis">
+              <div class="pi-kpi"><span>Total Value (FC)</span><b data-g="price_in_fc">—</b></div>
+              <div class="pi-kpi"><span>CIF Value (FC)</span><b data-g="cif_value">—</b></div>
+              <div class="pi-kpi"><span>Assessable Value (₹)</span><b data-g="assessable_value" data-inr>—</b></div>
+              <div class="pi-kpi green"><span>Total Duty Saved (₹)</span><b data-g="duty_saved_inr" data-inr>—</b>
+                <small>FC <b data-g="duty_saved_fc">—</b></small></div>
+              <div class="pi-kpi purple"><span>Export Obligation (₹)</span><b data-g="export_obligation_inr" data-inr>—</b>
+                <small>FC <b data-g="export_obligation_fc">—</b></small></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Licence — once per application -->
+        <div class="form-block" id="piLicence">
+          <div class="form-block-hdr"><i class="fas fa-certificate"></i> EPCG License Details
+            <span class="badge badge-amber pi-hdr-badge" id="piLicStatus">Application In Progress</span></div>
+          <div class="form-block-body">
+            <p class="form-hint pi-lic-shared" id="piLicShared" hidden>
+              <i class="fas fa-link"></i> Applies to every request in this application.
+            </p>
+            <div class="form-grid pi-cols-4">
+              <div class="form-field">
+                <label class="form-label">EPCG Application File No. <span class="req">*</span></label>
+                <input class="form-input pi-l pi-lic" type="text" name="application_file_no" maxlength="100"
+                       placeholder="DGFT file no.">
+                <span class="form-hint">Blank &rarr; Application In Progress &middot; filled &rarr; Application Submitted</span>
+              </div>
+              <div class="form-field">
+                <label class="form-label">EPCG Application File Date</label>
+                <input class="form-input pi-l pi-lic" type="date" name="application_file_date">
+                <span class="form-hint">Enabled once the file number is entered</span>
+              </div>
+              <div class="form-field">
+                <label class="form-label">EPCG License No.</label>
+                <input class="form-input pi-l pi-lic" type="text" name="epcg_license_no" maxlength="100"
+                       placeholder="Not issued yet">
+                <span class="form-hint">Leave blank until DGFT issues it &mdash; it can be added after submitting</span>
+              </div>
+              <div class="form-field">
+                <label class="form-label">EPCG License Date</label>
+                <input class="form-input pi-l pi-lic" type="date" name="epcg_license_date">
+                <span class="form-hint">Enabled once the licence number is entered</span>
+              </div>
+              <div class="form-field pi-span-all pi-lic-file">
+                <label class="form-label" for="piLicFile">EPCG License Document</label>
+                <div class="pi-lic-file-row">
+                  <input class="form-input pi-lic" type="file" id="piLicFile" name="license_file">
+                  <a class="pi-lic-file-cur" id="piLicFileCur" href="#" target="_blank" rel="noopener" hidden>
+                    <i class="fas fa-paperclip"></i> <span></span>
+                  </a>
+                </div>
+                <span class="form-hint" id="piLicFileHint">Enabled once the licence number is entered &middot; PDF, Excel, Word or image &middot; uploaded when you save</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky action bar -->
+        <div class="pi-form-actions" id="piActions">
+          <button type="button" class="btn btn-ghost" data-action="draft" id="piDraft">
+            <i class="fas fa-save"></i> Save Draft
+          </button>
+          <button type="button" class="btn btn-navy" data-action="submit" id="piSubmit">
+            <i class="fas fa-paper-plane"></i> Submit &amp; Register
+          </button>
+          <button type="button" class="btn btn-blue" data-action="update_licence" id="piUpdateLic" hidden>
+            <i class="fas fa-certificate"></i> Update Licence
+          </button>
+          <a class="btn btn-blue" id="piPartII" href="#" hidden
+             title="Enter the Bill of Entry per machine and the Installation Certificate">
+            <i class="fas fa-ship"></i> Open Part II
+          </a>
+          <button type="button" class="btn btn-ghost" id="piMailOpen" hidden
+                  title="Email the uploaded licence document">
+            <i class="fas fa-envelope"></i> Send Mail
+          </button>
+          <a class="btn btn-ghost" id="piExport" href="#">
+            <i class="fas fa-file-excel"></i> Export to Excel
+          </a>
+          <span class="pi-dirty" id="piDirty" hidden><i class="fas fa-circle"></i> Unsaved changes</span>
+          <span class="form-hint" id="piSubmitted" hidden></span>
+          <button type="button" class="btn btn-ghost pi-reset" id="piReset">
+            <i class="fas fa-arrow-rotate-left"></i> Reset
+          </button>
+        </div>
+      </div><!-- /#piBody -->
+    </form>
+  </div>
+</div>
+
+<!-- One request's sheet: everything except the licence block -->
+<template id="piSheetTpl">
+  <section class="pi-sheet">
+    <div class="pi-sheet-bar" hidden>
+      <i class="fas fa-file-lines"></i>
+      <a class="pi-sheet-no" href="#" target="_blank" rel="noopener"></a>
+      <span class="pi-sheet-sub"></span>
+    </div>
+
+    <!-- Section 1: DGFT & Indent -->
+    <div class="form-block">
+      <div class="form-block-hdr"><i class="fas fa-hashtag"></i> DGFT &amp; Indent Reference</div>
+      <div class="form-block-body">
+        <div class="form-grid cols-3">
+          <div class="form-field">
+            <label class="form-label">DGFT Lic. Sr. No. <span class="req">*</span></label>
+            <input class="form-input pi-h" type="text" name="dgft_lic_sr_no" maxlength="60"
+                   placeholder="e.g. 50">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Indent No.</label>
+            <input class="form-input pi-h" type="text" name="indent_no" readonly>
+            <span class="form-hint">From Production Part A</span>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Indent Date</label>
+            <input class="form-input pi-h" type="date" name="indent_date">
+            <span class="form-hint">From Production Part A</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Purchase -->
+    <div class="form-block">
+      <div class="form-block-hdr"><i class="fas fa-cart-shopping"></i> Purchase Orders
+        <span class="pi-hdr-note">Fetched from Purchase Part B &mdash; editable</span>
+        <button type="button" class="btn btn-ghost pi-po-add">
+          <i class="fas fa-plus"></i> Add PO
+        </button></div>
+      <div class="form-block-body">
+        <div class="pi-table-wrap">
+          <table class="pi-table pi-po-table">
+            <thead><tr>
+              <th style="width:40px">#</th>
+              <th>PO No.</th><th>PO Date</th><th>PI No.</th><th>PI Date</th>
+              <th>Expected Delivery</th>
+              <th style="min-width:220px">Name &amp; Address of Supplier</th>
+              <th>Country</th><th style="min-width:180px">Port</th>
+              <th style="width:40px"></th>
+            </tr></thead>
+            <tbody class="pi-pos"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 3: Machinery & duty -->
+    <div class="form-block">
+      <div class="form-block-hdr"><i class="fas fa-gears"></i> Machinery &amp; Duty Calculation
+        <span class="pi-hdr-note">Freight &amp; Insurance as factors (0.20 = 20%) &middot; BCD / SWS / IGST as %</span></div>
+      <div class="form-block-body">
+
+        <div class="form-help pi-rates">
+          <h4><i class="fas fa-sliders"></i> Common Rates</h4>
+          <p class="form-hint pi-rates-hint">Fill once and apply to every machine below. You can still change any single machine afterwards.</p>
+          <div class="pi-rates-grid">
+            <div class="form-field">
+              <label class="form-label">Freight (factor)</label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="freight_percent" placeholder="0.20">
+            </div>
+            <div class="form-field">
+              <label class="form-label">Insurance (factor)</label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="insurance_percent" placeholder="0.000148">
+            </div>
+            <div class="form-field">
+              <label class="form-label">BCD %</label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="bcd_percent" placeholder="7.5">
+            </div>
+            <div class="form-field">
+              <label class="form-label">SWS %</label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="sws_percent" placeholder="10">
+            </div>
+            <div class="form-field">
+              <label class="form-label">IGST %</label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="igst_percent" placeholder="18">
+            </div>
+            <div class="form-field">
+              <label class="form-label">Ex. Rate Import <span class="req">*</span></label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="exchange_rate_import" placeholder="106.4000">
+            </div>
+            <div class="form-field">
+              <label class="form-label">Ex. Rate Export <span class="req">*</span></label>
+              <input class="form-input" type="text" inputmode="decimal" data-rate="exchange_rate_export" placeholder="88.0000">
+            </div>
+            <div class="form-field pi-rates-btn">
+              <button type="button" class="btn btn-blue pi-apply-rates">
+                <i class="fas fa-check-double"></i> Apply to all
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pi-machines"></div>
+
+        <button type="button" class="btn btn-ghost pi-add">
+          <i class="fas fa-plus"></i> Add Machine
+        </button>
+        <div class="alert-banner warn pi-calc-note" hidden></div>
+      </div>
+    </div>
+
+    <!-- Totals -->
+    <div class="form-block">
+      <div class="form-block-hdr"><i class="fas fa-calculator"></i> Register Totals
+        <span class="pi-hdr-note pi-totals-note">All machines together &mdash; filed against the licence</span></div>
+      <div class="form-block-body">
+        <div class="pi-kpis">
+          <div class="pi-kpi"><span>Total Value (FC)</span><b data-t="price_in_fc">—</b></div>
+          <div class="pi-kpi"><span>CIF Value (FC)</span><b data-t="cif_value">—</b></div>
+          <div class="pi-kpi"><span>Assessable Value (₹)</span><b data-t="assessable_value" data-inr>—</b></div>
+          <div class="pi-kpi green"><span>Total Duty Saved (₹)</span><b data-t="duty_saved_inr" data-inr>—</b>
+            <small>FC <b data-t="duty_saved_fc">—</b></small></div>
+          <div class="pi-kpi purple"><span>Export Obligation (₹)</span><b data-t="export_obligation_inr" data-inr>—</b>
+            <small>FC <b data-t="export_obligation_fc">—</b></small></div>
+        </div>
+        <div class="pi-table-wrap">
+          <table class="pi-table">
+            <thead><tr>
+              <th>#</th><th>Description</th><th class="num">Qty.</th>
+              <th class="num">Price in FC (As per PO)</th><th class="num">Price in FC (Dollar)</th><th>Cur.</th>
+              <th class="num">CIF (FC)</th><th class="num">Assessable (₹)</th>
+              <th class="num">BCD (₹)</th><th class="num">SWS (₹)</th><th class="num">IGST (₹)</th>
+              <th class="num">Duty Saved (₹)</th><th class="num">Duty Saved (FC)</th>
+              <th class="num">EO (₹)</th><th class="num">EO (FC)</th>
+            </tr></thead>
+            <tbody class="pi-sum-rows"></tbody>
+            <tfoot><tr>
+              <td></td><td>TOTAL</td>
+              <td class="num" data-t="quantity">—</td>
+              <td class="num pi-po-total">—</td>
+              <td class="num" data-t="price_in_fc">—</td><td></td>
+              <td class="num" data-t="cif_value">—</td>
+              <td class="num" data-t="assessable_value" data-inr>—</td>
+              <td class="num" data-t="bcd_value" data-inr>—</td>
+              <td class="num" data-t="sws_value" data-inr>—</td>
+              <td class="num" data-t="igst_value" data-inr>—</td>
+              <td class="num" data-t="duty_saved_inr" data-inr>—</td>
+              <td class="num" data-t="duty_saved_fc">—</td>
+              <td class="num" data-t="export_obligation_inr" data-inr>—</td>
+              <td class="num" data-t="export_obligation_fc">—</td>
+            </tr></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 4: Plant -->
+    <div class="form-block">
+      <div class="form-block-hdr"><i class="fas fa-industry"></i> Plant &amp; Approval Details
+        <span class="pi-hdr-note">Fetched from Production Part A &mdash; editable</span></div>
+      <div class="form-block-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label class="form-label">Plant Location (Installation Site)</label>
+            <input class="form-input pi-h" type="text" name="plant_location">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Indent Raised By</label>
+            <input class="form-input pi-h" type="text" name="indent_raised_by">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Production In-Charge &amp; Contact No.</label>
+            <input class="form-input pi-h" type="text" name="production_incharge">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Plant Head</label>
+            <input class="form-input pi-h" type="text" name="plant_head">
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<template id="piMachineTpl">
+  <div class="form-block pi-machine">
+    <div class="form-block-hdr pi-m-hd">
+      <i class="fas fa-chevron-down pi-m-toggle"></i>
+      <span class="pi-m-no">1</span>
+      <span class="pi-m-title"><span class="pi-m-name">New machine</span><span class="pi-m-sub"></span></span>
+      <span class="pi-m-chips">
+        <span class="badge badge-blue" data-chip="value">—</span>
+        <span class="badge badge-green" title="Duty saved (INR)"><span data-chip="duty">—</span></span>
+        <span class="badge badge-purple" title="Export obligation (INR)">EO&nbsp;<span data-chip="eo">—</span></span>
+      </span>
+      <button type="button" class="tbl-btn del pi-m-del" title="Delete machine"><i class="fas fa-trash"></i></button>
+    </div>
+    <div class="form-block-body pi-m-body">
+
+      <div class="pi-sub-hdr">Machine Details</div>
+      <div class="form-grid pi-cols-5">
+        <div class="form-field pi-span-all">
+          <label class="form-label">Description of Plant &amp; Machinery as per PO</label>
+          <textarea class="form-textarea pi-auto pi-fixed" data-f="description_po" rows="1" readonly
+                    placeholder="Not on the PO — machine added on this sheet"></textarea>
+          <span class="form-hint">Fetched from Purchase Part B &mdash; read-only</span>
+        </div>
+        <div class="form-field pi-span-all">
+          <label class="form-label">Description of Plant &amp; Machinery as per EPCG Application <span class="req">*</span></label>
+          <textarea class="form-textarea pi-auto" data-f="description" rows="1"></textarea>
+          <span class="form-hint">Starts as the PO wording &mdash; edit it to match the EPCG application</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Asset Code (Material)</label>
+          <input class="form-input pi-fixed" data-f="material_code" readonly tabindex="-1"
+                 placeholder="Not on the PO upload">
+          <span class="form-hint">From the SAP PO upload</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">HSN</label>
+          <input class="form-input pi-hsn" data-f="hsn_code" inputmode="numeric" maxlength="8" placeholder="8 digits">
+          <span class="form-hint pi-hsn-note">BCD, SWS &amp; IGST fill from the HSN Master</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Qty. <span class="req">*</span></label>
+          <input class="form-input pi-num" data-f="quantity" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Price in FC (As per PO)</label>
+          <input class="form-input pi-num pi-fixed" data-f="price_in_fc_po" readonly tabindex="-1"
+                 placeholder="Not on the PO">
+          <span class="form-hint">From Purchase Part B &mdash; read-only</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Price in FC (Dollar) <span class="req">*</span></label>
+          <input class="form-input pi-num" data-f="price_in_fc" inputmode="decimal">
+          <span class="form-hint">Row value (Qty &times; unit price) &mdash; duty is calculated on this</span>
+        </div>
+        <div class="form-field pi-span-all">
+          <label class="form-label">Application / Function of the Machine</label>
+          <textarea class="form-textarea pi-auto" data-f="application_function" rows="1"
+                    placeholder="No matching machine in Part A — type the purpose"></textarea>
+          <span class="form-hint">Matched from Production Part A by description</span>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Currency <span class="req">*</span></label>
+          <select class="form-select" data-f="currency"></select>
+        </div>
+        <div class="form-field pi-span-3">
+          <label class="form-label">Details of Finished Goods to be Produced <span class="req">*</span></label>
+          <input class="form-input" data-f="fg_details">
+        </div>
+        <div class="form-field">
+          <label class="form-label">HSN Code of FG <span class="req">*</span></label>
+          <input class="form-input pi-hsn" data-f="fg_hsn_code" inputmode="numeric" maxlength="8" placeholder="8 digits">
+        </div>
+      </div>
+
+      <div class="pi-sub-hdr">Rates</div>
+      <div class="form-grid pi-cols-7">
+        <div class="form-field">
+          <label class="form-label">Freight (factor)</label>
+          <input class="form-input pi-num" data-f="freight_percent" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Insurance (factor)</label>
+          <input class="form-input pi-num" data-f="insurance_percent" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">BCD %</label>
+          <input class="form-input pi-num" data-f="bcd_percent" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">SWS %</label>
+          <input class="form-input pi-num" data-f="sws_percent" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">IGST %</label>
+          <input class="form-input pi-num" data-f="igst_percent" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Ex. Rate Import <span class="req">*</span></label>
+          <input class="form-input pi-num" data-f="exchange_rate_import" inputmode="decimal">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Ex. Rate Export <span class="req">*</span></label>
+          <input class="form-input pi-num" data-f="exchange_rate_export" inputmode="decimal">
+        </div>
+      </div>
+
+      <div class="pi-sub-hdr">Calculated <span>&mdash; read-only, updates as you type</span></div>
+      <div class="pi-calc-grid">
+        <div class="pi-calc"><span>Freight</span><b data-c="freight_value">—</b></div>
+        <div class="pi-calc"><span>Insurance</span><b data-c="insurance_value">—</b></div>
+        <div class="pi-calc blue"><span>CIF Value (FC)</span><b data-c="cif_value">—</b></div>
+        <div class="pi-calc blue"><span>Assessable Value (₹)</span><b data-c="assessable_value" data-inr>—</b></div>
+        <div class="pi-calc"><span>BCD Value (₹)</span><b data-c="bcd_value" data-inr>—</b></div>
+        <div class="pi-calc"><span>SWS Value (₹)</span><b data-c="sws_value" data-inr>—</b></div>
+        <div class="pi-calc"><span>IGST Value (₹)</span><b data-c="igst_value" data-inr>—</b></div>
+        <div class="pi-calc green"><span>Total Duty Saved (₹)</span><b data-c="duty_saved_inr" data-inr>—</b></div>
+        <div class="pi-calc"><span>Total Duty Saved (FC)</span><b data-c="duty_saved_fc">—</b></div>
+        <div class="pi-calc purple"><span>Export Obligation (₹) &times;6</span><b data-c="export_obligation_inr" data-inr>—</b></div>
+        <div class="pi-calc"><span>Export Obligation (FC)</span><b data-c="export_obligation_fc">—</b></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- Send the licence document by mail -->
+<div class="lmodal-overlay" id="piMailOverlay">
+  <form class="lmodal pi-mail" id="piMailForm" onsubmit="event.preventDefault()" novalidate>
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)"><i class="fas fa-envelope"></i></div>
+      <div>
+        <h3 style="color:var(--blue)">Send Licence Document</h3>
+        <p style="color:var(--navy)" id="piMailSub">The uploaded licence is attached</p>
+      </div>
+      <button type="button" class="pi-mail-x" data-mail-close aria-label="Close">&times;</button>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner error pi-mail-err" id="piMailErr" hidden></div>
+      <div class="form-field">
+        <label class="form-label">To <span class="req">*</span>
+          <button type="button" class="pi-mail-add" data-mail-add="to" title="Add another To address">
+            <i class="fas fa-plus"></i></button></label>
+        <div class="pi-mail-list" data-mail-list="to"></div>
+      </div>
+      <div class="form-field">
+        <label class="form-label">CC
+          <button type="button" class="pi-mail-add" data-mail-add="cc" title="Add another CC address">
+            <i class="fas fa-plus"></i></button></label>
+        <div class="pi-mail-list" data-mail-list="cc"></div>
+      </div>
+      <div class="form-field">
+        <label class="form-label" for="piMailSubject">Subject <span class="req">*</span></label>
+        <input class="form-input" type="text" id="piMailSubject" maxlength="200">
+      </div>
+      <div class="form-field">
+        <label class="form-label" for="piMailMessage">Message</label>
+        <textarea class="form-textarea" id="piMailMessage" rows="7"></textarea>
+      </div>
+      <div class="pi-mail-attach"><i class="fas fa-paperclip"></i> <span id="piMailFile"></span></div>
+    </div>
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" data-mail-close>
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="piMailSend">
+        <i class="fas fa-paper-plane"></i> Send Mail
+      </button>
+    </div>
+  </form>
+</div>
+
+<datalist id="piCountries">{% for c in countries %}<option value="{{ c }}">{% endfor %}</datalist>
+{{ initial_json|json_script:"piInitial" }}
+{{ mergeable_json|json_script:"piMergeable" }}
+{{ currencies_json|json_script:"piCurrencies" }}
+{{ row_defaults_json|json_script:"piRowDefaults" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/epcg_license/part_i.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% load static e2c %}
+{% block title %}Baseline Check · Export E2E{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/export_e2c/e2c.css' %}">{% endblock %}
+
+{% block content %}
+<div class="e2c-wrap">
+  {% with active='dashboard' %}{% include 'export_e2c/_nav.html' %}{% endwith %}
+
+  <div class="e2c-head">
+    <div>
+      <h1 class="e2c-title">Compare with the manual tracker</h1>
+      <p class="e2c-lede">Lines are matched on Order Number + SAP Code; every difference is listed with the reason behind it.</p>
+    </div>
+    {% if run %}<div class="e2c-actions"><a class="e2c-btn" href="{% url 'e2c:run_dashboard' run.pk %}"><i class="fas fa-arrow-left"></i> Dashboard</a></div>{% endif %}
+  </div>
+
+  {% if messages %}{% for m in messages %}<div class="e2c-alert e2c-alert-{{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}
+
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-cloud-arrow-up"></i> Tracker workbook
+      <span class="e2c-card-note">{% if not run %}No dashboard yet — <a href="{% url 'e2c:home' %}">generate one first</a>{% endif %}</span></h2>
+    <div class="e2c-upload">
+      <form method="post" action="{% url 'e2c:baseline_run' %}" enctype="multipart/form-data" data-e2c-upload>
+        {% csrf_token %}
+        {% if run %}
+        <label class="e2c-field" style="margin-bottom:.7rem"><span>Compare with the dashboard of</span>
+          <select name="session">{% for h in history %}<option value="{{ h.pk }}" {% if h.pk == run.pk %}selected{% endif %}>{{ h.created_at|date:"d M Y H:i" }} · {{ h.created_by|default:"—" }} · {{ h.order_lines|cell }} lines</option>{% endfor %}</select></label>
+        {% endif %}
+        <label class="e2c-drop" data-e2c-drop>
+          <input type="file" name="file" accept=".xlsx,.xlsm,.xls" hidden required>
+          <span class="e2c-drop-icon"><i class="fas fa-file-excel"></i></span>
+          <span class="e2c-drop-main" data-e2c-drop-main>Drop the tracker or browse</span>
+          <span class="e2c-drop-hint">The right sheet is found automatically</span>
+        </label>
+        <div class="e2c-upload-bar">
+          <button type="submit" class="e2c-btn e2c-btn-primary" data-e2c-submit disabled {% if not run %}title="Generate a dashboard first"{% endif %}><i class="fas fa-scale-balanced"></i> Compare</button>
+          <span class="e2c-muted" data-e2c-busy hidden><i class="fas fa-spinner fa-spin"></i> Comparing…</span>
+        </div>
+      </form>
+      <ul class="e2c-rules">
+        <li>The tracker's own status words count as equal when listed in
+          {% if request.user|e2c_admin %}<a href="{% url 'e2c:settings' %}">Settings</a>{% else %}Settings{% endif %}.</li>
+        <li>Quantities compare to 0.01; blank = 0.</li>
+        <li>Rows of one tracker line are merged first.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-clock-rotate-left"></i> Earlier checks</h2>
+    <div class="e2c-table-wrap e2c-table-wrap--flat">
+      <table class="e2c-table">
+        <thead><tr><th>File</th><th>When</th><th>By</th><th>Dashboard</th><th class="num">Tracker rows</th><th class="num">Compared</th>
+          <th class="num">Matching</th><th class="num">Differing</th><th class="num">Only in tracker</th><th class="num">Only in report</th></tr></thead>
+        <tbody>
+          {% for c in checks %}
+          <tr><td><a href="{% url 'e2c:baseline_detail' c.pk %}">{{ c.original_name }}</a></td><td>{{ c.created_at|date:"d M Y H:i" }}</td>
+            <td>{{ c.created_by|default:"—" }}</td>
+            <td>{% if c.run %}<a href="{% url 'e2c:run_dashboard' c.run.pk %}">{{ c.run.created_at|date:"d M Y H:i" }}</a>{% else %}<span class="e2c-muted">deleted</span>{% endif %}</td>
+            <td class="num">{{ c.baseline_rows|cell }}</td><td class="num">{{ c.compared|cell }}</td>
+            <td class="num">{{ c.matched|cell }}</td><td class="num">{% if c.mismatched %}<b class="e2c-warn-text">{{ c.mismatched|cell }}</b>{% else %}0{% endif %}</td>
+            <td class="num">{{ c.missing_in_system|cell }}</td><td class="num">{{ c.missing_in_file|cell }}</td></tr>
+          {% empty %}<tr><td colspan="10"><div class="e2c-empty">No checks yet.</div></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/export_e2c/e2c.js' %}"></script>{% endblock %}

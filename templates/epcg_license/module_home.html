@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}EPCG{% endblock %}
+{% block page_title %}EPCG{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/workflow.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="epcg-wf wf-home">
+
+  <div class="wf-home-header">
+    {% comment %}
+       The one page in the module whose back link leaves it — everything below
+       goes back exactly one level, so a person can always retrace their way
+       out rather than being thrown to the landing page from three levels deep.
+    {% endcomment %}
+    <a href="{% url 'landing_page' %}" class="wf-home-back">
+      <span class="wf-home-back-icon"><i class="fas fa-arrow-left"></i></span>
+      Applications
+    </a>
+
+    <h1><i class="fas fa-file-contract"></i> EPCG</h1>
+    <p>
+      Export Promotion Capital Goods &mdash; Production &rarr; Purchase &rarr;
+      Import &amp; GST &rarr; Part I filing.
+      {% if primary_role %}
+        Signed in as <strong>{{ primary_role_label }}</strong>{% if all_roles_label %},
+        also {{ all_roles_label }}{% endif %}.
+      {% endif %}
+    </p>
+
+    {% if messages %}
+      {% for msg in messages %}
+      <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+        <i class="fas fa-circle-info"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    {% comment %}
+       The one line a person actually wants on opening the module: is anything
+       waiting on me. Summed from the same per-card counts below, so the
+       banner and the cards cannot disagree.
+    {% endcomment %}
+    {% if waiting %}
+    <div class="wf-waiting">
+      <i class="fas fa-bell"></i>
+      <strong>{{ waiting }}</strong>
+      request{{ waiting|pluralize }} waiting on you.
+    </div>
+    {% elif counts.all_open %}
+    <div class="wf-waiting clear">
+      <i class="fas fa-circle-check"></i>
+      Nothing is waiting on you &mdash; {{ counts.all_open }} request{{ counts.all_open|pluralize }}
+      open across the module.
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="wf-home-grid">
+    {% for c in cards %}
+    <a href="{{ c.url }}" class="wf-home-card {{ c.colour }}{% if c.count %} has-work{% endif %}">
+      <span class="wf-home-icon"><i class="fas {{ c.icon }}"></i></span>
+      <span class="wf-home-body">
+        <h2>
+          {{ c.title }}
+          {% comment %}
+             A zero is deliberately not shown. An empty queue is good news and
+             a grey "0" beside every card is just noise to scan past.
+          {% endcomment %}
+          {% if c.count %}<span class="wf-home-count">{{ c.count }}</span>{% endif %}
+        </h2>
+        <p>{{ c.desc }}</p>
+        <span class="wf-home-cta">{{ c.cta }} <i class="fas fa-arrow-right"></i></span>
+      </span>
+    </a>
+    {% empty %}
+    <div class="wf-empty" style="grid-column:1/-1">
+      <i class="fas fa-lock"></i>
+      <p>No EPCG modules are available for your role.</p>
+    </div>
+    {% endfor %}
+  </div>
+
+</div>
+{% endblock %}

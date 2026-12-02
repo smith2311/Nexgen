@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% load static e2c %}
+{% block title %}{{ check.original_name }} · Export E2E{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/export_e2c/e2c.css' %}">{% endblock %}
+
+{% block content %}
+<div class="e2c-wrap">
+  {% with active='dashboard' %}{% include 'export_e2c/_nav.html' %}{% endwith %}
+
+  <div class="e2c-head">
+    <div>
+      <h1 class="e2c-title">{{ check.original_name }}</h1>
+      <div class="e2c-meta">
+        <span><i class="far fa-clock"></i>{{ check.created_at|date:"d M Y, H:i" }}</span>
+        <span><i class="far fa-user"></i>{{ check.created_by|default:"—" }}</span>
+        {% if check.run %}<span><i class="fas fa-chart-line"></i><a href="{% url 'e2c:run_dashboard' check.run.pk %}">Dashboard of {{ check.snapshot_at|date:"d M Y H:i" }}</a></span>{% endif %}
+      </div>
+    </div>
+    <div class="e2c-actions">
+      <a class="e2c-btn" href="{% url 'e2c:baseline_list' %}{% if check.run %}?session={{ check.run.pk }}{% endif %}"><i class="fas fa-arrow-left"></i> All checks</a>
+      <a class="e2c-btn e2c-btn-primary" href="{% url 'e2c:baseline_export' check.pk %}"><i class="fas fa-download"></i> Download results</a>
+    </div>
+  </div>
+
+  <div class="e2c-kpis">
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Compared</div><div class="e2c-kpi-value">{{ check.compared|cell }}</div></div>
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Matching</div><div class="e2c-kpi-value">{{ check.matched|cell }}</div></div>
+    <div class="e2c-kpi {% if check.mismatched %}e2c-kpi--alert{% endif %}"><div class="e2c-kpi-label">Differing</div><div class="e2c-kpi-value">{{ check.mismatched|cell }}</div></div>
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Only in tracker</div><div class="e2c-kpi-value">{{ check.missing_in_system|cell }}</div></div>
+    <div class="e2c-kpi"><div class="e2c-kpi-label">Only in report</div><div class="e2c-kpi-value">{{ check.missing_in_file|cell }}</div></div>
+  </div>
+
+  <div class="e2c-card">
+    <form method="get" class="e2c-toolbar">
+      <div class="e2c-seg" role="tablist">
+        {% for k, label, n in kinds %}
+        <a href="?kind={{ k }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" class="{% if kind == k %}is-active{% endif %}">{{ label }} <span class="e2c-count-pill">{{ n|cell }}</span></a>
+        {% endfor %}
+      </div>
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <label class="e2c-search"><i class="fas fa-magnifying-glass"></i><input class="e2c-input" type="search" name="q" value="{{ q }}" placeholder="Order, SAP code or difference…" aria-label="Search"></label>
+    </form>
+
+    <div class="e2c-table-wrap">
+      <table class="e2c-table">
+        <thead><tr><th>Order Number</th><th>SAP Code</th><th>What differs</th>
+          {% if kind == 'different' %}<th class="num">Step</th><th>System reason</th><th class="num">Alloc</th><th class="num">WIP</th><th class="num">TBM</th>
+          <th>PFI</th><th>Invoice</th><th>AWB</th><th>Delivered</th><th>Tracker rows</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for r in page %}
+          <tr>
+            <td>{{ r.order_number }}</td><td>{{ r.sap_code }}</td>
+            <td class="e2c-wrap-cell">{% for d in r.differences %}<div>{{ d }}</div>{% endfor %}</td>
+            {% if kind == 'different' %}
+            <td class="num">{{ r.support.step }}</td><td>{{ r.support.reason }}</td>
+            <td class="num">{{ r.support.allocated_qty|cell }}</td><td class="num">{{ r.support.wip_qty|cell }}</td><td class="num">{{ r.support.tbm_qty|cell }}</td>
+            <td>{{ r.support.pfi_number|default:"" }}</td><td>{{ r.support.invoice_no|default:"" }}</td><td>{{ r.support.awb_number|default:"" }}</td>
+            <td>{{ r.support.delivered_date|default:"" }}</td><td>{{ r.rows|join:", " }}</td>
+            {% endif %}
+          </tr>
+          {% empty %}
+          <tr><td colspan="13"><div class="e2c-empty"><i class="fas fa-circle-check" style="color:#16a34a"></i><b>Nothing here</b></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="e2c-grid-bar"><span class="e2c-count">{{ page.paginator.count|cell }} line(s)</span>{% include 'export_e2c/_pager.html' %}</div>
+  </div>
+</div>
+{% endblock %}

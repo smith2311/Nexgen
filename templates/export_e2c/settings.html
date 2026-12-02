@@ -1,0 +1,141 @@
+{% extends 'base.html' %}
+{% load static e2c %}
+{% block title %}Settings · Export E2E{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/export_e2c/e2c.css' %}">{% endblock %}
+
+{% block content %}
+<div class="e2c-wrap">
+  {% with active='settings' %}{% include 'export_e2c/_nav.html' %}{% endwith %}
+
+  <div class="e2c-head">
+    <div>
+      <h1 class="e2c-title">Settings</h1>
+      <p class="e2c-lede">Names, owners, ageing, billing types and reference lists.</p>
+    </div>
+    <div class="e2c-actions">
+      <a class="e2c-btn e2c-btn-ghost" href="{% url 'e2c:settings' %}">Discard</a>
+      <button type="submit" form="e2cSettingsForm" class="e2c-btn e2c-btn-primary"><i class="fas fa-floppy-disk"></i> Save</button>
+    </div>
+  </div>
+
+  {% if messages %}{% for m in messages %}<div class="e2c-alert e2c-alert-{{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}
+
+  <form method="post" class="e2c-settings" id="e2cSettingsForm">
+    {% csrf_token %}
+    {{ rules.management_form }}{{ teams.management_form }}
+
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-list-check"></i> Status rules
+        <span class="e2c-card-note">Applies to every saved dashboard</span></h2>
+      <div class="e2c-table-wrap e2c-table-wrap--flat">
+        <table class="e2c-table e2c-form-table">
+          <thead><tr><th class="num">Step</th><th>When</th><th>Status</th><th>Reason</th><th>Owner</th>
+            <th title="The manual tracker's own words, one per line">Tracker status words</th><th title="One per line">Tracker owner words</th></tr></thead>
+          <tbody>
+            {% for f in rules %}
+            <tr{% if f.errors %} class="has-error"{% endif %}>
+              <td class="num">{{ f.instance.step }}{{ f.id }}</td>
+              <td class="e2c-wrap-cell e2c-muted">{{ f.instance.condition }}</td>
+              <td>{{ f.status }}{{ f.status.errors }}</td>
+              <td>{{ f.reason }}{{ f.reason.errors }}</td>
+              <td>{{ f.owner }}{{ f.owner.errors }}</td>
+              <td>{{ f.baseline_status_aliases }}</td>
+              <td>{{ f.baseline_owner_aliases }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="e2c-cols-2 e2c-grid-gap">
+      <div class="e2c-card">
+        <h2 class="e2c-card-title"><i class="fas fa-hourglass-half"></i> Ageing <span class="e2c-card-note">days since the order date</span></h2>
+        <div class="e2c-filters">
+          <label class="e2c-field"><span>{{ config.age_warn_days.label }}</span>{{ config.age_warn_days }}{{ config.age_warn_days.errors }}</label>
+          <label class="e2c-field"><span>{{ config.age_alert_days.label }}</span>{{ config.age_alert_days }}{{ config.age_alert_days.errors }}</label>
+        </div>
+      </div>
+      <div class="e2c-card">
+        <h2 class="e2c-card-title"><i class="fas fa-file-invoice"></i> Billing types
+          <span class="e2c-card-note">for dashboards generated from now on</span></h2>
+        <div class="e2c-filters">
+          <label class="e2c-field e2c-field--grow"><span>{{ config.pfi_billing_types.label }}</span>{{ config.pfi_billing_types }}
+            <small class="e2c-help">{{ config.pfi_billing_types.help_text }}</small>{{ config.pfi_billing_types.errors }}</label>
+          <label class="e2c-field e2c-field--grow"><span>{{ config.invoice_billing_types.label }}</span>{{ config.invoice_billing_types }}
+            <small class="e2c-help">{{ config.invoice_billing_types.help_text }}</small>{{ config.invoice_billing_types.errors }}</label>
+        </div>
+      </div>
+    </div>
+
+    <details class="e2c-card e2c-details" id="teams"{% if teams_open or unmapped_owners %} open{% endif %}>
+      <summary><i class="fas fa-user-group"></i> Owner teams
+        <span class="e2c-card-note">for “My pending items” · {{ teams_linked }} of {{ teams_total }} linked to a group</span></summary>
+      <div style="margin-top:1rem">
+        {% if unmapped_owners %}
+        <div class="e2c-alert e2c-alert-warning">No team yet for: {{ unmapped_owners|join:", " }}. Add a row with the owner's exact name.</div>
+        {% endif %}
+        <p class="e2c-muted" style="margin:0 0 .8rem;font-size:.82rem">Only groups named <b>E2E-…</b> are listed. To give a team its own
+          members, create a group such as <b>E2E-Logistics</b> in Django admin.</p>
+        <div class="e2c-table-wrap e2c-table-wrap--flat">
+          <table class="e2c-table e2c-form-table">
+            <thead><tr><th>Owner</th><th>User groups</th><th>Remove</th></tr></thead>
+            <tbody>
+              {% for f in teams %}
+              <tr{% if f.errors %} class="has-error"{% endif %}>
+                <td>{{ f.id }}{{ f.name }}{{ f.name.errors }}{{ f.non_field_errors }}</td>
+                <td>
+                  <div class="e2c-checklist" data-e2c-checklist>
+                    {% if f.groups|length > 8 %}<input type="search" class="e2c-checklist-filter" placeholder="Find a group…" aria-label="Find a group">{% endif %}
+                    <div class="e2c-checklist-items">{% for cb in f.groups %}<label>{{ cb.tag }} {{ cb.choice_label }}</label>{% empty %}<span class="e2c-muted">No E2E groups yet</span>{% endfor %}</div>
+                    {{ f.groups.errors }}
+                  </div>
+                </td>
+                <td class="chk">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+
+    <div class="e2c-actions" style="justify-content:flex-end;margin:1rem 0">
+      <a class="e2c-btn e2c-btn-ghost" href="{% url 'e2c:settings' %}">Discard</a>
+      <button type="submit" class="e2c-btn e2c-btn-primary"><i class="fas fa-floppy-disk"></i> Save</button>
+    </div>
+  </form>
+
+  <div class="e2c-card" id="lists">
+    <h2 class="e2c-card-title"><i class="fas fa-book"></i> Reference lists
+      <span class="e2c-card-note">for dashboards generated from now on</span></h2>
+    <p class="e2c-muted" style="margin:-.4rem 0 .9rem;font-size:.84rem"><i class="fas fa-circle-info"></i>
+      <b>LOB</b> is each order line's <b>Matl Grp Desc.</b> (All Order Dump) looked up in the LOB Master below;
+      a description it does not list is <b>Others</b>. A LOB Master upload replaces the whole list and updates
+      every saved dashboard.</p>
+    <div class="e2c-cols-2">
+      {% for m in masters %}
+      <div class="e2c-list-box">
+        <div class="e2c-list-title"><i class="fas {{ m.ds.icon }}"></i> {{ m.ds.title }} <span class="e2c-count-pill">{{ m.rows|cell }} rows</span></div>
+        <p class="e2c-muted" style="margin:.3rem 0 .7rem;font-size:.82rem"
+           title="Columns: {% for c in m.ds.grid_cols %}{{ c.header }}{% if not forloop.last %}, {% endif %}{% endfor %}">{{ m.ds.blurb }}
+          {% if m.last %}<a href="{% url 'e2c:upload_detail' m.last.pk %}">Last upload {{ m.last.created_at|date:"d M" }}</a>{% endif %}</p>
+        <form method="post" action="{% url 'e2c:master_upload' m.ds.kind %}" enctype="multipart/form-data" class="e2c-list-form" data-e2c-upload>
+          {% csrf_token %}
+          <label class="e2c-drop e2c-drop--compact" data-e2c-drop>
+            <input type="file" name="file" accept=".xlsx,.xlsm,.xls" hidden required>
+            <span class="e2c-drop-main" data-e2c-drop-main>Drop an Excel file or browse</span>
+          </label>
+          <div class="e2c-upload-bar">
+            <button type="submit" class="e2c-btn e2c-btn-primary e2c-btn-sm" data-e2c-submit disabled><i class="fas fa-upload"></i> Add to list</button>
+            <a class="e2c-btn e2c-btn-sm" href="{% url 'e2c:master_export' m.ds.kind %}"><i class="fas fa-download"></i> Current list</a>
+            <span class="e2c-muted" data-e2c-busy hidden><i class="fas fa-spinner fa-spin"></i> Reading…</span>
+          </div>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/export_e2c/e2c.js' %}"></script>{% endblock %}

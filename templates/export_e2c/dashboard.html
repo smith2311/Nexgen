@@ -1,0 +1,505 @@
+{% extends 'base.html' %}
+{% load static e2c %}
+{% block title %}Dashboard {{ run.created_at|date:"d M Y H:i" }} · Export E2E{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/export_e2c/e2c.css' %}">{% endblock %}
+
+{% block content %}
+{% if chart %}{{ chart|json_script:"e2cChart" }}{% endif %}
+<div class="e2c-wrap">
+  {% with active='dashboard' %}{% include 'export_e2c/_nav.html' %}{% endwith %}
+
+  <div class="e2c-head">
+    <div>
+      <h1 class="e2c-title">Order to delivery</h1>
+      <div class="e2c-meta">
+        <span><i class="far fa-clock"></i>{{ run.created_at|date:"d M Y, H:i" }}</span>
+        <span><i class="far fa-user"></i>{{ run.created_by|default:"—" }}</span>
+      </div>
+    </div>
+    <div class="e2c-actions">
+      <select class="e2c-select" data-e2c-nav-select aria-label="Saved dashboards">
+        {% for h in history %}<option value="{% url 'e2c:run_dashboard' h.pk %}?tab={{ tab }}" {% if h.pk == run.pk %}selected{% endif %}>
+          {{ h.created_at|date:"d M Y · H:i" }}{% if forloop.first %} (latest){% endif %}</option>{% endfor %}
+      </select>
+      <details class="e2c-menu">
+        <summary class="e2c-btn"><i class="fas fa-paperclip"></i> Files</summary>
+        <div class="e2c-menu-panel">
+          <div class="e2c-menu-label">Generated from</div>
+          {% for ds, up in files %}
+          <a class="e2c-menu-item" href="{% url 'e2c:upload_detail' up.pk %}"><i class="fas {{ ds.icon }}"></i>
+            <span>{{ ds.title }}<small>{{ up.original_name|truncatechars:42 }} · {{ up.inserted|cell }} rows{% if up.issue_count %} · {{ up.issue_count|cell }} issue{{ up.issue_count|pluralize }}{% endif %}</small></span></a>
+          {% endfor %}
+        </div>
+      </details>
+      <a class="e2c-btn e2c-btn-primary" href="{% url 'e2c:run_export' run.pk %}?{% if tab == 'pending' or tab == 'insights' %}tab=orders{% else %}{{ page_query }}{% if 'tab=' not in page_query %}{% if page_query %}&amp;{% endif %}tab={{ tab }}{% endif %}{% endif %}"
+         title="{% if tab == 'shipments' %}Shipments{% elif tab == 'dashboard' %}The status summary and its order lines{% else %}Order lines{% endif %}, with the filters applied"><i class="fas fa-download"></i> Export</a>
+      <details class="e2c-menu">
+        <summary class="e2c-btn e2c-btn-icon" aria-label="More actions"><i class="fas fa-ellipsis"></i></summary>
+        <div class="e2c-menu-panel">
+          <a class="e2c-menu-item" href="{% url 'e2c:home' %}"><i class="fas fa-plus"></i> New dashboard</a>
+          <a class="e2c-menu-item" href="{% url 'e2c:baseline_list' %}?session={{ run.pk }}"><i class="fas fa-scale-balanced"></i> Compare with the manual tracker</a>
+          {% if can_delete %}
+          <div class="e2c-menu-sep"></div>
+          <form method="post" action="{% url 'e2c:run_delete' run.pk %}"
+                data-e2c-confirm="This dashboard will be deleted, with any of its files no other dashboard uses. This cannot be undone.">
+            {% csrf_token %}<button type="submit" class="e2c-menu-item e2c-menu-item--danger"><i class="fas fa-trash"></i> Delete this dashboard</button>
+          </form>
+          {% endif %}
+        </div>
+      </details>
+    </div>
+  </div>
+
+  {% if messages %}{% for m in messages %}<div class="e2c-alert e2c-alert-{{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}
+
+  <nav class="e2c-tabbar" aria-label="Dashboard view">
+    <a href="?tab=dashboard" class="{% if tab == 'dashboard' %}is-active{% endif %}"><i class="fas fa-gauge-high"></i> Dashboard</a>
+    <a href="?tab=pending" class="{% if tab == 'pending' %}is-active{% endif %}"><i class="fas fa-user-clock"></i> Pending <span class="e2c-count-pill">{{ run.open_lines|cell }}</span></a>
+    <a href="?tab=orders" class="{% if tab == 'orders' %}is-active{% endif %}"><i class="fas fa-list-check"></i> Order lines <span class="e2c-count-pill">{{ run.order_lines|cell }}</span></a>
+    <a href="?tab=shipments" class="{% if tab == 'shipments' %}is-active{% endif %}"><i class="fas fa-truck-plane"></i> Shipments <span class="e2c-count-pill">{{ run.shipments|cell }}</span></a>
+    <a href="?tab=insights" class="{% if tab == 'insights' %}is-active{% endif %}"><i class="fas fa-chart-pie"></i> Insights</a>
+    <a href="{% url 'e2c:live_shipments' %}?session={{ run.pk }}" title="Every shipment in Merigate, live — not just this dashboard's file"><i class="fas fa-plane-departure"></i> Export Shipment <span class="e2c-count-pill e2c-count-pill--live">Live</span></a>
+  </nav>
+
+  {% if tab == 'dashboard' %}
+  {# ═══════════════════════════════ DASHBOARD ═══════════════════════════════ #}
+  <form method="get" class="e2c-card e2c-fbar" data-e2c-autosubmit>
+    <input type="hidden" name="tab" value="dashboard">
+    <div class="e2c-fbar-top">
+      <span class="e2c-fbar-title"><i class="fas fa-sliders"></i> Filters{% if summary_active %} <span class="e2c-count-pill">{{ summary_active }}</span>{% endif %}</span>
+      {% for f in summary_buttons %}
+      <div class="e2c-seg" role="radiogroup" aria-label="{{ f.label }}" style="--accent: {{ f.color }}">
+        <span class="e2c-seg-label">{{ f.label }}</span>
+        {% for v, text in f.options %}<label class="e2c-seg-opt"><input type="radio" name="{{ f.name }}" value="{{ v }}" {% if v == f.value %}checked{% endif %}><span>{{ text }}</span></label>{% endfor %}
+      </div>
+      {% endfor %}
+      <div class="e2c-fbar-actions">
+        {% if summary_active %}<a class="e2c-btn e2c-btn-ghost e2c-btn-sm" href="?tab=dashboard"><i class="fas fa-rotate-left"></i> Reset</a>{% endif %}
+        <a class="e2c-btn e2c-btn-primary e2c-btn-sm" href="{% url 'e2c:run_export' run.pk %}?{{ export_query }}"
+           title="Summary and the order lines behind it, with the filters applied"><i class="fas fa-file-excel"></i> Download Excel</a>
+      </div>
+    </div>
+    <div class="e2c-fbar-grid">
+      {% for f in summary_selects %}
+      <label class="e2c-fsel{% if f.value %} is-set{% endif %}" style="--accent: {{ f.color }}">
+        <span class="e2c-fsel-label">{{ f.label }}</span>
+        {% if f.kind == 'search' %}
+        <input class="e2c-select" type="search" name="{{ f.name }}" value="{{ f.value }}" list="e2cList-{{ f.name }}" placeholder="All — type to search" autocomplete="off">
+        <datalist id="e2cList-{{ f.name }}">{% for v, text in f.options %}{% if v %}<option value="{{ v }}"></option>{% endif %}{% endfor %}</datalist>
+        {% else %}
+        <select class="e2c-select" name="{{ f.name }}">
+          {% for v, text in f.options %}<option value="{{ v }}" {% if v == f.value %}selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {% endif %}
+      </label>
+      {% endfor %}
+    </div>
+    {% if summary_chips %}
+    <div class="e2c-fchips e2c-fbar-chips">
+      {% for c in summary_chips %}<span class="e2c-fchip" style="--accent: {{ c.color }}">{{ c.label }}: <b>{{ c.value }}</b><a href="{{ c.url }}" aria-label="Remove {{ c.label }}">&times;</a></span>{% endfor %}
+      <a class="e2c-fchips-clear" href="?tab=dashboard">Clear all</a>
+    </div>
+    {% endif %}
+    <button type="submit" hidden>Apply</button>
+  </form>
+
+
+  <div class="e2c-stats">
+    <div class="e2c-stat">
+      <span class="e2c-stat-icon"><i class="fas fa-file-lines"></i></span>
+      <span class="e2c-stat-label">Orders</span>
+      <span class="e2c-stat-value">{{ summary.kpi.orders|cell|default:"0" }}</span>
+      <span class="e2c-stat-sub">{{ summary.kpi.lines|cell|default:"0" }} lines · {{ summary.kpi.open|cell|default:"0" }} open</span>
+    </div>
+    {% with m=summary.measure %}
+    <div class="e2c-stat e2c-tone--pfi">
+      <span class="e2c-stat-icon"><i class="fas {% if m %}fa-boxes-stacked{% else %}fa-sack-dollar{% endif %}"></i></span>
+      <span class="e2c-stat-label">Order {% if m %}qty{% else %}value{% endif %}</span>
+      <span class="e2c-stat-value">{{ summary.kpi.ordered|amount:m }}</span>
+      <span class="e2c-stat-sub">{% if m %}units{% else %}in lakh{% endif %}</span>
+    </div>
+    <div class="e2c-stat e2c-tone--awb">
+      <span class="e2c-stat-icon"><i class="fas fa-hourglass-half"></i></span>
+      <span class="e2c-stat-label">Pending {% if m %}qty{% else %}value{% endif %}</span>
+      <span class="e2c-stat-value">{{ summary.kpi.pending|amount:m }}</span>
+      <span class="e2c-stat-sub">{{ summary.kpi.pending_pct }}% of order {% if m %}qty{% else %}value{% endif %}</span>
+    </div>
+    <div class="e2c-stat e2c-tone--delivered">
+      <span class="e2c-stat-icon"><i class="fas fa-file-invoice"></i></span>
+      <span class="e2c-stat-label">{% if m %}Billed qty{% else %}Invoice value{% endif %}</span>
+      <span class="e2c-stat-value">{{ summary.kpi.billed|amount:m }}</span>
+      <span class="e2c-stat-sub">{{ summary.kpi.pfi|amount:m }} {% if m %}units{% else %}lakh{% endif %} in PFIs</span>
+    </div>
+    {% endwith %}
+    <div class="e2c-stat e2c-tone--cancelled{% if summary.kpi.oldest_level == 'alert' %} is-alert{% endif %}">
+      <span class="e2c-stat-icon"><i class="fas fa-clock"></i></span>
+      <span class="e2c-stat-label">Oldest pending</span>
+      <span class="e2c-stat-value">{% if summary.kpi.oldest is not None %}{{ summary.kpi.oldest }}<small> days</small>{% else %}—{% endif %}</span>
+      <span class="e2c-stat-sub">longest-open line, by its status ageing</span>
+    </div>
+  </div>
+
+
+  <div class="e2c-card e2c-card--flush">
+    <div class="e2c-sum-head">
+      <h2 class="e2c-card-title"><i class="fas fa-table-list"></i> {{ summary.view_label }} summary
+        <span class="e2c-card-note">{% if summary.measure %}Quantities in units{% else %}Values in lakh{% endif %} · click a row to see its orders</span>
+        <span class="e2c-card-note" title="The Dashboard tab leaves these countries out; the other tabs show them">Excludes {{ excluded_countries|join:", " }}</span></h2>
+    </div>
+    <div class="e2c-sum-wrap">
+      <table class="e2c-table e2c-sum">
+        <colgroup>
+          <col class="e2c-sum-c-name"><col class="e2c-sum-c-n">
+          {% for h in summary_value_headers %}<col class="e2c-sum-c-v">{% endfor %}
+          {% if not summary.view %}<col class="e2c-sum-c-owner">{% endif %}
+          <col class="e2c-sum-c-n"><col class="e2c-sum-c-pct">
+        </colgroup>
+        <thead><tr>
+          <th>{% if summary.view %}{{ summary.view_label|cut:"-wise" }}{% else %}Status{% endif %}</th>
+          <th class="num" title="Unique count of orders">Orders</th>
+          {% for h in summary_value_headers %}<th class="num" title="{% if summary.measure %}{{ h }} qty, units{% else %}{{ h }} value, lakh{% endif %}">{{ h }}</th>{% endfor %}
+          {% if not summary.view %}<th>Owner</th>{% endif %}
+          <th class="num" title="Oldest (days) pending, by each status's own ageing">Oldest</th>
+          <th class="num" title="Share of the total pending {% if summary.measure %}qty{% else %}value{% endif %}">% Pend.</th>
+        </tr></thead>
+        <tbody>
+          {% for r in summary.rows %}
+          <tr{% if r.lines %} class="is-clickable" tabindex="0" data-e2c-sum-row="{{ r.key }}" data-title="{{ r.short }}" data-full="{{ r.label }}" data-tone="{{ r.tone|default:'' }}"{% else %} class="is-empty"{% endif %}>
+            <td title="{{ r.label }}">{% if r.tone %}<span class="e2c-step e2c-tone--{{ r.tone }}">{{ r.short }}</span>{% else %}<span class="e2c-c-main e2c-sum-name">{{ r.short }}</span>{% endif %}</td>
+            <td class="num">{% if r.lines %}<button type="button" class="e2c-countlink" tabindex="-1">{{ r.orders|cell }}</button>{% else %}<span class="e2c-dim">0</span>{% endif %}</td>
+            {% for v in r.values %}<td class="num">{% if v %}{{ v|amount:summary.measure }}{% else %}<span class="e2c-dim">–</span>{% endif %}</td>{% endfor %}
+            {% if not summary.view %}<td class="e2c-dim" title="{{ r.owner }}">{{ r.owner_short }}</td>{% endif %}
+            <td class="num">{% if r.oldest is not None %}<span class="e2c-age{% if r.age_level %} e2c-age--{{ r.age_level }}{% endif %}">{{ r.oldest }}d</span>{% else %}<span class="e2c-dim">–</span>{% endif %}</td>
+            <td class="num"><span class="e2c-pct">{{ r.pct }}%<span class="e2c-pct-bar"><span style="width:{{ r.pct|stringformat:'f' }}%"></span></span></span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="12"><div class="e2c-empty"><i class="fas fa-magnifying-glass"></i><b>No order lines match</b><br><a href="?tab=dashboard">Reset the filters</a></div></td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr>
+          <td>Total <span class="e2c-dim">({% if summary.measure %}qty{% else %}lakh{% endif %})</span></td>
+          <td class="num">{{ summary.total.orders|cell|default:"0" }}</td>
+          {% for v in summary.total.values %}<td class="num">{{ v|amount:summary.measure }}</td>{% endfor %}
+          {% if not summary.view %}<td></td>{% endif %}
+          <td class="num">{% if summary.total.oldest is not None %}{{ summary.total.oldest }}d{% endif %}</td>
+          <td class="num">{{ summary.total.pct }}%</td>
+        </tr></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <aside class="e2c-drawer" id="e2cDrawer" hidden aria-label="Orders" data-url="{{ drawer_url }}" data-query="{{ drawer_query }}">
+    <div class="e2c-drawer-head">
+      <div class="e2c-drawer-titles">
+        <span class="e2c-drawer-kicker">{% if summary.view %}{{ summary.view_label|cut:"-wise" }}{% else %}Status{% endif %}</span>
+        <h3 data-e2c-drawer-title>Orders</h3>
+        <span class="e2c-c-sub" data-e2c-drawer-sub></span>
+      </div>
+      <button type="button" class="e2c-modal-close" data-e2c-drawer-close aria-label="Close">&times;</button>
+    </div>
+    <div class="e2c-drawer-body" data-e2c-drawer-body></div>
+  </aside>
+
+  <div class="e2c-cols-2 e2c-grid-gap">
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-chart-bar"></i> Pending {% if summary.measure %}qty{% else %}value{% endif %} by {{ summary.view_label|cut:"-wise"|lower }} <span class="e2c-card-note">{{ chart.unit }}</span></h2>
+      <div class="e2c-chart" id="e2eSumChart">{% if not chart.rows %}<div class="e2c-empty">Nothing pending.</div>{% endif %}</div>
+    </div>
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-user-clock"></i> Open pending {% if summary.measure %}qty{% else %}value{% endif %} by owner <span class="e2c-card-note">{{ chart.unit }}</span></h2>
+      <div class="e2c-chart" id="e2eSumOwner">{% if not chart.owner %}<div class="e2c-empty">Nothing pending.</div>{% endif %}</div>
+    </div>
+  </div>
+
+  {% elif tab == 'pending' %}
+  {# ═══════════════════════════════ PENDING ═══════════════════════════════ #}
+  <div class="e2c-summary">
+    <a href="?tab=orders&amp;final=Open"><b>{{ pending.lines|cell }}</b> open lines</a>
+    <span><b>{{ pending.orders|cell }}</b> orders</span>
+    <span><b>{{ pending.qty|n0 }}</b> open qty</span>
+    <a href="?tab=orders&amp;stage=delivered"><b>{{ pending.delivered|cell }}</b> delivered</a>
+    {% if pending.overdue %}<a class="is-alert" href="?tab=shipments&amp;overdue=1"><b>{{ pending.overdue|cell }}</b> shipments past ETA</a>{% endif %}
+  </div>
+
+  <div class="e2c-card e2c-card--flush">
+    <div class="e2c-table-wrap e2c-table-wrap--flat">
+      <table class="e2c-table e2c-drill" data-e2c-drill>
+        <thead><tr><th>Pending on</th><th class="num">Orders</th><th class="num">Lines</th><th class="num">Open qty</th><th class="num" title="Days since the oldest open order">Oldest</th></tr></thead>
+        <tbody>{% include 'export_e2c/_drill_rows.html' with rows=drill.rows depth=drill.depth %}</tbody>
+      </table>
+    </div>
+    <div class="e2c-grid-bar"><span class="e2c-count">Click to open · owner → status → customer → order → line</span></div>
+  </div>
+
+  {% elif tab == 'insights' %}
+  {# ═══════════════════════════════ INSIGHTS ═══════════════════════════════ #}
+  <div class="e2c-stats">
+    <a class="e2c-stat" href="?tab=orders">
+      <span class="e2c-stat-icon"><i class="fas fa-list-check"></i></span>
+      <span class="e2c-stat-label">Order lines</span>
+      <span class="e2c-stat-value">{{ stats.lines|cell }}</span>
+      <span class="e2c-stat-sub">{{ stats.open|cell }} open</span>
+    </a>
+    <a class="e2c-stat e2c-tone--delivered" href="?tab=orders&amp;stage=delivered">
+      <span class="e2c-stat-icon"><i class="fas fa-circle-check"></i></span>
+      <span class="e2c-stat-label">Delivered</span>
+      <span class="e2c-stat-value">{{ stats.delivered|cell }}</span>
+      <span class="e2c-stat-sub">{{ stats.delivered_pct }}% of order lines</span>
+    </a>
+    <a class="e2c-stat e2c-tone--transit" href="?tab=shipments">
+      <span class="e2c-stat-icon"><i class="fas fa-truck-plane"></i></span>
+      <span class="e2c-stat-label">Shipments</span>
+      <span class="e2c-stat-value">{{ stats.shipments|cell }}</span>
+      <span class="e2c-stat-sub">{{ stats.in_transit|cell }} in transit</span>
+    </a>
+    <a class="e2c-stat e2c-tone--cancelled{% if stats.overdue %} is-alert{% endif %}" href="?tab=shipments&amp;overdue=1">
+      <span class="e2c-stat-icon"><i class="fas fa-clock"></i></span>
+      <span class="e2c-stat-label">ETA passed</span>
+      <span class="e2c-stat-value">{{ stats.overdue|cell }}</span>
+      <span class="e2c-stat-sub">shipments not yet delivered</span>
+    </a>
+  </div>
+
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-route"></i> Where the order lines are <span class="e2c-card-note">Click a stage to see its lines</span></h2>
+    <div class="e2c-flow">
+      {% for s in stages %}
+      <a class="e2c-flow-step e2c-tone--{{ s.key }}{% if s.key == 'other' %} is-aside{% endif %}" href="?tab=orders&amp;stage={{ s.key }}"
+         {% if s.key == 'other' %}title="No rule of the E2E query matched — most have nothing pending and no shipment in these files"{% endif %}>
+        <span class="e2c-flow-top"><span class="e2c-flow-icon"><i class="fas {{ s.icon }}"></i></span><span class="e2c-flow-pct">{{ s.pct }}%</span></span>
+        <span class="e2c-flow-n">{{ s.n|cell|default:"0" }}</span>
+        <span class="e2c-flow-label">{{ s.label }}</span>
+        <span class="e2c-flow-bar"><span style="width:{{ s.pct }}%"></span></span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="e2c-card">
+    <h2 class="e2c-card-title"><i class="fas fa-truck-plane"></i> Where the shipments are
+      <span class="e2c-card-note">{{ stats.unlinked|cell }} of {{ stats.shipments|cell }} belong to other verticals or orders not in this dump</span></h2>
+    <div class="e2c-flow">
+      {% for s in ship_stages %}
+      <a class="e2c-flow-step e2c-tone--{{ s.key }}" href="?tab=shipments&amp;stage={{ s.key }}">
+        <span class="e2c-flow-top"><span class="e2c-flow-icon"><i class="fas {{ s.icon }}"></i></span><span class="e2c-flow-pct">{{ s.pct }}%</span></span>
+        <span class="e2c-flow-n">{{ s.n|cell|default:"0" }}</span>
+        <span class="e2c-flow-label">{{ s.label }}</span>
+        <span class="e2c-flow-bar"><span style="width:{{ s.pct }}%"></span></span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="e2c-cols-2 e2c-grid-gap">
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-chart-bar"></i> Order lines by status
+        {% if is_admin %}<a class="e2c-card-note" href="{% url 'e2c:settings' %}">Edit names</a>{% endif %}</h2>
+      <div class="e2c-chart" id="e2eStatusChart"></div>
+    </div>
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-user-clock"></i> Open lines by owner</h2>
+      <div class="e2c-chart" id="e2eOwnerChart"></div>
+    </div>
+  </div>
+  <div class="e2c-cols-2 e2c-grid-gap">
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-signal"></i> Shipments by Merigate status</h2>
+      <div class="e2c-chart" id="e2eShipmentChart"></div>
+    </div>
+    <div class="e2c-card">
+      <h2 class="e2c-card-title"><i class="fas fa-flag"></i> Top countries <span class="e2c-card-note">bar = share delivered</span></h2>
+      <ul class="e2c-barlist">
+        {% for c in countries %}
+        <li><a href="?tab=orders&amp;country={{ c.country|urlencode }}">{{ c.country|default:"—" }}</a>
+          <span class="e2c-dim">{{ c.n|cell }} lines · {{ c.open|cell }} open</span>
+          <span class="e2c-barlist-track"><span style="width:{{ c.pct }}%"></span></span></li>
+        {% empty %}<li class="e2c-muted">No order lines.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <details class="e2c-card e2c-details">
+    <summary><i class="fas fa-table-cells"></i> Country pivot <span class="e2c-card-note">values in each order's own currency</span></summary>
+    <div class="e2c-table-wrap" style="max-height:420px;margin-top:1rem">
+      <table class="e2c-table">
+        <thead><tr><th>Country</th><th class="num">Lines</th><th class="num">Order value</th><th class="num">Delivered</th>
+          <th class="num">Pending</th><th class="num">Allocated</th><th class="num">WIP</th><th class="num">TBM</th></tr></thead>
+        <tbody>
+          {% for p in pivot %}
+          <tr><td>{{ p.country|default:"—" }}</td><td class="num">{{ p.orders|cell }}</td><td class="num">{{ p.order_value|n0 }}</td>
+            <td class="num">{{ p.delivered_value|n0 }}</td><td class="num">{{ p.pending_value|n0 }}</td><td class="num">{{ p.allocated_value|n0 }}</td>
+            <td class="num">{{ p.wip_value|n0 }}</td><td class="num">{{ p.tbm_value|n0 }}</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><td>Total</td><td class="num">{{ pivot_total.orders|cell }}</td><td class="num">{{ pivot_total.order_value|n0 }}</td>
+          <td class="num">{{ pivot_total.delivered_value|n0 }}</td><td class="num">{{ pivot_total.pending_value|n0 }}</td>
+          <td class="num">{{ pivot_total.allocated_value|n0 }}</td><td class="num">{{ pivot_total.wip_value|n0 }}</td><td class="num">{{ pivot_total.tbm_value|n0 }}</td></tr></tfoot>
+      </table>
+    </div>
+  </details>
+
+  {% elif tab == 'orders' %}
+  {# ═══════════════════════════════ ORDER LINES ═══════════════════════════════ #}
+  <div class="e2c-stagebar">
+    <a class="e2c-stagechip e2c-stagechip--all{% if not stage %} is-active{% endif %}" href="?tab=orders{% if nav_query %}&amp;{{ nav_query }}{% endif %}">All <b>{{ all_count|cell }}</b></a>
+    {% for s in stages %}
+    <a class="e2c-stagechip e2c-tone--{{ s.key }}{% if stage == s.key %} is-active{% endif %}{% if not s.n %} is-empty{% endif %}"
+       href="?tab=orders{% if nav_query %}&amp;{{ nav_query }}{% endif %}&amp;stage={{ s.key }}">{{ s.label }} <b>{{ s.n|cell|default:"0" }}</b></a>
+    {% endfor %}
+  </div>
+
+  <form method="get" class="e2c-toolbar" data-e2c-autosubmit>
+    <input type="hidden" name="tab" value="orders">
+    {% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
+    {% if mine %}<input type="hidden" name="mine" value="1">{% endif %}
+    <label class="e2c-search"><i class="fas fa-magnifying-glass"></i>
+      <input class="e2c-input" type="search" name="q" value="{{ q }}" placeholder="Search order, customer, code, invoice, AWB…" aria-label="Search"></label>
+    <select class="e2c-select{% if params.status %} is-set{% endif %}" name="status" aria-label="Status"><option value="">Any status</option>
+      {% for s in options.statuses %}<option {% if params.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    <select class="e2c-select{% if params.team %} is-set{% endif %}" name="team" aria-label="Owner"><option value="">Any owner</option>
+      {% for t in options.teams %}<option {% if params.team == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+    <select class="e2c-select{% if params.country %} is-set{% endif %}" name="country" aria-label="Country"><option value="">Any country</option>
+      {% for c in options.countries %}<option {% if params.country == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    <details class="e2c-menu">
+      <summary class="e2c-btn{% if more_open %} is-set{% endif %}"><i class="fas fa-sliders"></i> More</summary>
+      <div class="e2c-menu-panel e2c-more-panel">
+        <label class="e2c-field"><span>Region</span><select class="e2c-select" name="region"><option value="">Any</option>
+          {% for r in options.regions %}<option {% if params.region == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+        <label class="e2c-field"><span>Month</span><select class="e2c-select" name="month"><option value="">Any</option>
+          {% for m in options.months %}<option {% if params.month == m %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></label>
+        <label class="e2c-field"><span>Open / closed</span><select class="e2c-select" name="final"><option value="">Any</option>
+          <option {% if params.final == 'Open' %}selected{% endif %}>Open</option>
+          <option {% if params.final == 'Closed' %}selected{% endif %}>Closed</option></select></label>
+      </div>
+    </details>
+    {% if my_teams and not mine %}<a class="e2c-btn e2c-btn-ghost" href="?tab=orders&amp;mine=1" title="Open lines owned by {{ my_teams|join:', ' }}"><i class="fas fa-user-clock"></i> Mine</a>{% endif %}
+    <button type="submit" hidden>Apply</button>
+    <span class="e2c-toolbar-end e2c-count"><b>{{ total|cell }}</b>&nbsp;line{{ total|pluralize }}</span>
+  </form>
+
+  {% if chips %}
+  <div class="e2c-fchips">
+    {% for c in chips %}<span class="e2c-fchip">{{ c.label }}: <b>{{ c.value }}</b><a href="{{ c.url }}" aria-label="Remove {{ c.label }}">&times;</a></span>{% endfor %}
+    <a class="e2c-fchips-clear" href="?tab=orders">Clear all</a>
+  </div>
+  {% endif %}
+
+  <div class="e2c-card e2c-card--flush">
+    {% if total %}
+    <div class="e2c-table-wrap">
+      <table class="e2c-table e2c-lines">
+        <thead><tr><th>Status</th><th>Order</th><th>Customer</th><th>Material</th><th class="num">Qty</th><th>Latest</th><th>Owner</th><th class="num" title="Days open">Age</th></tr></thead>
+        <tbody>
+          {% for o in page %}
+          <tr class="is-clickable{% if o.age_level %} e2c-age-{{ o.age_level }}{% endif %}" data-e2c-line="{% url 'e2c:run_line' run.pk o.pk %}" tabindex="0">
+            <td><span class="e2c-step e2c-tone--{{ o.step|line_stage }}" title="{{ o.reason }}">{{ o.status }}</span></td>
+            <td><span class="e2c-c-main">{{ o.order_number }}</span><span class="e2c-c-sub">{{ o.order_date|cell }}</span></td>
+            <td><span class="e2c-c-main e2c-clip" title="{{ o.sold_to_name|default:'' }}">{{ o.sold_to_name|default:"—" }}</span><span class="e2c-c-sub">{{ o.country|default:"" }}</span></td>
+            <td><span class="e2c-c-main">{{ o.sap_code }}</span><span class="e2c-c-sub" title="{{ o.description|default:'' }}">{{ o.description|default:"" }}</span></td>
+            <td class="num"><span class="e2c-c-main">{{ o.order_qty|cell }}</span>{% if o.pending_qty %}<span class="e2c-c-sub">{{ o.pending_qty|cell }} pending</span>{% endif %}
+              {% if o.split %}<span class="e2c-c-sub e2c-split">{{ o.split|join:" · " }}</span>{% endif %}</td>
+            <td><span class="e2c-c-main">{{ o.latest }}</span><span class="e2c-c-sub">{{ o.latest_date|cell }}</span></td>
+            <td class="e2c-dim">{{ o.owner }}</td>
+            <td class="num">{% if o.age is not None %}<span class="e2c-age{% if o.age_level %} e2c-age--{{ o.age_level }}{% endif %}">{{ o.age }}d</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="e2c-grid-bar"><span class="e2c-count">{{ page.start_index }}–{{ page.end_index }} of <b>{{ total|cell }}</b> · click a line for its journey</span>
+      {% include 'export_e2c/_pager.html' %}</div>
+    {% else %}
+    <div class="e2c-empty"><i class="fas fa-magnifying-glass"></i><b>No order lines match</b><br><a href="?tab=orders">Clear the filters</a></div>
+    {% endif %}
+  </div>
+
+  {% else %}
+  {# ═══════════════════════════════ SHIPMENTS ═══════════════════════════════ #}
+  <div class="e2c-stagebar">
+    <a class="e2c-stagechip e2c-stagechip--all{% if not stage %} is-active{% endif %}" href="?tab=shipments{% if nav_query %}&amp;{{ nav_query }}{% endif %}">All <b>{{ all_count|cell }}</b></a>
+    {% for s in stages %}
+    <a class="e2c-stagechip e2c-tone--{{ s.key }}{% if stage == s.key %} is-active{% endif %}{% if not s.n %} is-empty{% endif %}"
+       href="?tab=shipments{% if nav_query %}&amp;{{ nav_query }}{% endif %}&amp;stage={{ s.key }}">{{ s.label }} <b>{{ s.n|cell|default:"0" }}</b></a>
+    {% endfor %}
+  </div>
+
+  <form method="get" class="e2c-toolbar" data-e2c-autosubmit>
+    <input type="hidden" name="tab" value="shipments">
+    {% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
+    <label class="e2c-search"><i class="fas fa-magnifying-glass"></i>
+      <input class="e2c-input" type="search" name="q" value="{{ q }}" placeholder="Search invoice, AWB, SO, consignee…" aria-label="Search"></label>
+    <select class="e2c-select{% if params.status %} is-set{% endif %}" name="status" aria-label="Merigate status"><option value="">Any Merigate status</option>
+      {% for s in options.statuses %}<option {% if params.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    <select class="e2c-select{% if params.country %} is-set{% endif %}" name="country" aria-label="Country"><option value="">Any country</option>
+      {% for c in options.countries %}<option {% if params.country == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    <details class="e2c-menu">
+      <summary class="e2c-btn{% if params.vertical or params.linked %} is-set{% endif %}"><i class="fas fa-sliders"></i> More</summary>
+      <div class="e2c-menu-panel e2c-more-panel">
+        <label class="e2c-field"><span>Vertical</span><select class="e2c-select" name="vertical"><option value="">Any</option>
+          {% for v in options.verticals %}<option {% if params.vertical == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+        <label class="e2c-field"><span>Order lines</span><select class="e2c-select" name="linked"><option value="">Any</option>
+          <option value="yes" {% if params.linked == 'yes' %}selected{% endif %}>Tied to an order line</option>
+          <option value="no" {% if params.linked == 'no' %}selected{% endif %}>Not in this order dump</option></select></label>
+      </div>
+    </details>
+    <label class="e2c-check"><input type="checkbox" name="overdue" value="1" {% if params.overdue == '1' %}checked{% endif %}> ETA passed</label>
+    <button type="submit" hidden>Apply</button>
+    <span class="e2c-toolbar-end e2c-count"><b>{{ total|cell }}</b>&nbsp;shipment{{ total|pluralize }}</span>
+  </form>
+
+  {% if chips %}
+  <div class="e2c-fchips">
+    {% for c in chips %}<span class="e2c-fchip">{{ c.label }}: <b>{{ c.value }}</b><a href="{{ c.url }}" aria-label="Remove {{ c.label }}">&times;</a></span>{% endfor %}
+    <a class="e2c-fchips-clear" href="?tab=shipments">Clear all</a>
+  </div>
+  {% endif %}
+
+  <div class="e2c-card e2c-card--flush">
+    {% if total %}
+    <div class="e2c-table-wrap">
+      <table class="e2c-table">
+        <thead><tr><th>Where it is</th><th>Invoice</th><th>Consignee</th><th>AWB</th><th>Dispatched</th><th>ETA</th><th>Arrived</th><th class="num">Days</th><th>Order lines</th></tr></thead>
+        <tbody>
+          {% for s in page %}
+          <tr{% if s.overdue %} class="e2c-age-alert"{% endif %}>
+            <td><span class="e2c-step e2c-tone--{{ s.stage }}">{{ s.stage_label }}</span><span class="e2c-c-sub">{{ s.status_label|default:"—" }}</span></td>
+            <td><span class="e2c-c-main">{{ s.invoice_no }}</span><span class="e2c-c-sub">{{ s.invoice_date|cell }}</span></td>
+            <td><span class="e2c-c-main e2c-clip" title="{{ s.consignee_name|default:'' }}">{{ s.consignee_name|default:"—" }}</span>
+              <span class="e2c-c-sub">{{ s.country|default:"" }}{% if s.vertical %} · {{ s.vertical }}{% endif %}</span></td>
+            <td><span class="e2c-c-main">{{ s.awb_no|default:"—" }}</span><span class="e2c-c-sub e2c-clip" title="{{ s.forwarder|default:'' }}">{{ s.forwarder|default:"" }}</span></td>
+            <td>{{ s.dispatch_date|cell|default:"—" }}</td>
+            <td>{{ s.eta_now|cell|default:"—" }}{% if s.overdue %}<span class="e2c-tag e2c-tag--bad">passed</span>{% elif s.revised_eta %}<span class="e2c-tag e2c-tag--muted" title="Revised ETA">rev.</span>{% endif %}</td>
+            <td>{{ s.actual_arrival|cell|default:"—" }}</td>
+            <td class="num" title="{{ s.days_label }}">{{ s.days|default_if_none:"" }}</td>
+            <td>{% if s.link %}<a href="?tab=orders&amp;q={% if s.link.orders|length == 1 %}{{ s.link.orders.0|urlencode }}{% else %}{{ s.invoice_no|urlencode }}{% endif %}" title="Order {{ s.link.orders|join:', ' }}">{{ s.link.lines }} line{{ s.link.lines|pluralize }}</a>
+              {% else %}<span class="e2c-tag e2c-tag--muted" title="Not in this dashboard's All Order Dump / billing">not in dump</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="e2c-grid-bar"><span class="e2c-count">{{ page.start_index }}–{{ page.end_index }} of <b>{{ total|cell }}</b></span>
+      {% include 'export_e2c/_pager.html' %}</div>
+    {% else %}
+    <div class="e2c-empty"><i class="fas fa-magnifying-glass"></i><b>No shipments match</b><br><a href="?tab=shipments">Clear the filters</a></div>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<dialog class="e2c-modal" id="e2cLine" aria-label="Order line">
+  <div class="e2c-modal-head">
+    <h3 data-e2c-line-title>Order line</h3>
+    <button type="button" class="e2c-modal-close" data-close aria-label="Close">&times;</button>
+  </div>
+  <div class="e2c-modal-body" data-e2c-line-body><div class="e2c-empty"><i class="fas fa-spinner fa-spin"></i>Loading…</div></div>
+</dialog>
+{% include 'export_e2c/_confirm.html' %}
+{% endblock %}
+
+{% block extra_js %}
+{% if tab == 'insights' or tab == 'dashboard' %}<script src="{% static 'lib/highcharts/highcharts.js' %}"></script>{% endif %}
+<script src="{% static 'js/export_e2c/e2c.js' %}"></script>
+{% if tab == 'insights' %}<script>E2E.e2eDashboard(JSON.parse(document.getElementById('e2cChart').textContent));</script>{% endif %}
+{% if tab == 'dashboard' %}<script>E2E.summaryDashboard(JSON.parse(document.getElementById('e2cChart').textContent));</script>{% endif %}
+{% endblock %}

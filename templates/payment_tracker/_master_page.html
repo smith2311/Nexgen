@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% comment %}
+Shared skeleton for the Payment Tracker's master screens.
+
+One form above one table. Including pages fill three blocks: `master_fields`
+(the form's inputs, grouped as the screen wants them), `master_head` and
+`master_row`. Keeping the chrome here means the two masters cannot drift apart
+in the one place a person switching between them would notice.
+{% endcomment %}
+{% load static %}
+
+{% block title %}{{ master_title }} · Payment Tracker{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'payment_tracker/css/payment_tracker.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="pt-page">
+  <header class="pt-header">
+    <div class="pt-heading">
+      <p class="pt-eyebrow">GLOBAL SCM · PAYMENT TRACKER MASTER</p>
+      <h1>{{ master_title }}</h1>
+      <p class="pt-subtitle">{{ master_subtitle }}</p>
+    </div>
+    <a class="pt-button pt-button-quiet" href="{% url 'payment_tracker:home' %}">
+      <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to dashboard
+    </a>
+  </header>
+
+  {% if messages %}
+  <div class="pt-messages" role="status">
+    {% for message in messages %}<div class="pt-message pt-message-{{ message.tags }}">{{ message }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
+  {% block master_notice %}{% endblock %}
+
+  <section class="pt-section" aria-labelledby="ptMasterForm">
+    <div class="pt-section-heading">
+      <div>
+        <h2 id="ptMasterForm">{% if editing %}EDIT {{ master_noun|upper }}{% else %}ADD {{ master_noun|upper }}{% endif %}</h2>
+        <p>{% if editing %}Changing &ldquo;{{ editing }}&rdquo;. Every field can be edited.{% else %}{{ master_form_hint }}{% endif %}</p>
+      </div>
+      {% if editing %}
+      <a class="pt-button pt-button-quiet" href="{{ master_route }}">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel edit
+      </a>
+      {% endif %}
+    </div>
+
+    <form method="post" class="pt-master-form" novalidate>
+      {% csrf_token %}
+      {% if editing %}<input type="hidden" name="pk" value="{{ editing.pk }}">{% endif %}
+
+      {% if form.non_field_errors %}
+      <div class="pt-form-errors">{{ form.non_field_errors }}</div>
+      {% endif %}
+
+      {% block master_fields %}{% endblock %}
+
+      <div class="pt-form-actions">
+        <button type="submit" class="pt-button">
+          <i class="fa-solid fa-check" aria-hidden="true"></i>
+          {% if editing %}Save changes{% else %}Add {{ master_noun }}{% endif %}
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="pt-section" aria-labelledby="ptMasterList">
+    <div class="pt-section-heading">
+      <div><h2 id="ptMasterList">{{ master_list_title }}</h2><p>{{ master_list_hint }}</p></div>
+      <span class="pt-row-count">{{ rows|length }} {% if rows|length == 1 %}{{ master_noun }}{% else %}{{ master_noun_plural }}{% endif %}</span>
+    </div>
+    {% if rows %}
+    <div class="pt-table-scroll">
+      <table class="pt-table pt-summary-table">
+        <thead><tr>{% block master_head %}{% endblock %}</tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr{% if not row.is_active %} class="pt-row-inactive"{% endif %}>
+            {% block master_row %}{% endblock %}
+            <td class="pt-master-actions">
+              <a class="pt-button pt-button-quiet" href="?edit={{ row.pk }}#ptMasterForm">
+                <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit
+              </a>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="pk" value="{{ row.pk }}">
+                <input type="hidden" name="action" value="toggle">
+                <button type="submit" class="pt-button pt-button-quiet">
+                  {% if row.is_active %}Deactivate{% else %}Activate{% endif %}
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="pt-empty">{{ master_empty }}</div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,102 @@
+{% comment %}
+ Supporting Documents card. A partial because the upload/delete endpoints
+   re-render it on their own after an AJAX call: swapping only this card leaves
+   the unsaved Part B form above it, and the scroll position, untouched.
+{% endcomment %}
+<div class="wf-card" id="docsCard">
+  <div class="wf-card-hd">
+    <i class="fas fa-file-pdf"></i> Supporting Documents
+    <span class="wf-card-act wf-muted" style="font-size:11.5px">
+      PDF only &middot; max {{ max_upload_mb }} MB each &middot;
+      up to {{ max_files_per_type }} per type
+    </span>
+  </div>
+  <div class="wf-card-body">
+    <div class="wf-doc-grid">
+      {% for slot in doc_slots %}
+      <div class="wf-doc {% if slot.docs %}has{% else %}missing{% endif %}"
+           data-doc-slot="{{ slot.key }}" data-label="{{ slot.label }}"
+           data-count="{{ slot.docs|length }}">
+        <div class="wf-doc-hd">
+          <i class="fas {% if slot.docs %}fa-file-circle-check{% else %}fa-file-circle-exclamation{% endif %}"></i>
+          <span>{{ slot.label }}</span>
+          {% if slot.docs %}
+            <span class="wf-pill green">{{ slot.docs|length }} file{{ slot.docs|pluralize }}</span>
+          {% else %}
+            <span class="wf-pill red">Required</span>
+          {% endif %}
+        </div>
+
+        <div class="wf-doc-body">
+          {% for doc in slot.docs %}
+          <div class="wf-doc-file">
+            <a href="{{ doc.file.url }}" target="_blank" rel="noopener"
+               class="wf-doc-name" title="{{ doc.original_name }}">
+              {{ doc.original_name }}
+            </a>
+            <small>{{ doc.size_bytes|filesizeformat }} &middot;
+              uploaded {{ doc.created_at|date:"d M Y, H:i" }}
+              {% if doc.rectification_round %}
+                &middot; round {{ doc.rectification_round }}
+              {% endif %}
+            </small>
+            <div class="wf-doc-actions">
+              {% comment %}
+ Opened in a new tab rather than embedded: there is no PDF
+                 viewer component on this platform, and the browser's own
+                 viewer is better than one we would have to build.
+              {% endcomment %}
+              <a class="wf-btn" href="{{ doc.file.url }}" target="_blank" rel="noopener">
+                <i class="fas fa-eye"></i> View
+              </a>
+              {% if permissions.can_edit_part_b %}
+              <button type="button" class="wf-btn wf-doc-replace"
+                      data-doc="{{ slot.key }}" data-replace="{{ doc.pk }}">
+                <i class="fas fa-arrows-rotate"></i> Replace
+              </button>
+              <form method="post" action="{% url 'epcg:document_delete' req.pk doc.pk %}"
+                    class="wf-doc-del-form" style="display:inline">
+                {% csrf_token %}
+                <button type="submit" class="wf-btn wf-btn-danger"
+                        onclick="return confirm('Remove this {{ slot.label }} file?')">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          {% empty %}
+            {% if not permissions.can_edit_part_b %}
+            <small class="wf-muted">Not uploaded.</small>
+            {% endif %}
+          {% endfor %}
+
+          {% if permissions.can_edit_part_b and slot.can_add %}
+          <button type="button"
+                  class="wf-btn {% if not slot.docs %}wf-btn-primary{% endif %} wf-doc-add"
+                  data-doc="{{ slot.key }}">
+            <i class="fas fa-upload"></i>
+            {% if slot.docs %}Add more PDFs{% else %}Upload PDFs{% endif %}
+          </button>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if superseded %}
+    <details class="wf-superseded">
+      <summary>{{ superseded|length }} superseded upload{{ superseded|pluralize }}</summary>
+      <ul>
+        {% for d in superseded %}
+        <li>
+          <a href="{{ d.file.url }}" target="_blank" rel="noopener">{{ d.original_name }}</a>
+          <small>{{ d.get_doc_type_display }} &middot; round {{ d.rectification_round }}
+            &middot; {{ d.created_at|date:"d M Y, H:i" }}</small>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </div>
+</div>

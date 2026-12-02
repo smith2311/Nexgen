@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+Vendor Master and Category Master, for either purchase register — one page,
+described by `spec` from views_pages.MASTER_KINDS and scoped by `module`.
+
+The same frame as the User Master (master_page header, Grocery's filter bar and
+table, the shared modal component), without the bulk-upload tabs: these lists
+are short, and "Load from records" fills a fresh one from the register in one
+click. Opened with ?new=1 — the "Vendor Master (Create)" card — the Add form
+opens on arrival.
+{% endcomment %}
+
+{% block title %}{{ spec.title }} — {{ group.title }}{% endblock %}
+{% block page_title %}{{ spec.title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/grocery_stock/grocery.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+
+{{ columns|json_script:"gsp-columns" }}
+<script>
+  const GSP_MM = {
+    apiBase: "{{ api_url }}",
+    module:  "{{ module }}",
+    noun:    "{{ spec.noun|escapejs }}",
+    // Quoted, then compared, so the block is valid JavaScript to the editor
+    // before Django fills it in.
+    canSeed: "{{ can_seed|yesno:'true,false' }}" === "true",
+    columns: JSON.parse(document.getElementById('gsp-columns').textContent),
+  };
+</script>
+
+<div class="lm-page gs-master gs-master-wide gsp-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{{ back_url }}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        {{ group.title }}
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="{{ spec.icon }}"></i> {{ spec.title }}</h1>
+          <p>{{ group.title }} — {% if kind == 'category' %}the valid Category Heads{% if module == 'domestic' %}; every upload is checked against this list{% endif %}{% else %}the suppliers on this register{% endif %}.</p>
+        </div>
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statTotal">—</div>
+            <div class="lm-hstat-lbl">Total</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+    <div class="gs-filter-bar">
+      <div class="gs-search-wrap">
+        <i class="fas fa-search"></i>
+        <input type="text" id="gspSearch" autocomplete="off" aria-label="{{ spec.search }}"
+               placeholder="{{ spec.search }}">
+        <button type="button" class="gs-search-clear" id="gspSearchClear"
+                title="Clear search" hidden>&times;</button>
+      </div>
+    </div>
+
+    <div class="gs-actions-bar">
+      <div class="gs-actions-left">
+        <button class="btn btn-navy btn-sm" id="gspAddBtn">
+          <i class="fas fa-plus"></i> Add {{ spec.noun }}
+        </button>
+        {% if can_seed %}
+        <button class="btn btn-green btn-sm" id="gspSeedBtn" title="{{ spec.seed_note }}">
+          <i class="fas fa-wand-magic-sparkles"></i> Load from records
+        </button>
+        {% endif %}
+        <button class="btn btn-ghost btn-sm" id="gspRefreshBtn">
+          <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+      </div>
+      <div class="gs-actions-right">
+        <select id="gspPerPage" class="gs-select-sm" title="Rows per page" aria-label="Rows per page">
+          <option value="25">25 / page</option>
+          <option value="50" selected>50 / page</option>
+          <option value="100">100 / page</option>
+        </select>
+        <div class="gs-record-count" id="gspRecordCount">Loading…</div>
+      </div>
+    </div>
+
+    <div class="gs-tbl-wrap">
+      <table class="gs-tbl">
+        <thead id="gspTblHead"><tr><th scope="col">Loading…</th></tr></thead>
+        <tbody id="gspTblBody">
+          <tr><td class="gs-loading"><span class="gs-spinner"></span> Loading…</td></tr>
+        </tbody>
+      </table>
+      <div class="gs-pagi">
+        <div class="gs-pagi-info" id="gsPagiInfo">—</div>
+        <div class="gs-pagi-btns" id="gsPagiBtns"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ ADD / EDIT MODAL ═══ -->
+<div class="lmodal-overlay" id="gspEditOverlay">
+  <form class="lmodal gs-modal-edit" id="gspEditForm" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="{{ spec.icon }}"></i></div>
+      <div>
+        <h3 id="gspModalTitle">Add {{ spec.noun }}</h3>
+        <p>{{ group.title }}</p>
+      </div>
+      <button type="button" class="lmodal-x" id="gspModalClose" aria-label="Close">&times;</button>
+    </div>
+    <div class="lmodal-body">
+      <div class="alert-banner error" id="gspFormError" hidden>
+        <i class="fas fa-circle-exclamation"></i>
+        <span id="gspFormErrorText"></span>
+      </div>
+      <div class="form-grid" id="gspFormGrid"></div>
+    </div>
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" id="gspCancelBtn">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="gspSaveBtn">
+        <i class="fas fa-save"></i> Save
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- ═══ DELETE MODAL ═══ -->
+<div class="lmodal-overlay" id="gspDeleteOverlay">
+  <div class="lmodal">
+    <div class="lmodal-hdr">
+      <div class="lmodal-icon"><i class="fas fa-trash"></i></div>
+      <div>
+        <h3>Confirm Removal</h3>
+        <p>The entry is archived, not erased</p>
+      </div>
+    </div>
+    <div class="lmodal-body">
+      <div class="lmodal-record" id="gspDeleteRecord"></div>
+    </div>
+    <div class="lmodal-footer">
+      <button class="btn btn-ghost" id="gspDeleteCancel">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+      <button class="btn btn-red" id="gspDeleteConfirm">
+        <i class="fas fa-trash"></i> Remove
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="lm-toast" id="gsToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/grocery_stock/grocery_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_module_master.js' %}"></script>
+{% endblock %}

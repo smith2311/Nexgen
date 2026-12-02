@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}3 Way Reconciliation{% endblock %}
+{% block page_title %}3 Way Reconciliation{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}">
+{% include "reconciliation/_tailwind.html" %}
+{% endblock %}
+
+{% comment %}
+The module's front door. Material Rework's dashboard is the reference for the
+tiling here: a wide card, a solid colour chip on the left, the name and one
+line of explanation beside it — so the two modules read as the same product.
+
+The measurements are taken from static/css/material-rework/dashboard.css
+rather than guessed: 54px chip, 18px gap, 22px padding, 130px minimum height,
+a 260px minimum column and a 1080px cap on the grid. Each tile keeps its own
+accent colour, which is what makes a row of them scannable.
+
+The geometry is Material Rework's; the colour and type are the platform's.
+Radius, shadow and chip treatment follow .card and .app-icon in
+static/css/modern-ui.css - 1rem corners, pure black shadows (a tinted one
+reads as a coloured glow next to every other card in NexGen) and the
+linear-gradient(135deg) chip the .icon-* variants use. Each tile still keeps
+its own accent, but drawn from the platform's semantic ramp: brand, warning,
+success, info.
+
+`rc-portal-page` is deliberately gone from the wrapper — it drove the old grid
+in recon.css. `rc-app` stays for the page background.
+{% endcomment %}
+
+{% block content %}
+<main class="rc-app rc-tw">
+  <div class="p-5 sm:p-8">
+
+    {# The module's shared back control — same component on all eleven screens. #}
+    {% url 'landing_page' as back_url %}
+    {% include "reconciliation/_back.html" with back_url=back_url back_label="All applications" %}
+
+    <header class="mb-7">
+      <h1 class="flex items-center gap-3 text-[2.2rem] font-extrabold text-gray-900 leading-tight">
+        <i class="fas fa-scale-balanced text-brand-600"></i>
+        3 Way Reconciliation
+      </h1>
+      <p class="mt-2 text-base text-gray-600">Choose the workspace you need for GSTR-1, E-Invoice and E-Way Bill reconciliation.</p>
+    </header>
+
+    <section aria-label="Reconciliation workspaces"
+             class="grid gap-5 max-w-[1080px] grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
+
+      <a href="{% url 'reconciliation:records' %}"
+         class="group relative flex items-center gap-[18px] min-h-[130px] p-[22px] bg-white border border-gray-200 rounded-xl shadow-md hover:border-brand-600 hover:shadow-lg hover:-translate-y-0.5 transition">
+        <span class="shrink-0 w-[54px] h-[54px] rounded-xl bg-gradient-to-br from-brand-600 to-accent-500 text-white text-[1.4rem] flex items-center justify-center">
+          <i class="fas fa-scale-balanced"></i>
+        </span>
+        <span>
+          <strong class="block text-[1.15rem] font-extrabold text-gray-800 mb-1.5">Reconciliation</strong>
+          <span class="block text-[15px] leading-relaxed text-gray-600">Upload, compare, review exceptions, view filing summaries and month-wise history.</span>
+        </span>
+      </a>
+
+      {% if recon_perms.admin %}
+      <a href="{% url 'reconciliation:master_data' %}"
+         class="group relative flex items-center gap-[18px] min-h-[130px] p-[22px] bg-white border border-gray-200 rounded-xl shadow-md hover:border-amber-500 hover:shadow-lg hover:-translate-y-0.5 transition">
+        <span class="shrink-0 w-[54px] h-[54px] rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 text-white text-[1.4rem] flex items-center justify-center">
+          <i class="fas fa-database"></i>
+        </span>
+        <span>
+          <strong class="block text-[1.15rem] font-extrabold text-gray-800 mb-1.5">Master Data</strong>
+          <span class="block text-[15px] leading-relaxed text-gray-600">Manage verticals, billing types, sales types and reason rules.</span>
+        </span>
+      </a>
+
+      <a href="{% url 'reconciliation:recon_users' %}"
+         class="group relative flex items-center gap-[18px] min-h-[130px] p-[22px] bg-white border border-gray-200 rounded-xl shadow-md hover:border-green-500 hover:shadow-lg hover:-translate-y-0.5 transition">
+        <span class="shrink-0 w-[54px] h-[54px] rounded-xl bg-gradient-to-br from-green-500 to-green-700 text-white text-[1.4rem] flex items-center justify-center">
+          <i class="fas fa-user-shield"></i>
+        </span>
+        <span>
+          <strong class="block text-[1.15rem] font-extrabold text-gray-800 mb-1.5">Admin Panel</strong>
+          <span class="block text-[15px] leading-relaxed text-gray-600">Grant, scope, audit, revoke and restore module access.</span>
+        </span>
+      </a>
+      {% endif %}
+
+      {% comment %}
+      Activity is its own check, not nested inside the admin one as it used to
+      be. A Django superuser is always an admin in this module
+      (roles.role_of), so the set of people who see this tile is unchanged —
+      but it now says what it actually depends on.
+      {% endcomment %}
+      {% if recon_perms.superadmin %}
+      <a href="{% url 'reconciliation:activity_log' %}"
+         class="group relative flex items-center gap-[18px] min-h-[130px] p-[22px] bg-white border border-gray-200 rounded-xl shadow-md hover:border-blue-500 hover:shadow-lg hover:-translate-y-0.5 transition">
+        <span class="shrink-0 w-[54px] h-[54px] rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-white text-[1.4rem] flex items-center justify-center">
+          <i class="fas fa-clock-rotate-left"></i>
+        </span>
+        <span>
+          <strong class="block text-[1.15rem] font-extrabold text-gray-800 mb-1.5">Activity</strong>
+          <span class="block text-[15px] leading-relaxed text-gray-600">Who uploaded what, who changed whose access, and when.</span>
+        </span>
+      </a>
+      {% endif %}
+
+    </section>
+  </div>
+</main>
+{% endblock %}

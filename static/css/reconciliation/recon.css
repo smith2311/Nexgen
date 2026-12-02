@@ -1,0 +1,3521 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   GST Reconciliation — GSTR-1 · E-Invoice · E-Way Bill
+   Shares the palette and rhythm of the Grocery / Logistics / VAT modules so
+   the module does not read as a bolt-on. Everything is prefixed rc- and
+   scoped under .rc-app, so nothing here can leak into another screen.
+
+   The table is the point of this module: a filing team lives in it for hours
+   at a time. So it gets the sticky header, the monospaced money column, the
+   quiet row striping and the tight vertical rhythm, and everything else is
+   deliberately calmer than it.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* The drawer, the modals and the toast stack are rendered into base.html's
+   `extra_modals` block, which sits OUTSIDE `<main>` and therefore outside
+   `.rc-app`. Custom properties inherit down the tree, so declaring the tokens
+   on `.rc-app` alone would leave every one of those panels resolving
+   `var(--rc-blue)` to nothing — invisible borders, black-on-black text. They
+   are declared on each root instead; only the page frame's own layout
+   properties below belong to `.rc-app`.
+
+   `.rc-export-overlay` was missing from this list, and that is exactly the
+   failure the comment above warns about: every `var(--rc-*)` in its rules was
+   invalid at computed-value time, so `background: var(--rc-surface)` fell back
+   to `transparent` and the filing-summary progress card rendered as floating
+   text with the pivot table showing straight through it.
+   `.rc-cell-overlay` is listed for the same reason — its own rules happen to
+   use literal colours today, but it renders from the same block.
+   `.rc-export-choice` (the export dialog) and `.rc-job-panel` also sit
+   outside .rc-app; without the tokens the dialog's Download button was white
+   text on no background, and its dropdowns lost their borders. */
+.rc-app,
+.rc-scrim,
+.rc-drawer,
+.rc-modal,
+.rc-toasts,
+.rc-confirm-dialog,
+.rc-export-overlay,
+.rc-export-choice,
+.rc-job-panel,
+.rc-cell-overlay {
+    --rc-navy:      #111827;
+    --rc-blue:      #0076c8;
+    --rc-blue-mid:  #00a0e3;
+    --rc-blue-lt:   #e8f4fd;
+    --rc-purple:    #005a9e;
+    --rc-purple-lt: #d0e9fb;
+    --rc-teal:      #00b5e2;
+    --rc-teal-lt:   #d9f6fd;
+    --rc-amber:     #b45309;
+    --rc-amber-lt:  #fef3c7;
+    --rc-red:       #dc2626;
+    --rc-red-lt:    #fee2e2;
+    --rc-green:     #16a34a;
+    --rc-green-lt:  #dcfce7;
+
+    --rc-text:      #1f2937;
+    --rc-text-2:    #4b5563;
+    --rc-muted:     #6b7280;
+    --rc-bg:        transparent;
+    --rc-surface:   #ffffff;
+    --rc-surface-2: #f9fafb;
+    --rc-border:    #e5e7eb;
+    --rc-border-md: #d1d5db;
+
+    --rc-radius:    16px;
+    --rc-radius-sm: 12px;
+    --rc-shadow:    0 2px 4px rgba(0, 0, 0, .06)   ;
+    --rc-shadow-lg: 0 10px 25px rgba(0, 0, 0, .1)    ;
+
+    --rc-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.rc-app {
+    background: var(--rc-bg);
+    color: var(--rc-text);
+    min-height: 100vh;
+    /* 16px, matching the platform's own body size. This module is read all day
+       against dense numeric tables, and every earlier step down — 14, then 15 —
+       dragged every rem-sized label down with it. */
+    font-size: 16px;
+}
+
+/* The browser's `[hidden] { display: none }` lives in the UA stylesheet, so
+   ANY author rule setting `display` on the same element beats it — and this
+   file sets `display` on several elements that are shown and hidden with the
+   attribute (`.rc-modal` is `grid`, `.rc-drop-file` is `inline-block`).
+   Restate the rule at author origin, for the page and for the panels that
+   live outside it. */
+.rc-app [hidden],
+.rc-drawer [hidden],
+.rc-modal [hidden],
+.rc-modal[hidden],
+#rcDrawerHost[hidden] { display: none !important; }
+
+.rc-app *, .rc-app *::before, .rc-app *::after,
+.rc-drawer *, .rc-drawer *::before, .rc-drawer *::after,
+.rc-modal *, .rc-modal *::before, .rc-modal *::after { box-sizing: border-box; }
+
+
+/* ── page frame ───────────────────────────────────────────────────────── */
+
+.rc-header {
+    background: linear-gradient(135deg, var(--rc-blue) 0%, var(--rc-teal) 100%);
+    color: #fff;
+    padding: 14px 0 18px;
+}
+
+.rc-header-inner,
+.rc-inner {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 0 24px;
+}
+
+.rc-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: rgba(255, 255, 255, .88);
+    text-decoration: none;
+    font-size: .875rem;
+    font-weight: 600;
+    letter-spacing: .3px;
+    margin-bottom: 8px;
+    transition: color .15s;
+}
+.rc-back:hover { color: #fff; text-decoration: none; }
+
+.rc-header-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.rc-header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -.2px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.rc-header h1 i { opacity: .85; font-size: 1.125rem; }
+
+.rc-header p {
+    margin: 3px 0 0;
+    color: rgba(255, 255, 255, .85);
+    font-size: .9375rem;
+}
+
+.rc-header-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.rc-inner { padding-top: 16px; padding-bottom: 48px; }
+
+/* The header sits behind the tiles, which overlap it — a small thing that
+   stops the page reading as two disconnected slabs. */
+.rc-kpis { margin-top: -22px; }
+
+
+/* ── buttons ──────────────────────────────────────────────────────────── */
+
+.rc-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+    min-height: 38px;
+    border-radius: var(--rc-radius-sm);
+    border: 1px solid var(--rc-border);
+    background: #f3f4f6;
+    color: var(--rc-text);
+    font-size: .9375rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .15s, border-color .15s, transform .08s, box-shadow .15s;
+}
+.rc-btn:hover:not(:disabled) {
+    background: var(--rc-border);
+    border-color: var(--rc-border-md);
+    color: var(--rc-text);
+    text-decoration: none;
+}
+.rc-btn:active:not(:disabled) { transform: translateY(1px); }
+.rc-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.rc-btn-primary {
+    background: linear-gradient(135deg, var(--rc-blue), var(--rc-purple));
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .08);
+}
+.rc-btn-primary:hover:not(:disabled) {
+    background: var(--rc-purple);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: var(--rc-shadow-lg);
+    transform: translateY(-1px);
+}
+.rc-btn-primary:active:not(:disabled) {
+    transform: translateY(0);
+    box-shadow: var(--rc-shadow);
+}
+
+/* Written as `.rc-btn.rc-btn-success` for the same reason as the ghost below:
+   the surface pass at the end of this file restates `.rc-btn`'s background and
+   colour, and at equal specificity that later rule won, flattening the green
+   Save button back to the grey secondary face. */
+.rc-btn.rc-btn-success {
+    background: linear-gradient(135deg, #15803d, var(--rc-green));
+    border-color: transparent;
+    color: #fff;
+}
+.rc-btn.rc-btn-success:hover:not(:disabled) { color: #fff; background: #15803d; }
+
+.rc-btn-danger { color: var(--rc-red); border-color: rgba(220, 38, 38, .28); }
+.rc-btn-danger:hover:not(:disabled) {
+    background: var(--rc-red-lt);
+    border-color: var(--rc-red);
+    color: #b91c1c;
+}
+
+/* Only ever used inside .rc-header, i.e. on the Meril gradient — white on a
+   10% white veil over #0076c8. A contrast checker that cannot see the header
+   behind it will report this as white-on-white; it is not. The veil is carried
+   to 18% and the border to 38% because the header is lighter than the navy
+   slab this started on, and 10% white over blue is not a visible edge.
+
+   Written as `.rc-btn.rc-btn-ghost` because the surface pass at the end of this
+   file restates `.rc-btn`'s background and colour; at equal specificity that
+   later rule won, and these were rendering as plain grey buttons sitting on the
+   header rather than as the platform's translucent controls on its gradient. */
+.rc-btn.rc-btn-ghost {
+    background: rgba(255, 255, 255, .18);
+    border-color: rgba(255, 255, 255, .38);
+    color: #fff;
+}
+.rc-btn.rc-btn-ghost:hover:not(:disabled) {
+    background: rgba(255, 255, 255, .28);
+    border-color: rgba(255, 255, 255, .55);
+    color: #fff;
+}
+
+.rc-btn-sm { padding: 7px 14px; min-height: 34px; font-size: .875rem; }
+.rc-btn-icon { padding: 10px 12px; }
+
+
+/* ── cards ────────────────────────────────────────────────────────────── */
+
+.rc-card {
+    background: var(--rc-surface);
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius);
+    box-shadow: var(--rc-shadow);
+    margin-bottom: 18px;
+    overflow: hidden;
+}
+
+.rc-card-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--rc-border);
+    background: var(--rc-surface-2);
+}
+
+.rc-card-hdr h2 {
+    margin: 0;
+    font-size: .9rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.rc-card-hdr h2 i { color: var(--rc-blue); }
+
+.rc-card-hdr .rc-sub {
+    margin: 3px 0 0;
+    font-size: .9375rem;
+    color: var(--rc-muted);
+    font-weight: 500;
+}
+
+.rc-card-body { padding: 16px; }
+.rc-card-body.rc-flush { padding: 0; }
+.rc-card-body.rc-tight { padding: 12px 16px; }
+
+.rc-card { margin-bottom: 14px; }
+
+
+/* ── KPI tiles ────────────────────────────────────────── */
+/* Four tiles, each an icon beside a stacked label / figure / hint.
+   The stack is the whole point: label, value and hint are <span>s, and a span
+   is inline, so without an explicit column they ran together as one sentence
+   ("DOCUMENTS 3,732 in the current view") and wrapped wherever the box ended.
+   The grid is laid out in one row on a normal screen and never fewer than two
+   across, so the four never end up as a ragged 3 + 1. */
+
+.rc-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+/* records.html has five tiles — give them an explicit five-across on wide
+   screens so the row never collapses to a ragged 4 + 1. */
+.rc-kpi-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1300px) { .rc-kpi-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 820px)  { .rc-kpi-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px)  { .rc-kpi-5 { grid-template-columns: minmax(0, 1fr); } }
+
+.rc-kpi {
+    background: var(--rc-surface);
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius-sm);
+    box-shadow: var(--rc-shadow);
+    padding: 10px 12px;
+    min-height: 72px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    text-align: left;
+    width: 100%;
+    min-width: 0;
+    font: inherit;
+    /* A link tile must not arrive underlined and blue just because it is an
+       anchor — the filing summary's tiles are links to the filtered grid. */
+    color: var(--rc-text);
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform .12s, box-shadow .15s, border-color .15s;
+}
+.rc-kpi:hover,
+.rc-kpi:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--rc-blue);
+    box-shadow: var(--rc-shadow-lg);
+    color: var(--rc-text);
+    text-decoration: none;
+}
+.rc-kpi:focus-visible { outline: 2px solid var(--rc-blue); outline-offset: 2px; }
+
+/* The applied tile. A ring rather than a fill, so the figure inside keeps the
+   same contrast whether or not it is the one being filtered on. */
+.rc-kpi[aria-pressed="true"] {
+    border-color: var(--rc-blue);
+    box-shadow: 0 0 0 2px var(--rc-blue-lt), var(--rc-shadow);
+}
+
+/* The summary's Documents tile is a plain total, not a filter. */
+.rc-kpi-static { cursor: default; }
+.rc-kpi-static:hover { transform: none; border-color: var(--rc-border); box-shadow: var(--rc-shadow); }
+
+.rc-kpi-icon {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+}
+.rc-kpi-icon.blue  { background: var(--rc-blue-lt);  color: var(--rc-blue); }
+.rc-kpi-icon.green { background: var(--rc-green-lt); color: var(--rc-green); }
+.rc-kpi-icon.amber { background: var(--rc-amber-lt); color: var(--rc-amber); }
+.rc-kpi-icon.red   { background: var(--rc-red-lt);   color: var(--rc-red); }
+
+/* min-width:0 lets the hint below actually truncate instead of forcing the
+   tile wider than its grid column. */
+.rc-kpi-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.rc-kpi-label {
+    display: block;
+    font-size: .8125rem;
+    font-weight: 700;
+    letter-spacing: .55px;
+    text-transform: uppercase;
+    color: var(--rc-muted);
+    line-height: 1.25;
+}
+
+/* The figure shrinks with the column rather than running past the tile's
+   edge. A nine-digit rupee value in a sixth of the row did exactly that, and
+   an overflowing number reads as a broken page, not as a big number. The
+   money tiles also carry a compact figure (64.78 Cr) with the exact one on
+   their tooltip — this is the backstop for everything else. */
+.rc-kpi-value {
+    display: block;
+    font-size: clamp(1.05rem, 1.05vw + .5rem, 1.4rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -.4px;
+    color: var(--rc-text);
+    font-variant-numeric: tabular-nums;
+    margin: 1px 0 0;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* One line, ellipsised. On the Documents tile this carries the active filter
+   description, which can be arbitrarily long — the full text is on the
+   element's title attribute. */
+.rc-kpi-hint {
+    display: block;
+    font-size: .8125rem;
+    line-height: 1.3;
+    color: var(--rc-text-2);
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+    .rc-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 460px) {
+    .rc-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+/* ── upload ───────────────────────────────────────────────────────────── */
+
+.rc-drop {
+    border: 2px dashed rgba(0, 118, 200, .32);
+    border-radius: var(--rc-radius);
+    background: linear-gradient(180deg, var(--rc-blue-lt), #f9fafb);
+    padding: 28px 20px;
+    text-align: center;
+    transition: border-color .15s, background .15s;
+}
+.rc-drop.rc-drag {
+    border-color: var(--rc-blue);
+    background: var(--rc-blue-lt);
+}
+.rc-drop i.rc-drop-icon {
+    font-size: 1.9rem;
+    color: var(--rc-blue);
+    display: block;
+    margin-bottom: 10px;
+}
+.rc-drop h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 700; }
+.rc-drop p { margin: 0 0 16px; font-size: .9375rem; color: var(--rc-text-2); }
+.rc-drop-file {
+    display: inline-block;
+    margin-top: 12px;
+    font-family: var(--rc-mono);
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+}
+
+.rc-modes {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+.rc-mode {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 14px;
+    border: 1px solid var(--rc-border-md);
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface);
+    cursor: pointer;
+    max-width: 320px;
+    text-align: left;
+}
+.rc-mode input { margin-top: 3px; accent-color: var(--rc-blue); }
+.rc-mode:has(input:checked) {
+    border-color: var(--rc-blue);
+    box-shadow: 0 0 0 2px var(--rc-blue-lt);
+}
+.rc-mode b { display: block; font-size: .9375rem; }
+.rc-mode span { font-size: .875rem; color: var(--rc-text-2); }
+
+.rc-note {
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+    background: var(--rc-surface-2);
+    border-left: 3px solid var(--rc-blue);
+    border-radius: 0 var(--rc-radius-sm) var(--rc-radius-sm) 0;
+    padding: 10px 14px;
+    margin: 14px auto 0;
+    max-width: 720px;
+    text-align: left;
+    line-height: 1.55;
+}
+
+/* ── slim upload row ──────────────────────────────────────────────────────
+   One pill-shaped drag/drop zone that doubles as the file-picker row, the
+   mode toggle and the Read button. Keeps every id/name recon.js listens to;
+   the only change is layout. */
+.rc-drop-slim {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    text-align: left;
+    border-width: 1px;
+    border-style: dashed;
+    border-radius: 999px;
+    min-height: 58px;
+}
+.rc-drop-slim .rc-drop-icon {
+    display: inline-flex;
+    margin: 0;
+    font-size: 1.15rem;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #fff;
+    color: var(--rc-blue);
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 34px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+}
+.rc-drop-copy {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    flex: 1 1 180px;
+    min-width: 0;
+}
+.rc-drop-copy strong { font-size: .88rem; font-weight: 700; color: var(--rc-text); }
+.rc-drop-copy span { font-size: .8125rem; color: var(--rc-text-2); margin-top: 1px; }
+.rc-drop-slim .rc-drop-file {
+    margin: 0;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid var(--rc-border);
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rc-mode-inline { display: inline-flex; gap: 4px; background: #fff; border: 1px solid var(--rc-border); border-radius: 999px; padding: 2px; }
+.rc-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: .875rem;
+    color: var(--rc-text-2);
+    cursor: pointer;
+    user-select: none;
+    line-height: 1.2;
+}
+.rc-mode-chip input { accent-color: var(--rc-blue); margin: 0; }
+.rc-mode-chip:has(input:checked) {
+    background: var(--rc-blue-lt);
+    color: var(--rc-blue);
+    font-weight: 700;
+}
+
+.rc-upload-tip {
+    margin-top: 8px;
+    font-size: .875rem;
+    color: var(--rc-text-2);
+    line-height: 1.5;
+}
+.rc-upload-tip summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--rc-text-2);
+    padding: 2px 0;
+    list-style: none;
+}
+.rc-upload-tip summary::-webkit-details-marker { display: none; }
+.rc-upload-tip summary i { margin-right: 6px; color: var(--rc-blue); }
+.rc-upload-tip summary:hover { color: var(--rc-blue); }
+.rc-upload-tip[open] summary { margin-bottom: 4px; }
+.rc-upload-tip p { margin: 0; padding: 8px 12px; background: var(--rc-surface-2); border-left: 3px solid var(--rc-blue); border-radius: 0 var(--rc-radius-sm) var(--rc-radius-sm) 0; }
+
+@media (max-width: 720px) {
+    .rc-drop-slim { border-radius: var(--rc-radius); }
+    .rc-mode-inline { width: 100%; justify-content: center; }
+}
+
+.rc-stale-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 16px;
+    margin: 0 0 16px;
+    color: #7f1d1d;
+    font-size: .875rem;
+}
+.rc-stale-form { margin: 0; }
+
+
+.rc-progress { padding: 4px 0; }
+.rc-track {
+    height: 10px;
+    border-radius: 6px;
+    background: var(--rc-blue-lt);
+    overflow: hidden;
+}
+.rc-bar {
+    height: 100%;
+    width: 2%;
+    border-radius: 6px;
+    background: linear-gradient(135deg, var(--rc-blue), var(--rc-blue-mid));
+    transition: width .3s ease;
+}
+.rc-bar.rc-bar-error { background: var(--rc-red); }
+.rc-progress-line {
+    margin-top: 10px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+}
+.rc-progress-count {
+    font-family: var(--rc-mono);
+    font-weight: 700;
+    color: var(--rc-text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Filing-summary exports can include the full uploaded dump. Keep the page
+   inert while the server builds it and report the actual download percentage
+   once bytes begin arriving. */
+body.rc-export-in-progress { overflow: hidden; }
+.rc-export-overlay {
+    position: fixed; inset: 0; z-index: 1300;
+    display: grid; place-items: center;
+    padding: 20px; background: rgba(0, 0, 0, .5);
+}
+.rc-export-overlay[hidden] { display: none; }
+.rc-export-overlay-card {
+    width: min(420px, 100%); padding: 28px;
+    border: 1px solid var(--rc-border); border-radius: var(--rc-radius);
+    background: var(--rc-surface); box-shadow: 0 20px 40px rgba(0, 0, 0, .12);
+    text-align: center;
+}
+.rc-export-overlay-card .rc-spinner { width: 30px; height: 30px; margin: 0 auto 14px; }
+.rc-export-overlay-card h2 { margin: 0 0 6px; font-size: 1.125rem; color: var(--rc-text); }
+.rc-export-overlay-card p { margin: 0; color: var(--rc-text-2); font-size: .875rem; }
+.rc-export-track { height: 10px; overflow: hidden; margin: 20px 0 8px; border-radius: 99px; background: var(--rc-blue-lt); }
+.rc-export-track span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(135deg, var(--rc-blue), var(--rc-blue-mid)); transition: width .2s ease; }
+.rc-export-overlay-card strong { color: var(--rc-blue); font-family: var(--rc-mono); font-size: 1rem; }
+.rc-export-overlay-card .rc-export-overlay-hint { margin-top: 14px; font-size: .875rem; color: var(--rc-muted); }
+
+
+/* ── filters ──────────────────────────────────────────────────────────── */
+
+.rc-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    align-items: end;
+}
+.rc-filters .rc-field-wide { grid-column: span 2; }
+
+.rc-field label {
+    display: block;
+    font-size: .8125rem;
+    font-weight: 700;
+    letter-spacing: .45px;
+    text-transform: uppercase;
+    color: var(--rc-muted);
+    margin-bottom: 3px;
+}
+
+.rc-input,
+.rc-select {
+    width: 100%;
+    padding: 8px 12px;
+    min-height: 38px;
+    border: 1px solid var(--rc-border-md);
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface);
+    color: var(--rc-text);
+    font-size: .9375rem;
+    font-family: inherit;
+    transition: border-color .15s, box-shadow .15s;
+}
+.rc-input:focus,
+.rc-select:focus {
+    outline: none;
+    border-color: var(--rc-blue);
+    box-shadow: 0 0 0 3px var(--rc-blue-lt);
+}
+.rc-input::placeholder { color: var(--rc-muted); }
+textarea.rc-input { resize: vertical; min-height: 70px; }
+
+.rc-filter-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--rc-border);
+}
+.rc-filter-actions .rc-spacer { flex: 1 1 auto; }
+
+
+/* ── table ────────────────────────────────────────────────────────────── */
+
+.rc-table-wrap {
+    overflow: auto;
+    max-height: 68vh;
+    border-radius: 0 0 var(--rc-radius) var(--rc-radius);
+}
+
+.rc-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: .9375rem;
+}
+
+.rc-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--rc-surface-2);
+    border-bottom: 1px solid var(--rc-border-md);
+    padding: 10px 12px;
+    text-align: left;
+    font-size: .8125rem;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    color: var(--rc-text-2);
+    white-space: nowrap;
+}
+.rc-table thead th.rc-sortable { cursor: pointer; user-select: none; }
+.rc-table thead th.rc-sortable:hover { color: var(--rc-blue); }
+.rc-table thead th i { margin-left: 5px; opacity: .45; font-size: .8125rem; }
+/* "taxable" under a money heading: says which figure the column carries
+   without making the heading twice as wide. */
+.rc-table thead th small {
+    font-size: .8125rem;
+    font-weight: 600;
+    opacity: .7;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.rc-table thead th.rc-sorted i { opacity: 1; color: var(--rc-blue); }
+
+.rc-table tbody td {
+    padding: 7px 11px;
+    border-bottom: 1px solid var(--rc-border);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.rc-table tbody tr:hover td { background: var(--rc-blue-lt); }
+.rc-table tbody tr.rc-row-removed td { opacity: .55; }
+.rc-table tbody tr.rc-row-removed td:first-child { box-shadow: inset 3px 0 0 var(--rc-red); }
+
+.rc-num {
+    text-align: right;
+    font-family: var(--rc-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: .9375rem;
+}
+.rc-neg { color: var(--rc-red); }
+.rc-gap { font-weight: 700; color: #b91c1c; }
+.rc-dash { color: var(--rc-muted); }
+
+.rc-doc { font-weight: 700; }
+.rc-party {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+}
+
+/* Clicking a money figure opens the record — the amounts are what people are
+   chasing, so they are the largest target on the row. */
+.rc-amt-link {
+    color: inherit;
+    text-decoration: none;
+    border-bottom: 1px dashed var(--rc-border-md);
+    cursor: pointer;
+    background: none;
+    border-top: 0; border-left: 0; border-right: 0;
+    padding: 0;
+    font: inherit;
+    font-family: var(--rc-mono);
+}
+.rc-amt-link:hover { color: var(--rc-blue); border-bottom-color: var(--rc-blue); }
+
+/* Document number is the row's identity, so it is a drill-in too — same
+   affordance as the amounts, keyboard-focusable, no colour of its own so the
+   number still reads as a label when nothing is hovered. */
+.rc-doc-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+}
+.rc-doc-link:hover,
+.rc-doc-link:focus-visible { color: var(--rc-blue); text-decoration: underline; }
+
+.rc-row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.rc-icon-btn {
+    border: 1px solid transparent;
+    background: none;
+    color: var(--rc-muted);
+    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.rc-icon-btn:hover { background: var(--rc-blue-lt); color: var(--rc-blue); }
+.rc-icon-btn.rc-danger:hover { background: var(--rc-red-lt); color: var(--rc-red); }
+.rc-icon-btn.rc-good:hover { background: var(--rc-green-lt); color: #15803d; }
+
+
+/* ── presence glyph: G / E / W ────────────────────────────────────────── */
+
+.rc-glyph { display: inline-flex; gap: 2px; }
+.rc-glyph i {
+    font-style: normal;
+    width: 17px;
+    height: 20px;
+    line-height: 20px;
+    border-radius: 4px;
+    /* The "absent" state. Muted, but still readable against its own background.
+       This keeps the code/label clear without becoming a low-contrast hint. */
+    background: #f3f4f6;
+    color: var(--rc-text-2);
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    font-family: var(--rc-mono);
+}
+.rc-glyph i.on-g { background: var(--rc-blue);   color: #fff; }
+.rc-glyph i.on-e { background: var(--rc-purple); color: #fff; }
+.rc-glyph i.on-w { background: var(--rc-teal);   color: #fff; }
+
+
+/* ── chips ────────────────────────────────────────────────────────────── */
+
+.rc-chip {
+    display: inline-block;
+    border-radius: 20px;
+    padding: 3px 10px;
+    font-size: .8125rem;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+.rc-chip.ok   { background: var(--rc-green-lt); color: var(--rc-green); }
+.rc-chip.warn { background: var(--rc-amber-lt); color: var(--rc-amber); }
+.rc-chip.bad  { background: var(--rc-red-lt);   color: var(--rc-red); }
+.rc-chip.idle { background: var(--rc-surface-2); color: var(--rc-text-2); }
+.rc-chip.info { background: var(--rc-blue-lt);  color: var(--rc-blue); }
+.rc-chip.pin  { background: var(--rc-purple-lt); color: var(--rc-purple); }
+
+.rc-count-badge {
+    font-family: var(--rc-mono);
+    font-size: .875rem;
+    font-weight: 700;
+    color: var(--rc-text);
+    background: #f3f4f6;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    padding: 4px 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* ── pagination ───────────────────────────────────────────────────────── */
+
+.rc-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 18px;
+    border-top: 1px solid var(--rc-border);
+    background: var(--rc-surface-2);
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+}
+.rc-pager-btns { display: flex; align-items: center; gap: 6px; }
+.rc-pager-page { font-family: var(--rc-mono); font-variant-numeric: tabular-nums; }
+
+
+/* ── empty / loading ──────────────────────────────────────────────────── */
+
+.rc-empty {
+    padding: 56px 24px;
+    text-align: center;
+    color: var(--rc-muted);
+}
+.rc-empty i { font-size: 2rem; opacity: .35; display: block; margin-bottom: 12px; }
+.rc-empty h3 { margin: 0 0 6px; color: var(--rc-text); font-size: 1.125rem; }
+.rc-empty p { margin: 0; font-size: .875rem; }
+
+.rc-spinner {
+    display: inline-block;
+    width: 15px;
+    height: 15px;
+    border: 2px solid var(--rc-blue-lt);
+    border-top-color: var(--rc-blue);
+    border-radius: 50%;
+    animation: rc-spin .7s linear infinite;
+    vertical-align: -2px;
+}
+@keyframes rc-spin { to { transform: rotate(360deg); } }
+
+.rc-busy {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, .62);
+    display: grid;
+    place-items: center;
+    z-index: 3;
+}
+.rc-table-host { position: relative; min-height: 180px; }
+
+.rc-upload-lock {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, .5);
+    cursor: wait;
+}
+.rc-upload-lock[hidden] { display: none; }
+.rc-upload-lock-card {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    min-width: 280px;
+    padding: 26px 32px;
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius);
+    background: #fff;
+    color: #1f2937;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, .12);
+    text-align: center;
+}
+.rc-upload-lock-card > span:last-child { color: #6b7280; font-size: 14px; }
+
+
+/* ── drawer (edit all fields) ─────────────────────────────────────────── */
+
+.rc-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .5);
+    z-index: 1200;
+    animation: rc-fade .15s ease;
+}
+@keyframes rc-fade { from { opacity: 0; } }
+
+.rc-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(1080px, 100vw);
+    /* The page canvas is transparent; an overlay must have its own surface. */
+    background: var(--rc-surface, #ffffff);
+    color: var(--rc-text);
+    box-sizing: border-box;
+    overflow: hidden;
+    box-shadow: var(--rc-shadow-lg);
+    z-index: 1201;
+    display: flex;
+    flex-direction: column;
+    animation: rc-slide .22s cubic-bezier(.2, .8, .3, 1);
+}
+@keyframes rc-slide { from { transform: translateX(28px); opacity: .4; } }
+
+.rc-drawer-hdr {
+    padding: 16px 22px;
+    background: var(--rc-surface);
+    border-bottom: 1px solid var(--rc-border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+.rc-drawer-hdr h2 { margin: 0; font-size: 1.125rem; font-weight: 700; }
+.rc-drawer-hdr .rc-sub { margin: 4px 0 0; font-size: .9375rem; color: var(--rc-muted); }
+.rc-drawer-hdr > div { min-width: 0; overflow-wrap: anywhere; }
+.rc-drawer-hdr > button { flex-shrink: 0; }
+
+.rc-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 22px;
+    background: var(--rc-surface);
+    border-bottom: 1px solid var(--rc-border);
+    overflow-x: auto;
+}
+.rc-tab {
+    border: 0;
+    background: none;
+    padding: 10px 14px;
+    font-size: .9375rem;
+    font-weight: 600;
+    color: var(--rc-text-2);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+}
+.rc-tab:hover { color: var(--rc-blue); }
+.rc-tab[aria-selected="true"] { color: var(--rc-blue); border-bottom-color: var(--rc-blue); }
+.rc-tab .rc-tab-n {
+    font-family: var(--rc-mono);
+    font-size: .8125rem;
+    opacity: .6;
+    margin-left: 5px;
+}
+
+.rc-drawer-hdr,
+.rc-drawer .rc-tabs,
+.rc-drawer-foot { flex-shrink: 0; }
+
+.rc-drawer .rc-tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+}
+.rc-drawer .rc-tab { min-width: 0; white-space: normal; }
+
+.rc-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 18px 22px;
+    background: var(--rc-surface-2, #f9fafb);
+}
+.rc-drawer-body .rc-kpi-hint { white-space: normal; overflow-wrap: anywhere; }
+
+.rc-field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+}
+.rc-field-grid .rc-field label {
+    font-size: .8125rem;
+    letter-spacing: .4px;
+    color: var(--rc-text-2);
+    font-family: var(--rc-mono);
+    text-transform: none;
+}
+.rc-field-grid .rc-input { padding: 6px 9px; font-size: .9375rem; }
+.rc-drawer .rc-field-grid { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.rc-drawer .rc-field { min-width: 0; }
+.rc-drawer .rc-field label { overflow-wrap: anywhere; }
+
+.rc-drawer-foot {
+    padding: 14px 22px;
+    background: var(--rc-surface);
+    border-top: 1px solid var(--rc-border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.rc-drawer-foot .rc-spacer { flex: 1 1 auto; }
+
+@media (max-width: 600px) {
+    .rc-drawer-hdr, .rc-drawer-body, .rc-drawer-foot { padding: 12px 16px; }
+    .rc-drawer .rc-tabs { padding: 0 8px; gap: 0; }
+    .rc-drawer .rc-tab { padding: 10px 8px; font-size: .875rem; }
+    .rc-drawer-foot .rc-kpi-hint { flex-basis: 100%; white-space: normal; }
+}
+
+.rc-pin {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--rc-purple-lt);
+    background: var(--rc-blue-lt);
+    border-radius: var(--rc-radius-sm);
+    margin-bottom: 14px;
+}
+.rc-pin input { margin-top: 3px; accent-color: var(--rc-purple); }
+.rc-pin b { font-size: .9375rem; }
+.rc-pin span { display: block; font-size: .875rem; color: var(--rc-text-2); line-height: 1.5; }
+
+.rc-audit {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    font-size: .875rem;
+    color: var(--rc-text-2);
+    background: var(--rc-surface-2);
+    border-radius: var(--rc-radius-sm);
+    padding: 12px 14px;
+    margin-top: 16px;
+}
+.rc-audit dt {
+    font-size: .8125rem;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    color: var(--rc-muted);
+    font-weight: 700;
+}
+.rc-audit dd { margin: 2px 0 0; font-family: var(--rc-mono); font-size: .875rem; }
+
+
+/* ── modal ────────────────────────────────────────────────────────────── */
+
+.rc-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    display: grid;
+    place-items: start center;
+    padding: 6vh 16px;
+    overflow: auto;
+    background: rgba(0, 0, 0, .5);
+}
+.rc-modal-box {
+    background: var(--rc-surface);
+    border-radius: var(--rc-radius);
+    box-shadow: var(--rc-shadow-lg);
+    width: min(760px, 100%);
+    overflow: hidden;
+    animation: rc-pop .18s cubic-bezier(.2, .8, .3, 1);
+}
+@keyframes rc-pop { from { transform: translateY(-10px); opacity: .5; } }
+.rc-modal-hdr {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--rc-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.rc-modal-hdr h2 { margin: 0; font-size: 1.125rem; font-weight: 700; }
+.rc-modal-body { padding: 20px; }
+.rc-modal-foot {
+    padding: 14px 20px;
+    border-top: 1px solid var(--rc-border);
+    background: var(--rc-surface-2);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.rc-modal-foot .rc-spacer { flex: 1 1 auto; }
+
+.rc-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 13px;
+}
+.rc-form-grid .rc-span-2 { grid-column: span 2; }
+
+
+/* ── document detail modal ────────────────────────────────────────────── */
+/* Opens on any amount in the grid. Its job is to explain a number, so the
+   verdict sits at the top at full width and the raw source columns sit below
+   it, split GST / E-Invoice / E-Way Bill — the comparison is the point, and a
+   single alphabetical list of 204 fields makes it impossible. */
+
+.rc-doc-modal { padding: 3vh 16px; }
+
+.rc-doc-box {
+    width: min(1240px, 100%);
+    max-height: 94vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.rc-doc-modal .rc-modal-hdr h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.rc-doc-body {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 18px 20px;
+    background: var(--rc-bg);
+}
+
+/* ── the verdict band ─────────────────────────────────────────────────── */
+
+.rc-verdict {
+    background: var(--rc-surface);
+    border: 1px solid var(--rc-border);
+    border-left: 4px solid var(--rc-blue);
+    border-radius: var(--rc-radius);
+    padding: 16px 18px;
+    margin-bottom: 16px;
+}
+
+.rc-verdict-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.rc-verdict-head .rc-chip { max-width: none; font-size: .9375rem; }
+
+.rc-verdict-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.rc-verdict-tags .rc-chip { font-size: .8125rem; font-weight: 700; }
+
+.rc-verdict-why {
+    margin: 0 0 14px;
+    font-size: .9375rem;
+    color: var(--rc-text);
+    line-height: 1.55;
+}
+
+.rc-verdict-sources {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.rc-src {
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface-2);
+    padding: 11px 13px;
+}
+/* A source that is not there is dimmed, not hidden — "not present" is an
+   answer, and the map has to keep showing all three slots. */
+.rc-src-absent { opacity: .62; }
+
+.rc-src-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: .875rem;
+    font-weight: 700;
+    color: var(--rc-text-2);
+    margin-bottom: 7px;
+}
+.rc-src-head .rc-chip { font-size: .8125rem; padding: 2px 8px; }
+
+.rc-src-value {
+    font-family: var(--rc-mono);
+    font-size: 1.12rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.rc-src-note {
+    font-size: .8125rem;
+    color: var(--rc-muted);
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    margin-top: 2px;
+}
+
+.rc-verdict-math,
+.rc-verdict-rule {
+    margin: 0;
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+    line-height: 1.55;
+}
+.rc-verdict-math {
+    font-family: var(--rc-mono);
+    font-size: .875rem;
+    background: var(--rc-surface-2);
+    border-radius: var(--rc-radius-sm);
+    padding: 9px 12px;
+    margin-bottom: 8px;
+}
+
+/* ── the source columns ───────────────────────────────────────────────── */
+
+.rc-doc-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.rc-doc-panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+    gap: 14px;
+    align-items: start;
+}
+
+.rc-doc-panel {
+    background: var(--rc-surface);
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius);
+    overflow: hidden;
+}
+.rc-doc-panel h3 {
+    margin: 0;
+    padding: 11px 15px;
+    font-size: .9375rem;
+    font-weight: 700;
+    letter-spacing: .3px;
+    text-transform: uppercase;
+    color: var(--rc-text-2);
+    background: var(--rc-surface-2);
+    border-bottom: 1px solid var(--rc-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.rc-doc-n {
+    font-family: var(--rc-mono);
+    font-size: .8125rem;
+    font-weight: 700;
+    color: var(--rc-muted);
+}
+
+/* One accent per source, so the three blocks are told apart at a glance
+   without reading their headings. */
+.rc-panel-GST  h3 { box-shadow: inset 3px 0 0 var(--rc-blue); }
+.rc-panel-EINV h3 { box-shadow: inset 3px 0 0 var(--rc-purple); }
+.rc-panel-EWB  h3 { box-shadow: inset 3px 0 0 var(--rc-teal); }
+
+.rc-doc-fields { margin: 0; padding: 4px 0; }
+
+.rc-doc-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 10px;
+    padding: 5px 15px;
+    align-items: baseline;
+}
+.rc-doc-field:nth-child(odd) { background: rgba(17, 24, 39, .015); }
+
+.rc-doc-field dt {
+    font-family: var(--rc-mono);
+    font-size: .8125rem;
+    color: var(--rc-text-2);
+    overflow-wrap: anywhere;
+}
+.rc-doc-field dd {
+    margin: 0;
+    font-size: .9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* NA is rendered as text, not as a blank — the source genuinely does not
+   carry this, which is different from us having lost it. */
+.rc-doc-empty dd { color: var(--rc-muted); font-weight: 500; }
+
+@media (max-width: 900px) {
+    .rc-doc-modal { padding: 0; }
+    .rc-doc-box { max-height: 100vh; border-radius: 0; }
+    .rc-doc-panels { grid-template-columns: 1fr; }
+}
+
+
+/* ── preview modal ────────────────────────────────────────────────────── */
+/* Wider and taller than an ordinary modal: it is showing a spreadsheet, and a
+   preview you have to squint at answers nothing. The sheet scrolls in both
+   directions inside a fixed frame so the header and the download button stay
+   reachable however far across 210 columns you have gone. */
+
+.rc-preview-modal { padding: 3vh 16px; }
+
+.rc-preview-box {
+    width: min(1560px, 100%);
+    max-height: 94vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.rc-preview-host {
+    flex: 1 1 auto;
+    min-height: 240px;
+    overflow: auto;
+    background: var(--rc-surface-2);
+    border-top: 1px solid var(--rc-border);
+    border-bottom: 1px solid var(--rc-border);
+    padding: 14px;
+}
+
+/* The preview table arrives as server-built HTML with its own inline styles —
+   the exporter's palette, not this file's. Nothing here may restyle a cell, or
+   the preview would stop matching the workbook it is previewing. These rules
+   only place the block. */
+.rc-preview-sheet {
+    display: inline-block;
+    min-width: 100%;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+}
+.rc-preview-sheet table { background: #fff; }
+
+.rc-preview-loading {
+    padding: 48px 16px;
+    text-align: center;
+    color: var(--rc-muted);
+    font-size: .9375rem;
+}
+
+.rc-preview-error {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--rc-red);
+    font-size: .9375rem;
+    font-weight: 600;
+}
+.rc-preview-error i { margin-right: 6px; }
+
+@media (max-width: 900px) {
+    .rc-preview-modal { padding: 0; }
+    .rc-preview-box { max-height: 100vh; border-radius: 0; }
+}
+
+
+/* ── toasts ───────────────────────────────────────────────────────────── */
+
+.rc-toasts {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1400;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: min(440px, calc(100vw - 40px));
+}
+.rc-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 15px;
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface);
+    border-left: 4px solid var(--rc-blue);
+    box-shadow: var(--rc-shadow-lg);
+    font-size: .875rem;
+    animation: rc-toast-in .2s ease;
+}
+@keyframes rc-toast-in { from { transform: translateX(16px); opacity: 0; } }
+.rc-toast.ok   { border-left-color: var(--rc-green); }
+.rc-toast.warn { border-left-color: var(--rc-amber); }
+.rc-toast.bad  { border-left-color: var(--rc-red); }
+.rc-toast i { margin-top: 2px; }
+.rc-toast.ok i   { color: var(--rc-green); }
+.rc-toast.warn i { color: var(--rc-amber); }
+.rc-toast.bad i  { color: var(--rc-red); }
+.rc-toast button {
+    border: 0; background: none; cursor: pointer;
+    color: var(--rc-muted); margin-left: auto; padding: 0 2px;
+}
+
+
+/* ── pivot (dashboard) ────────────────────────────────────────────────── */
+
+.rc-pivot-wrap { overflow: auto; max-height: 78vh; }
+
+.rc-pivot {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .9375rem;
+}
+.rc-pivot th,
+.rc-pivot td {
+    border: 1px solid #bfbfbf;
+    padding: 6px 10px;
+    vertical-align: middle;
+}
+.rc-pivot thead th,
+.rc-pivot tr.rc-pivot-head th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
+    font-weight: 700;
+    text-align: left;
+    font-size: .8125rem;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    white-space: nowrap;
+}
+.rc-pivot .rc-num { font-size: .9375rem; }
+
+.rc-pivot td.rc-pivot-entity { font-weight: 700; }
+.rc-pivot tr.rc-lvl-gstr1   td { background: #ffff00; font-weight: 700; }
+.rc-pivot tr.rc-lvl-segment td { background: #fce4d6; font-weight: 700; }
+.rc-pivot tr.rc-lvl-entity  td { background: #e2efda; font-weight: 700; }
+.rc-pivot tr.rc-lvl-grand   td { background: #ddebf7; font-weight: 700; }
+.rc-pivot td.rc-pivot-label { text-align: center; }
+
+.rc-letterhead td {
+    border: none;
+    background: #fff;
+    text-align: center;
+    padding: 20px 8px 2px;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+.rc-letterhead-sub td {
+    border: none;
+    background: #fff;
+    text-align: center;
+    padding: 0 8px 12px;
+    font-size: .95rem;
+    font-weight: 700;
+    color: var(--rc-text-2);
+}
+
+
+/* ── billing-type master ──────────────────────────────────────────────── */
+
+.rc-bt-table td { white-space: normal; }
+.rc-bt-code {
+    font-family: var(--rc-mono);
+    font-weight: 700;
+    background: var(--rc-surface-2);
+    border-radius: 5px;
+    padding: 2px 7px;
+}
+.rc-flags { display: flex; gap: 4px; }
+.rc-flag {
+    font-size: .8125rem;
+    font-weight: 700;
+    font-family: var(--rc-mono);
+    border-radius: 4px;
+    padding: 2px 6px;
+    /* "Not applicable" — muted but legible, same reasoning as .rc-glyph. */
+    background: #f3f4f6;
+    color: var(--rc-text-2);
+}
+.rc-flag.on { background: var(--rc-blue-lt); color: var(--rc-blue); }
+.rc-inactive { opacity: .5; }
+
+.rc-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: .9375rem;
+    cursor: pointer;
+}
+.rc-check input { accent-color: var(--rc-blue); }
+
+
+/* ── responsive ───────────────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+    .rc-header-inner, .rc-inner { padding: 0 16px; }
+    .rc-inner { padding-top: 16px; }
+    .rc-filters .rc-field-wide { grid-column: span 1; }
+    .rc-form-grid .rc-span-2 { grid-column: span 1; }
+    .rc-table-wrap { max-height: none; }
+    .rc-drawer { width: 100vw; }
+}
+
+
+/* ── dashboard analytics ──────────────────────────────────────────────── */
+/* Charts, the insight list and the vendor table on the filing summary. The
+   chart colours live in recon_charts.js, beside the data they encode — the
+   only colours here are chrome. */
+
+.rc-kpi-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1400px) { .rc-kpi-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px)  { .rc-kpi-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px)  { .rc-kpi-6 { grid-template-columns: minmax(0, 1fr); } }
+
+.rc-kpi-icon.purple { background: var(--rc-purple-lt); color: var(--rc-purple); }
+.rc-kpi-icon.teal   { background: var(--rc-teal-lt);   color: var(--rc-teal); }
+
+.rc-chart-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+@media (max-width: 1100px) { .rc-chart-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* Chart.js sizes to its container, so the container must have a height and
+   must not be allowed to grow on every resize. */
+.rc-chart { position: relative; min-width: 0; }
+.rc-chart canvas { max-width: 100%; }
+
+.rc-chart-note {
+    margin: 0 0 12px;
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+}
+
+.rc-chart-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+/* The legend is HTML rather than Chart.js's own, so it can sit in the card
+   header beside the title instead of stealing height from the plot. */
+.rc-chart-legend { display: flex; gap: 12px; flex-wrap: wrap; }
+.rc-lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .875rem;
+    font-weight: 600;
+    color: var(--rc-text-2);
+}
+.rc-lg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+.rc-btn.rc-btn-on,
+.rc-btn.rc-btn-on:hover:not(:disabled) {
+    background: var(--rc-blue-lt);
+    border-color: var(--rc-blue);
+    color: var(--rc-blue);
+}
+
+/* The table view behind every chart. Required relief: amber sits below 3:1 on
+   white, and a chart nobody can read has to have a readable twin. */
+.rc-chart-table { overflow: auto; max-height: 300px; }
+.rc-chart-table .rc-table { font-size: .9375rem; }
+
+/* ── insights ─────────────────────────────────────────────────────────── */
+
+.rc-insights { display: flex; flex-direction: column; gap: 10px; }
+
+.rc-insight {
+    background: var(--rc-surface-2);
+    border: 1px solid var(--rc-border);
+    border-left: 3px solid var(--rc-muted);
+    border-radius: var(--rc-radius-sm);
+    padding: 11px 14px;
+}
+.rc-insight strong {
+    display: block;
+    font-size: .9375rem;
+    margin: 4px 0 3px;
+    line-height: 1.4;
+}
+.rc-insight-tag {
+    font-size: .8125rem;
+    font-weight: 800;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    color: var(--rc-muted);
+}
+.rc-insight-detail {
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+    line-height: 1.5;
+}
+
+/* Tone is carried by the rule at the left AND by the tag text above it, never
+   by colour alone. */
+.rc-tone-ok   { border-left-color: #15803d; }
+.rc-tone-warn { border-left-color: #f59e0b; }
+.rc-tone-bad  { border-left-color: #b91c1c; }
+.rc-tone-idle { border-left-color: var(--rc-muted); }
+
+
+/* ── staged-file notice ───────────────────────────────────────────────── */
+/* Shown when a file read in an earlier visit is still staged. It is an offer,
+   not a restored state: the upload card behind it stays in its normal "choose
+   a file" condition, because a workbook nobody picked this session appearing
+   pre-loaded reads as the module importing something on its own. */
+
+.rc-resume {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 13px 16px;
+    margin-bottom: 16px;
+    border: 1px solid var(--rc-amber-lt);
+    border-left: 3px solid var(--rc-amber);
+    border-radius: var(--rc-radius-sm);
+    background: #fffbeb;
+}
+.rc-resume > i { color: var(--rc-amber); margin-top: 3px; }
+
+.rc-resume-copy { flex: 1 1 auto; min-width: 0; }
+.rc-resume-copy b { display: block; font-size: .9375rem; }
+.rc-resume-copy > span {
+    display: block;
+    font-size: .9375rem;
+    color: var(--rc-text-2);
+    overflow-wrap: anywhere;
+}
+.rc-resume-note { margin-top: 3px; }
+
+.rc-resume-actions { display: flex; gap: 7px; flex-shrink: 0; }
+
+@media (max-width: 700px) {
+    .rc-resume { flex-wrap: wrap; }
+    .rc-resume-actions { width: 100%; }
+}
+
+
+/* ── unmapped sales types ─────────────────────────────────────────────── */
+/* Codes the data carries that the master has no row for. They still classify,
+   on the built-in fallback — this panel says which ones, because "it works but
+   silently" is the state nobody notices. */
+
+.rc-unmapped { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.rc-unmapped-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--rc-amber-lt);
+    border-radius: var(--rc-radius-sm);
+    background: #fffbeb;
+}
+.rc-unmapped-count { font-size: .875rem; color: var(--rc-text-2); }
+
+.rc-check span { line-height: 1.5; }
+.rc-check span b { display: block; }
+
+/* ── Pivot cell drill-down ──────────────────────────────────────────────────
+   A GST/EINV/EWB figure is clickable: it opens the documents behind it. The
+   affordance is deliberately quiet — an underline on hover, not a button —
+   because every money cell in the pivot carries it. */
+.rc-pivot td.rc-drill { cursor: pointer; }
+.rc-pivot td.rc-drill:hover {
+    background: var(--rc-blue-lt);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.rc-cell-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(0, 0, 0, .5);
+}
+.rc-cell-overlay[hidden] { display: none; }
+
+.rc-cell-modal {
+    display: flex;
+    flex-direction: column;
+    width: min(760px, 100%);
+    max-height: min(80vh, 760px);
+    overflow: hidden;
+    border-radius: var(--rc-radius);
+    background: #fff;
+    box-shadow: 0 30px 60px rgba(0, 0, 0, .15);
+}
+
+.rc-cell-hdr {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 20px;
+    border-bottom: 1px solid #e5e7eb;
+    background: #f9fafb;
+}
+.rc-cell-hdr h3 { margin: 0; font-size: 16px; font-weight: 800; color: #1f2937; }
+.rc-cell-crumbs { margin: 4px 0 0; font-size: 13px; color: #6b7280; }
+.rc-cell-close {
+    border: 0; background: transparent; cursor: pointer;
+    font-size: 24px; line-height: 1; color: #6b7280; padding: 0 4px;
+}
+.rc-cell-close:hover { color: #111827; }
+
+.rc-cell-body { overflow: auto; padding: 0; }
+.rc-cell-msg { margin: 0; padding: 22px; text-align: center; font-size: 14px; color: #6b7280; }
+.rc-cell-err { color: #b91c1c; }
+.rc-cell-warning {
+    margin: 12px 14px;
+    padding: 11px 13px;
+    border: 1px solid #fca5a5;
+    border-left: 4px solid #dc2626;
+    border-radius: var(--rc-radius-sm);
+    background: #fee2e2;
+    color: #7f1d1d;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.rc-cell-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rc-cell-table th {
+    position: sticky; top: 0; z-index: 1;
+    padding: 9px 14px;
+    background: #f3f4f6;
+    border-bottom: 1px solid var(--rc-border);
+    text-align: left;
+    font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--rc-text-2);
+}
+.rc-cell-table td { padding: 8px 14px; border-bottom: 1px solid #f3f4f6; }
+.rc-cell-table tbody tr:hover td { background: var(--rc-surface-2); }
+.rc-cell-table .rc-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-cell-no { font-family: Consolas, "Courier New", monospace; font-size: 13.5px; color: var(--rc-blue); }
+.rc-cell-evidence { min-width: 220px; color: #7f1d1d; font-size: 13px; line-height: 1.45; }
+
+.rc-cell-foot {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 12px 20px;
+    border-top: 1px solid var(--rc-border);
+    background: #f9fafb;
+    font-size: 14px;
+    color: #6b7280;
+}
+.rc-cell-foot[hidden] { display: none; }
+.rc-cell-total { color: #1f2937; font-weight: 700; }
+.rc-cell-total strong { margin-left: 6px; font-size: 16px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 700px) {
+    .rc-cell-overlay { padding: 10px; }
+    .rc-cell-modal { max-height: 92vh; }
+    .rc-cell-hdr, .rc-cell-foot { padding: 12px; }
+    .rc-cell-table { min-width: 760px; }
+}
+
+
+/* ── module users ─────────────────────────────────────────────────────
+   The user-admin screen (recon_users). The members table reuses .rc-table;
+   these rules add the inline-form action row and the one-shot banner. */
+
+.rc-users-add {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    align-items: end;
+}
+.rc-users-add .rc-field-wide { grid-column: span 2; }
+
+.rc-users-hint {
+    margin: 10px 0 0;
+    font-size: .875rem;
+    color: var(--rc-muted);
+    line-height: 1.5;
+}
+
+.rc-users-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    border-radius: var(--rc-radius-sm);
+    font-size: .875rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+}
+.rc-users-banner i { font-size: 1rem; opacity: .85; }
+.rc-users-banner-ok   { background: var(--rc-green-lt); color: var(--rc-green); border-color: rgba(22, 101, 52, .18); }
+.rc-users-banner-warn { background: var(--rc-amber-lt); color: var(--rc-amber); border-color: rgba(180, 83, 9, .18); }
+.rc-users-banner-bad  { background: var(--rc-red-lt);   color: var(--rc-red);   border-color: rgba(185, 28, 28, .18); }
+
+/* The actions column holds several tiny forms side by side — each is its own
+   POST so a Revoke never carries a stale role along with it. Flex keeps them
+   on one line, and the forms themselves need no block layout of their own. */
+.rc-users-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    white-space: nowrap;
+}
+.rc-users-actions form { display: inline-flex; margin: 0; }
+.rc-users-actions .rc-btn-sm {
+    padding: 5px 10px;
+    font-size: .8125rem;
+}
+.rc-users-actions-col { width: 1%; white-space: nowrap; }
+.rc-users-self {
+    font-size: .875rem;
+    color: var(--rc-muted);
+    font-style: italic;
+}
+
+.rc-users-table td { vertical-align: middle; }
+
+/* Reason Rules master — a slightly denser table so the two long summary
+   columns (criteria and output) read side by side without squeezing. */
+.rc-rr-table th,
+.rc-rr-table td { vertical-align: middle; }
+.rc-rr-table td:nth-child(3),
+.rc-rr-table td:nth-child(4) {
+    font-size: .9375rem;
+    color: var(--rc-muted);
+    max-width: 320px;
+    white-space: normal;
+    line-height: 1.4;
+}
+.rc-rr-table .rc-chip { font-size: .8125rem; }
+.rc-source-gap > td { background: #fee2e2 !important; color: #b91c1c; font-weight: 700; }
+
+
+/* ── records page refresh ────────────────────────────────────────────────
+   Scoped to records.html so the filing summary and master screens retain
+   their existing presentation. The page keeps every JS hook and API contract;
+   these rules only establish hierarchy, responsive layout and focus states. */
+
+.rc-records-page {
+    --rc-blue: #0076c8;
+    --rc-blue-mid: #00a0e3;
+    --rc-blue-lt: #e8f4fd;
+    --rc-bg: transparent;
+    --rc-surface: #ffffff;
+    --rc-surface-2: #f9fafb;
+    --rc-border: #e5e7eb;
+    --rc-border-md: #d1d5db;
+    --rc-text: #1f2937;
+    --rc-text-2: #4b5563;
+    --rc-muted: #6b7280;
+    --rc-radius: 16px;
+    --rc-radius-sm: 12px;
+    --rc-shadow: 0 2px 4px rgba(0, 0, 0, .06)   ;
+    --rc-control-h: 38px;
+    --rc-space-1: 4px;
+    --rc-space-2: 8px;
+    --rc-space-3: 12px;
+    --rc-space-4: 16px;
+    --rc-space-5: 24px;
+    --rc-space-6: 32px;
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+.rc-records-page .rc-header {
+    padding: var(--rc-space-5) 0 var(--rc-space-4);
+    background: var(--rc-surface);
+    color: var(--rc-text);
+    border-bottom: 1px solid var(--rc-border);
+}
+
+.rc-records-page .rc-header-inner,
+.rc-records-page .rc-inner {
+    max-width: 1600px;
+    padding-inline: var(--rc-space-5);
+}
+
+.rc-records-page .rc-back {
+    margin-bottom: var(--rc-space-3);
+    color: var(--rc-muted);
+    font-size: .875rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+.rc-records-page .rc-back:hover { color: var(--rc-blue); }
+
+.rc-records-page .rc-header-top {
+    align-items: flex-start;
+    gap: var(--rc-space-4);
+}
+
+.rc-records-page .rc-title-block { min-width: 260px; }
+.rc-records-page .rc-header h1 {
+    color: var(--rc-text);
+    font-size: 1.5rem;
+    line-height: 1.25;
+    letter-spacing: -.025em;
+}
+.rc-records-page .rc-header h1 i {
+    width: 38px;
+    height: 38px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-blue-lt);
+    color: var(--rc-blue);
+    opacity: 1;
+    font-size: 1rem;
+}
+.rc-records-page .rc-header p {
+    margin-top: var(--rc-space-2);
+    color: var(--rc-muted);
+    font-size: .9375rem;
+}
+
+.rc-records-page .rc-header-actions {
+    gap: var(--rc-space-2);
+    justify-content: flex-end;
+}
+.rc-records-page .rc-header-actions .rc-btn-ghost {
+    min-height: 36px;
+    background: var(--rc-surface);
+    border-color: var(--rc-border);
+    color: var(--rc-text-2);
+    box-shadow: none;
+}
+.rc-records-page .rc-header-actions .rc-btn-ghost:hover,
+.rc-records-page .rc-header-actions .rc-btn-ghost:focus-visible {
+    background: var(--rc-blue-lt);
+    border-color: #a6d4f5;
+    color: var(--rc-blue);
+}
+
+.rc-records-page .rc-inner {
+    padding-top: var(--rc-space-5);
+    padding-bottom: 48px;
+}
+
+.rc-records-page .rc-card {
+    margin-bottom: var(--rc-space-5);
+    border-radius: var(--rc-radius);
+    box-shadow: var(--rc-shadow);
+}
+.rc-records-page .rc-card-hdr {
+    min-height: 52px;
+    padding: var(--rc-space-3) var(--rc-space-4);
+    background: var(--rc-surface);
+}
+.rc-records-page .rc-card-hdr h2 { font-size: 1rem; }
+.rc-records-page .rc-card-body { padding: var(--rc-space-4); }
+
+.rc-records-page .rc-btn {
+    min-height: var(--rc-control-h);
+    padding: 8px 14px;
+    border-radius: var(--rc-radius-sm);
+    font-size: .9375rem;
+    font-weight: 600;
+    box-shadow: none;
+}
+.rc-records-page .rc-btn:focus-visible,
+.rc-records-page .rc-sortable:focus-visible,
+.rc-records-page summary:focus-visible,
+.rc-records-page .rc-doc-link:focus-visible,
+.rc-records-page .rc-amt-link:focus-visible {
+    outline: 2px solid var(--rc-blue);
+    outline-offset: 2px;
+}
+.rc-records-page .rc-btn-primary {
+    background: linear-gradient(135deg, var(--rc-blue), var(--rc-purple));
+    border-color: transparent;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .08);
+}
+.rc-records-page .rc-btn-primary:hover:not(:disabled) {
+    background: var(--rc-purple);
+    border-color: transparent;
+    box-shadow: var(--rc-shadow-lg);
+    transform: translateY(-1px);
+}
+.rc-records-page .rc-btn-secondary {
+    background: #f3f4f6;
+    border-color: var(--rc-border);
+    color: var(--rc-text);
+}
+.rc-records-page .rc-btn-secondary:hover:not(:disabled) {
+    background: var(--rc-border);
+    border-color: var(--rc-border-md);
+    color: var(--rc-text);
+}
+
+.rc-records-page .rc-step-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--rc-blue-lt);
+    color: var(--rc-blue);
+    font-size: .8125rem;
+    font-weight: 700;
+}
+
+.rc-records-page .rc-drop-slim {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius);
+    background: var(--rc-surface-2);
+    text-align: left;
+}
+.rc-records-page .rc-drop-slim.rc-drag {
+    border-color: var(--rc-blue);
+    background: var(--rc-blue-lt);
+    box-shadow: 0 0 0 3px var(--rc-purple-lt);
+}
+.rc-records-page .rc-drop-main {
+    display: flex;
+    align-items: center;
+    gap: var(--rc-space-3);
+    min-height: 82px;
+    padding: var(--rc-space-4);
+    border-bottom: 1px dashed var(--rc-border-md);
+}
+.rc-records-page .rc-drop-slim .rc-drop-icon {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+    border-radius: var(--rc-radius);
+    background: var(--rc-blue-lt);
+    box-shadow: none;
+}
+.rc-records-page .rc-drop-copy { flex: 1 1 280px; }
+.rc-records-page .rc-drop-copy strong { font-size: .9375rem; }
+.rc-records-page .rc-drop-copy span { margin-top: var(--rc-space-1); font-size: .875rem; }
+.rc-records-page .rc-drop-slim .rc-drop-file {
+    max-width: 280px;
+    padding: 7px 10px;
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface);
+}
+
+.rc-records-page .rc-upload-controls {
+    display: grid;
+    grid-template-columns: minmax(240px, 1.5fr) minmax(190px, 1fr) auto;
+    align-items: end;
+    gap: var(--rc-space-4);
+    padding: var(--rc-space-4);
+}
+.rc-records-page .rc-upload-read { min-width: 118px; }
+.rc-records-page .rc-upload-code-menu {
+    /* Keep the choices in normal document flow. An overlay is clipped by the
+       upload card and can cover the Read file action. */
+    /* Tailwind utilities in this module are intentionally `!important`, so
+       this focused override must carry the same weight if an older cached
+       page still supplies the former `.absolute` utility. */
+    position: static !important;
+    display: block;
+    max-height: min(16rem, 40vh);
+    overflow-y: auto;
+}
+.rc-records-page .rc-upload-read-action {
+    padding-top: calc(1.25rem + var(--rc-space-2));
+}
+.rc-records-page .rc-control-label,
+.rc-records-page .rc-field label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--rc-text-2);
+    font-size: .8125rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+}
+.rc-records-page .rc-mode-chip {
+    position: relative;
+    min-height: var(--rc-control-h);
+    padding: 0 12px;
+    border-color: var(--rc-border-md);
+    background: var(--rc-surface);
+    border-radius: var(--rc-radius-sm);
+    color: var(--rc-text-2);
+    cursor: default;
+    font-size: .875rem;
+    font-weight: 500;
+}
+.rc-records-page .rc-mode-inline {
+    width: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.rc-records-page .rc-mode-chip input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.rc-records-page .rc-mode-chip span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--rc-space-2);
+}
+.rc-records-page .rc-mode-chip span::before {
+    content: "✓";
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--rc-blue-lt);
+    color: var(--rc-blue);
+    font-size: .8125rem;
+    font-weight: 700;
+}
+.rc-records-page .rc-mode-chip:has(input:checked) {
+    background: var(--rc-surface);
+    color: var(--rc-text-2);
+    font-weight: 500;
+}
+.rc-records-page .rc-mode-chip:has(input:focus-visible) {
+    outline: 2px solid var(--rc-blue);
+    outline-offset: 2px;
+}
+.rc-records-page .rc-input,
+.rc-records-page .rc-select {
+    min-height: var(--rc-control-h);
+    padding: 8px 11px;
+    border-color: var(--rc-border-md);
+    font-size: .9375rem;
+}
+.rc-records-page .rc-upload-tip { margin: var(--rc-space-3) 0 0; }
+
+.rc-records-page .rc-preview-hdr {
+    margin-bottom: var(--rc-space-3);
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius-sm);
+}
+.rc-records-page .rc-preview-actions { display: flex; flex-wrap: wrap; gap: var(--rc-space-2); }
+.rc-records-page .rc-preview-table-wrap {
+    max-height: 46vh;
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius-sm) var(--rc-radius-sm) 0 0;
+}
+.rc-records-page .rc-preview-pager { border-radius: 0 0 var(--rc-radius-sm) var(--rc-radius-sm); }
+
+.rc-records-page .rc-filters {
+    gap: var(--rc-space-3);
+}
+.rc-records-page .rc-filters-primary {
+    grid-template-columns: minmax(260px, 2fr) repeat(6, minmax(130px, 1fr));
+}
+.rc-records-page .rc-filters-advanced {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    padding-top: var(--rc-space-4);
+}
+.rc-records-page .rc-filters-advanced .rc-field-wide { grid-column: span 2; }
+
+.rc-records-page .rc-advanced-filters {
+    margin-top: var(--rc-space-4);
+    border-top: 1px solid var(--rc-border);
+}
+.rc-records-page .rc-advanced-filters summary {
+    display: flex;
+    align-items: center;
+    gap: var(--rc-space-3);
+    min-height: 42px;
+    color: var(--rc-text-2);
+    cursor: pointer;
+    font-size: .875rem;
+    font-weight: 600;
+    list-style: none;
+}
+.rc-records-page .rc-advanced-filters summary::-webkit-details-marker { display: none; }
+.rc-records-page .rc-advanced-filters summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-left: auto;
+    border-right: 2px solid var(--rc-muted);
+    border-bottom: 2px solid var(--rc-muted);
+    transform: rotate(45deg);
+    transition: transform 150ms ease-out;
+}
+.rc-records-page .rc-advanced-filters[open] summary::after { transform: rotate(225deg); }
+.rc-records-page .rc-advanced-filters summary:hover { color: var(--rc-blue); }
+.rc-records-page .rc-advanced-hint { color: var(--rc-muted); font-weight: 400; }
+
+.rc-records-page .rc-filter-actions {
+    justify-content: space-between;
+    gap: var(--rc-space-3);
+    margin-top: var(--rc-space-4);
+    padding-top: var(--rc-space-4);
+}
+.rc-records-page .rc-action-group { display: flex; flex-wrap: wrap; gap: var(--rc-space-2); }
+.rc-records-page .rc-action-group-end { margin-left: auto; justify-content: flex-end; }
+
+.rc-records-page .rc-table-wrap {
+    max-width: 100%;
+    max-height: 68vh;
+    overscroll-behavior: contain;
+}
+.rc-records-page .rc-table { min-width: 1280px; font-size: .875rem; }
+.rc-records-page .rc-table thead th {
+    height: 44px;
+    padding: 10px 12px;
+    background: var(--rc-surface-2);
+    color: var(--rc-text-2);
+    font-size: .8125rem;
+    letter-spacing: 0;
+    text-transform: none;
+}
+.rc-records-page .rc-sort-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: inherit;
+    gap: var(--rc-space-1);
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.rc-records-page th.rc-num .rc-sort-trigger { justify-content: flex-end; }
+.rc-records-page .rc-sort-trigger:focus-visible {
+    outline: 2px solid var(--rc-blue);
+    outline-offset: 4px;
+    border-radius: 2px;
+}
+.rc-records-page .rc-table tbody td { height: 44px; padding: 8px 12px; }
+.rc-records-page .rc-table tbody tr:hover td,
+.rc-records-page .rc-table tbody tr:focus-within td { background: var(--rc-blue-lt); }
+.rc-records-page .rc-table th:first-child,
+.rc-records-page .rc-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--rc-surface);
+    box-shadow: 1px 0 0 var(--rc-border);
+}
+.rc-records-page .rc-table thead th:first-child { z-index: 4; background: var(--rc-surface-2); }
+.rc-records-page .rc-table tbody tr:hover td:first-child,
+.rc-records-page .rc-table tbody tr:focus-within td:first-child { background: var(--rc-blue-lt); }
+.rc-records-page .rc-actions-heading { text-align: right; }
+.rc-records-page .rc-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+.rc-records-page .rc-icon-btn { width: 36px; height: 36px; }
+.rc-records-page .rc-page-size-label { margin: 0 6px 0 0; }
+.rc-records-page .rc-page-size { width: auto; min-width: 72px; }
+
+@media (max-width: 1279px) {
+    .rc-records-page .rc-header-top { display: block; }
+    .rc-records-page .rc-header-actions { justify-content: flex-start; margin-top: var(--rc-space-4); }
+    .rc-records-page .rc-filters-primary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rc-records-page .rc-filters-primary .rc-field-wide { grid-column: span 2; }
+}
+
+@media (max-width: 767px) {
+    .rc-records-page .rc-header-inner,
+    .rc-records-page .rc-inner { padding-inline: var(--rc-space-4); }
+    .rc-records-page .rc-header { padding-top: var(--rc-space-4); }
+    .rc-records-page .rc-header h1 { font-size: 1.25rem; }
+    .rc-records-page .rc-header p {
+        max-width: 100%;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+    .rc-records-page .rc-header-actions {
+        width: 100%;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        max-width: 100%;
+        overflow-x: auto;
+        padding-bottom: var(--rc-space-1);
+        scrollbar-width: thin;
+    }
+    .rc-records-page .rc-header-actions .rc-btn { flex: 0 0 auto; }
+    .rc-records-page .rc-card-hdr,
+    .rc-records-page .rc-card-body { padding-inline: var(--rc-space-3); }
+    .rc-records-page .rc-card-hdr > div { min-width: 0; }
+    .rc-records-page .rc-card-hdr .rc-sub { overflow-wrap: anywhere; }
+    .rc-records-page .rc-step-chip { display: none; }
+    .rc-records-page .rc-drop-main { flex-wrap: wrap; }
+    .rc-records-page .rc-drop-copy { flex-basis: calc(100% - 60px); }
+    .rc-records-page .rc-drop-main .rc-btn,
+    .rc-records-page .rc-drop-main .rc-drop-file { margin-left: 56px; }
+    .rc-records-page .rc-upload-controls { grid-template-columns: 1fr; gap: var(--rc-space-3); }
+    .rc-records-page .rc-upload-controls > * { min-width: 0; }
+    .rc-records-page .rc-upload-read { width: 100%; }
+    .rc-records-page .rc-upload-read-action { padding-top: 0; }
+    .rc-records-page .rc-filters-primary,
+    .rc-records-page .rc-filters-advanced { grid-template-columns: 1fr; }
+    .rc-records-page .rc-filters-primary .rc-field-wide,
+    .rc-records-page .rc-filters-advanced .rc-field-wide { grid-column: span 1; }
+    .rc-records-page .rc-advanced-hint { display: none; }
+    .rc-records-page .rc-filter-actions,
+    .rc-records-page .rc-action-group,
+    .rc-records-page .rc-action-group-end { width: 100%; }
+    .rc-records-page .rc-action-group-end { margin-left: 0; justify-content: flex-start; }
+    .rc-records-page .rc-filter-actions .rc-btn { flex: 1 1 150px; justify-content: center; }
+    .rc-records-page .rc-pager { align-items: flex-start; padding: var(--rc-space-3); }
+    .rc-records-page .rc-pager-btns { max-width: 100%; flex-wrap: wrap; }
+}
+
+@media (max-width: 420px) {
+    .rc-records-page .rc-header-inner,
+    .rc-records-page .rc-inner { padding-inline: var(--rc-space-3); }
+    .rc-records-page .rc-header-actions { margin-inline: 0; }
+    .rc-records-page .rc-card { max-width: 100%; }
+    .rc-records-page .rc-drop-main { align-items: flex-start; }
+    .rc-records-page .rc-drop-copy { flex-basis: calc(100% - 60px); }
+    .rc-records-page .rc-drop-main .rc-btn,
+    .rc-records-page .rc-drop-main .rc-drop-file { width: 100%; margin-left: 0; max-width: none; }
+    .rc-records-page .rc-filter-actions .rc-btn { flex-basis: 100%; }
+    .rc-records-page .rc-pager > span { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rc-records-page *,
+    .rc-records-page *::before,
+    .rc-records-page *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}
+
+/* ── Module landing, section navigation and administration ───────────── */
+.rc-portal-page,
+.rc-section-page {
+    --rc-space-1: 4px;
+    --rc-space-2: 8px;
+    --rc-space-3: 12px;
+    --rc-space-4: 16px;
+    --rc-space-5: 24px;
+    --rc-space-6: 32px;
+    max-width: 1600px;
+    min-height: 100vh;
+    margin: 0 auto;
+    padding: var(--rc-space-5);
+}
+
+.rc-portal-header { padding: clamp(32px, 6vw, 72px) 0 var(--rc-space-6); }
+.rc-portal-header .rc-back { color: var(--rc-muted); margin-bottom: var(--rc-space-5); }
+.rc-portal-header .rc-back:hover { color: var(--rc-blue); }
+.rc-portal-header__copy { max-width: 720px; }
+.rc-eyebrow { display: block; color: var(--rc-blue); font-size: 13px; font-weight: 700; margin-bottom: var(--rc-space-2); }
+.rc-portal-header h1,
+.rc-page-heading h1 { margin: 0; color: var(--rc-navy); font-size: clamp(24px, 3vw, 32px); line-height: 1.2; }
+.rc-portal-header p,
+.rc-page-heading p { margin: var(--rc-space-2) 0 0; color: var(--rc-muted); font-size: 15px; }
+
+.rc-portal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--rc-space-5); }
+.rc-portal-tile {
+    min-height: 190px; display: grid; grid-template-columns: auto 1fr auto;
+    align-items: start; gap: var(--rc-space-4); padding: var(--rc-space-5);
+    color: var(--rc-text); background: var(--rc-surface); border: 1px solid var(--rc-border-md);
+    border-radius: var(--rc-radius); box-shadow: var(--rc-shadow); text-decoration: none;
+    transition: transform .16s ease-out, border-color .16s ease-out, box-shadow .16s ease-out;
+}
+.rc-portal-tile:hover { color: var(--rc-text); border-color: var(--rc-blue-mid); transform: translateY(-2px); box-shadow: var(--rc-shadow-lg); text-decoration: none; }
+.rc-portal-tile:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--rc-blue-lt); border-color: var(--rc-blue); }
+.rc-portal-tile__icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: var(--rc-radius-sm); font-size: 18px; }
+.rc-portal-tile__icon--blue { color: var(--rc-blue); background: var(--rc-blue-lt); }
+.rc-portal-tile__icon--amber { color: var(--rc-amber); background: var(--rc-amber-lt); }
+.rc-portal-tile__icon--green { color: var(--rc-green); background: var(--rc-green-lt); }
+.rc-portal-tile__body { align-self: center; }
+.rc-portal-tile__body strong { display: block; color: var(--rc-navy); font-size: 18px; margin-bottom: var(--rc-space-2); }
+.rc-portal-tile__body span { color: var(--rc-muted); line-height: 1.55; }
+.rc-portal-tile__arrow { align-self: center; color: var(--rc-muted); }
+
+.rc-section-nav { max-width: 1600px; margin: 0 auto var(--rc-space-5, 24px); display: flex; gap: var(--rc-space-1, 4px); overflow-x: auto; padding: var(--rc-space-2, 8px); background: var(--rc-surface); border: 1px solid var(--rc-border); border-radius: var(--rc-radius); box-shadow: var(--rc-shadow); }
+.rc-records-page > .rc-section-nav { margin: 16px auto 0; width: calc(100% - 48px); }
+.rc-section-nav a { min-height: 38px; display: inline-flex; align-items: center; gap: var(--rc-space-2, 8px); padding: 0 var(--rc-space-4, 16px); color: var(--rc-text-2); border-radius: var(--rc-radius-sm); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.rc-section-nav a:hover { color: var(--rc-blue); background: var(--rc-blue-lt); text-decoration: none; }
+.rc-section-nav a[aria-current="page"] { color: var(--rc-blue); background: var(--rc-blue-lt); box-shadow: inset 0 -3px var(--rc-blue); }
+.rc-section-nav a:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--rc-blue-lt); }
+.rc-section-nav__home { border-right: 1px solid var(--rc-border); }
+
+.rc-page-heading { display: flex; justify-content: space-between; gap: var(--rc-space-5); align-items: end; margin: var(--rc-space-6) 0 var(--rc-space-5); }
+.rc-master-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rc-space-4); }
+.rc-master-card { display: flex; align-items: center; gap: var(--rc-space-4); min-height: 110px; padding: var(--rc-space-5); color: var(--rc-text); background: var(--rc-surface); border: 1px solid var(--rc-border-md); border-radius: var(--rc-radius); box-shadow: var(--rc-shadow); text-decoration: none; }
+.rc-master-card > i { width: 44px; height: 44px; display: grid; place-items: center; color: var(--rc-blue); background: var(--rc-blue-lt); border-radius: var(--rc-radius-sm); }
+.rc-master-card strong, .rc-master-card span { display: block; }
+.rc-master-card strong { color: var(--rc-navy); font-size: 16px; margin-bottom: var(--rc-space-1); }
+.rc-master-card span { color: var(--rc-muted); font-size: 14px; }
+.rc-master-card:hover { border-color: var(--rc-blue-mid); text-decoration: none; }
+.rc-master-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--rc-blue-lt); }
+
+.rc-section-page .rc-card { margin-bottom: var(--rc-space-5); }
+.rc-card-hdr--wrap { flex-wrap: wrap; gap: var(--rc-space-3); }
+.rc-inline-master-form { display: grid; grid-template-columns: 2fr 1.4fr 1fr auto; gap: var(--rc-space-3); align-items: end; padding: var(--rc-space-4); }
+.rc-inline-master-form .rc-btn { margin-bottom: 1px; }
+.rc-master-search { display: flex; gap: var(--rc-space-2); }
+.rc-master-search .rc-input { width: min(340px, 60vw); }
+.rc-vertical-row { display: grid; grid-template-columns: 2fr 1fr 1.5fr auto; gap: var(--rc-space-2); min-width: 720px; }
+.rc-mono { font-family: var(--rc-mono); }
+.rc-row-actions { align-items: center; flex-wrap: wrap; }
+.rc-access-empty { display: flex; gap: var(--rc-space-4, 16px); align-items: center; padding: var(--rc-space-5, 24px); border-color: var(--rc-amber); background: var(--rc-amber-lt); }
+.rc-access-empty__icon { width: 44px; height: 44px; display: grid; place-items: center; flex: 0 0 auto; color: var(--rc-amber); background: var(--rc-surface); border-radius: 50%; }
+.rc-access-empty h2 { margin: 0 0 4px; font-size: 16px; }.rc-access-empty p { margin: 0; color: var(--rc-text-2); }
+
+.rc-admin-page .rc-users-add { padding: var(--rc-space-4); grid-template-columns: repeat(4, minmax(150px, 1fr)); align-items: end; }
+.rc-permission-set { min-height: 76px; display: flex; flex-wrap: wrap; align-content: center; gap: var(--rc-space-3); padding: var(--rc-space-3); border: 1px solid var(--rc-border-md); border-radius: var(--rc-radius-sm); }
+.rc-permission-set legend { padding: 0 var(--rc-space-1); color: var(--rc-muted); font-size: 13px; font-weight: 700; }
+.rc-permission-set label { display: inline-flex; align-items: center; gap: var(--rc-space-1); }
+.rc-admin-filters { display: grid; grid-template-columns: 2fr repeat(3, 1fr) auto; gap: var(--rc-space-3); align-items: end; padding: var(--rc-space-4); border-top: 1px solid var(--rc-border); }
+.rc-bulk-bar { display: flex; align-items: center; gap: var(--rc-space-3); padding: var(--rc-space-3) var(--rc-space-4); background: var(--rc-surface-2); border-top: 1px solid var(--rc-border); }
+.rc-bulk-bar label { font-size: 13px; font-weight: 700; }.rc-bulk-bar .rc-select { width: min(360px, 45vw); }
+.rc-chip-list { display: flex; flex-wrap: wrap; gap: var(--rc-space-1); min-width: 150px; }
+.rc-admin-page .rc-users-table { min-width: 1320px; }
+.rc-dialog-row > td { height: 0; padding: 0; border: 0; }
+.rc-access-dialog, .rc-confirm-dialog { width: min(560px, calc(100vw - 32px)); padding: 0; color: var(--rc-text); background: var(--rc-surface); border: 1px solid var(--rc-border-md); border-radius: var(--rc-radius); box-shadow: var(--rc-shadow-lg); }
+.rc-confirm-dialog { --rc-space-2: 8px; --rc-space-3: 12px; --rc-space-4: 16px; --rc-space-5: 24px; }
+.rc-access-dialog::backdrop, .rc-confirm-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.rc-access-dialog header { display: flex; justify-content: space-between; gap: var(--rc-space-4); padding: var(--rc-space-4); border-bottom: 1px solid var(--rc-border); }
+.rc-access-dialog h2, .rc-confirm-dialog h2 { margin: 0; font-size: 18px; }.rc-dialog-body { display: grid; gap: var(--rc-space-4); padding: var(--rc-space-4); }
+.rc-access-dialog footer, .rc-confirm-dialog footer { display: flex; justify-content: flex-end; gap: var(--rc-space-2); padding: var(--rc-space-4); border-top: 1px solid var(--rc-border); }
+.rc-confirm-dialog__body { display: grid; justify-items: center; gap: var(--rc-space-3); padding: var(--rc-space-5); text-align: center; }
+.rc-confirm-dialog__icon { width: 48px; height: 48px; display: grid; place-items: center; color: var(--rc-red); background: var(--rc-red-lt); border-radius: 50%; }
+.rc-confirm-dialog p { max-width: 46ch; margin: 0; color: var(--rc-muted); line-height: 1.5; }
+.rc-audit-list { padding: 0 var(--rc-space-4) var(--rc-space-4); }.rc-audit-item { display: grid; grid-template-columns: auto 1fr; gap: var(--rc-space-3); padding: var(--rc-space-3) 0; border-top: 1px solid var(--rc-border); }
+.rc-audit-dot { width: 9px; height: 9px; margin-top: 5px; background: var(--rc-blue); border-radius: 50%; }.rc-audit-item small { display: block; margin-top: var(--rc-space-1); color: var(--rc-muted); }
+.rc-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+@media (max-width: 1024px) {
+    .rc-portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rc-admin-page .rc-users-add, .rc-admin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rc-inline-master-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+    .rc-portal-page, .rc-section-page { padding: var(--rc-space-4); }
+    .rc-portal-grid, .rc-master-grid, .rc-admin-page .rc-users-add, .rc-admin-filters, .rc-inline-master-form { grid-template-columns: 1fr; }
+    .rc-portal-tile { min-height: 150px; padding: var(--rc-space-4); }
+    .rc-records-page > .rc-section-nav { width: calc(100% - 24px); }
+    .rc-page-heading { align-items: flex-start; flex-direction: column; }
+    .rc-bulk-bar { align-items: stretch; flex-direction: column; }.rc-bulk-bar .rc-select { width: 100%; }
+    .rc-master-search { width: 100%; }.rc-master-search .rc-input { width: 100%; }
+    .rc-access-empty { align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rc-portal-tile { transition: none; }
+}
+
+
+/* ── vertical assignment: checkbox list ───────────────────────────────── */
+/* A multi-select hid the current selection behind a scroll and wiped it on a
+   stray plain click. One checkbox per vertical shows the whole answer at once
+   and costs one click to change. Same name="verticals", so the POST that
+   reaches _access_payload() is unchanged. */
+
+.rc-field-label {
+    display: block;
+    font-size: .8125rem;
+    font-weight: 700;
+    letter-spacing: .45px;
+    text-transform: uppercase;
+    color: var(--rc-muted);
+    margin-bottom: 3px;
+}
+
+.rc-check-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 2px;
+    max-height: 196px;
+    overflow: auto;
+    padding: var(--rc-space-2);
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface);
+}
+
+/* `.rc-field label` is uppercase and tiny by design; reset it in here. */
+.rc-field .rc-check-list label.rc-check {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--rc-space-2);
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: var(--rc-radius-sm);
+    font-size: .9375rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--rc-text);
+    cursor: pointer;
+    transition: background 140ms ease-out;
+}
+
+.rc-check:hover { background: var(--rc-surface-2); }
+.rc-check:focus-within { outline: 2px solid var(--rc-blue); outline-offset: -1px; }
+.rc-check input { flex: 0 0 auto; margin-top: 2px; accent-color: var(--rc-blue); }
+.rc-check__text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.rc-check__text small {
+    color: var(--rc-muted);
+    font-size: .8125rem;
+    font-family: var(--rc-mono);
+}
+.rc-check-empty { margin: 0; padding: 6px 8px; color: var(--rc-muted); font-size: .9375rem; }
+
+.rc-inline-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--rc-space-2);
+    font-size: .9375rem;
+    color: var(--rc-text);
+    cursor: pointer;
+}
+.rc-inline-check input { accent-color: var(--rc-blue); }
+
+@media (prefers-reduced-motion: reduce) {
+    .rc-field .rc-check-list label.rc-check { transition: none; }
+}
+
+
+/* ── filter notices ─────────────────────────────────────── */
+/* Shown when a filter could not be used. These have to be read, so they sit
+   above the results rather than in a toast that disappears after six seconds
+   while the person is still looking at the filter they just set. */
+
+.rc-notices:empty { display: none; }
+.rc-notices .rc-users-banner { margin-bottom: var(--rc-space-2); }
+.rc-notices .rc-users-banner:last-child { margin-bottom: var(--rc-space-4); }
+
+.rc-users-banner-info {
+    background: var(--rc-blue-lt);
+    color: var(--rc-blue);
+    border-color: rgba(0, 118, 200, .18);
+}
+
+/* -- grouped vertical assignment + master tables --------------------------- */
+/* Verticals are named CODE_State, so the code is the heading and the states
+   sit under it. Reading the name this way means an admin picks "Delhi" under
+   "MHPL" instead of matching a 15-character GSTIN by eye. */
+
+.rc-check-list--grouped {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    align-items: start;
+    max-height: 260px;
+}
+
+.rc-check-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px;
+    border-radius: var(--rc-radius-sm);
+    background: var(--rc-surface-2);
+}
+
+.rc-check-group__head {
+    margin: 0;
+    padding: 4px 8px 2px;
+    font-size: .8125rem;
+    font-weight: 800;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    color: var(--rc-muted);
+}
+
+.rc-check-group .rc-check { background: var(--rc-surface); }
+.rc-check-group .rc-check:hover { background: var(--rc-blue-lt); }
+
+.rc-col-index {
+    width: 52px;
+    text-align: right;
+    color: var(--rc-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.rc-col-actions { width: 1%; white-space: nowrap; }
+
+.rc-table--master td { vertical-align: middle; }
+
+.rc-page-heading__actions { display: flex; gap: var(--rc-space-2); align-items: center; }
+
+.rc-master-search { display: flex; gap: var(--rc-space-2); align-items: center; }
+.rc-master-search .rc-input { min-width: 240px; }
+
+.rc-empty i { display: block; font-size: 2rem; margin-bottom: 8px; opacity: .5; }
+
+/* -- Master Data tiles ----------------------------------------------------- */
+/* Four cards, each saying how much is behind it, so an admin can tell at a
+   glance whether a master has been filled in without opening all four. */
+
+.rc-master-grid {
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.rc-master-card {
+    align-items: flex-start;
+    transition: border-color 140ms ease-out, box-shadow 140ms ease-out,
+                transform 140ms ease-out;
+}
+
+.rc-master-card:hover {
+    box-shadow: var(--rc-shadow-lg);
+    transform: translateY(-2px);
+}
+
+.rc-master-card > div { flex: 1 1 auto; min-width: 0; }
+
+.rc-master-card__count {
+    margin-top: var(--rc-space-2);
+    font-size: 13px;
+    color: var(--rc-muted);
+}
+.rc-master-card__count b {
+    color: var(--rc-green);
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rc-master-card__go {
+    align-self: center;
+    flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    color: var(--rc-muted);
+    background: none;
+    opacity: .45;
+    transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+.rc-master-card:hover .rc-master-card__go { opacity: 1; transform: translateX(3px); }
+
+.rc-master-card__icon--blue   { color: var(--rc-blue);   background: var(--rc-blue-lt); }
+.rc-master-card__icon--amber  { color: var(--rc-amber);  background: var(--rc-amber-lt); }
+.rc-master-card__icon--green  { color: var(--rc-green);  background: var(--rc-green-lt); }
+.rc-master-card__icon--purple { color: var(--rc-purple); background: var(--rc-purple-lt); }
+
+@media (prefers-reduced-motion: reduce) {
+    .rc-master-card, .rc-master-card__go { transition: none; }
+    .rc-master-card:hover { transform: none; }
+}
+
+.rc-col-priority { width: 70px; }
+
+/* -- superadmin activity timeline ----------------------------------------- */
+/* Three sources merged into one list: uploads, access changes and everything
+   the activity log catches. The chip colour says which, so a row can be
+   placed without reading it. */
+
+.rc-kpi-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.rc-portal-tile__icon--purple {
+    background: var(--rc-purple-lt);
+    color: var(--rc-purple);
+}
+
+.rc-activity__when strong { display: block; font-variant-numeric: tabular-nums; }
+.rc-activity__when small { color: var(--rc-muted); font-variant-numeric: tabular-nums; }
+
+.rc-activity__file {
+    font-family: var(--rc-mono);
+    font-size: .875rem;
+    word-break: break-all;
+}
+
+.rc-activity__state {
+    display: block;
+    margin-top: 3px;
+    color: var(--rc-muted);
+    font-size: .8125rem;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+}
+
+/* Details can be long (a filter description, an old -> new pair). One line
+   with the full text in the title, rather than a row that grows to fit. */
+.rc-activity__detail {
+    max-width: 380px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--rc-text-2, var(--rc-muted));
+}
+
+@media (max-width: 1279px) {
+    .rc-kpi-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+    .rc-kpi-4 { grid-template-columns: 1fr; }
+    .rc-activity__detail { max-width: 220px; }
+}
+
+/* ========================================================================== */
+/*  TaxPulse surface pass                                                      */
+/*  Ported from the supplied design and then pulled onto the platform: Meril   */
+/*  blue on the grey ramp, rounded-xl cards, a quiet grey table header, the    */
+/*  platform's uppercase pill badge and the soft row divider. Written          */
+/*  as overrides at the end of the file so the earlier rules stay readable and */
+/*  this pass can be lifted out in one block if it is ever unwanted.           */
+/* ========================================================================== */
+
+/* -- cards ---------------------------------------------------------------- */
+.rc-card {
+    border-radius: var(--rc-radius);
+    border: 1px solid var(--rc-border);
+    box-shadow: var(--rc-shadow);
+    transition: border-color .15s, box-shadow .15s;
+}
+/* The platform's .card lifts to a brand border and shadow-lg on hover. */
+.rc-card:hover {
+    border-color: var(--rc-blue);
+    box-shadow: var(--rc-shadow-lg);
+}
+
+.rc-card-hdr {
+    background: #f9fafb;
+    border-bottom: 1px solid var(--rc-border);
+}
+
+.rc-card-hdr h2 {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    color: var(--rc-navy);
+}
+
+/* -- table ---------------------------------------------------------------- */
+/* The design's header: grey ground, small-caps, generous tracking, and a
+   single hairline under it rather than a heavier rule. */
+.rc-table thead th {
+    background: var(--rc-surface-2);
+    border-bottom: 1px solid var(--rc-border);
+    color: var(--rc-text-2);
+    font-size: .875rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    padding: 12px;
+}
+
+.rc-table tbody tr { border-top: 1px solid #f3f4f6; }
+.rc-table tbody tr:first-child { border-top: 0; }
+.rc-table tbody td { padding: 10px 12px; }
+
+/* Hover is a wash of grey, not brand: the brand tint fought with the status
+   chips, which are the thing you are meant to be reading. */
+.rc-table tbody tr:hover td { background: var(--rc-surface-2); }
+
+.rc-table thead th.rc-sortable:hover { color: var(--rc-blue); background: #f3f4f6; }
+
+/* -- chips ---------------------------------------------------------------- */
+/* Pill, tinted ground, matching dark text, and a dot so colour is never the
+   only signal. */
+.rc-chip {
+    border-radius: 9999px;
+    padding: 4px 11px;
+    font-size: .8125rem;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+}
+.rc-chip.ok {
+    background: var(--rc-green-lt);
+    color: var(--rc-green);
+    border-color: rgba(22, 163, 74, .2);
+}
+.rc-chip.warn { background: var(--rc-amber-lt); color: var(--rc-amber); border-color: rgba(180, 83, 9, .2); }
+.rc-chip.bad  { background: var(--rc-red-lt);   color: var(--rc-red);   border-color: rgba(220, 38, 38, .2); }
+.rc-chip.info { background: var(--rc-blue-lt);  color: var(--rc-blue);  border-color: rgba(0, 118, 200, .2); }
+.rc-chip.idle { background: #f3f4f6; color: #4b5563; border-color: #e5e7eb; }
+
+/* -- buttons -------------------------------------------------------------- */
+/* The platform's .btn-secondary is the resting state of an unqualified button:
+   a grey face, the standard border, primary text. .btn-primary is the only
+   filled one, and it carries the Meril gradient. */
+.rc-btn {
+    border-radius: var(--rc-radius-sm);
+    font-size: .875rem;
+    font-weight: 600;
+    border: 1px solid var(--rc-border);
+    background: #f3f4f6;
+    color: var(--rc-text);
+    box-shadow: none;
+}
+.rc-btn:hover:not(:disabled) { background: var(--rc-border); border-color: var(--rc-border-md); }
+
+.rc-btn-primary {
+    background: linear-gradient(135deg, var(--rc-blue), var(--rc-purple));
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .08);
+}
+/* :not(:disabled) so these are not outranked by the base .rc-btn hover, which
+   carries it and would otherwise win on specificity. */
+.rc-btn-primary:hover:not(:disabled) {
+    background: var(--rc-purple);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: var(--rc-shadow-lg);
+    transform: translateY(-1px);
+}
+
+/* Export is the one green action in the module, exactly as the design has it. */
+.rc-btn-export {
+    background: #16a34a;
+    border-color: #16a34a;
+    color: #fff;
+}
+.rc-btn-export:hover:not(:disabled) { background: #15803d; border-color: #15803d; color: #fff; }
+
+/* Destructive stays an outline until it is inside a confirm dialog. */
+.rc-btn-danger {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: var(--rc-red);
+    box-shadow: none;
+}
+.rc-btn-danger:hover:not(:disabled) { background: #fee2e2; border-color: var(--rc-red); color: #b91c1c; }
+
+.rc-btn:focus-visible,
+.rc-input:focus,
+.rc-select:focus {
+    outline: none;
+    border-color: var(--rc-blue);
+    box-shadow: 0 0 0 3px rgba(0, 118, 200, .15);
+}
+
+/* -- form controls -------------------------------------------------------- */
+.rc-input, .rc-select {
+    border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius-sm);
+    font-size: .875rem;
+    color: #374151;
+    background: #fff;
+}
+.rc-input::placeholder { color: #9ca3af; }
+
+.rc-field label, .rc-field-label {
+    font-size: .875rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--rc-text);
+    margin-bottom: 6px;
+}
+
+/* -- pager ---------------------------------------------------------------- */
+.rc-pager {
+    background: var(--rc-surface-2);
+    border-top: 1px solid var(--rc-border);
+    font-size: .875rem;
+    color: #4b5563;
+}
+
+/* -- presence flags ------------------------------------------------------- */
+/* The G | E | W badge. Mono, boxed, one letter per source. */
+.rc-flag {
+    font-family: var(--rc-mono);
+    font-size: .8125rem;
+    font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rc-card, .rc-btn, .rc-table tbody tr { transition: none; }
+}
+
+/* -- upload dropzone ------------------------------------------------------ */
+/* The design's dashed panel: Meril blue on a faint brand ground, lifting to a
+   solid brand border on hover and while a file is over it. */
+.rc-drop {
+    border: 2px dashed #a6d4f5;
+    border-radius: var(--rc-radius);
+    background: rgba(232, 244, 253, .5);
+    transition: border-color 140ms ease-out, background 140ms ease-out;
+}
+.rc-drop:hover {
+    border-color: var(--rc-blue);
+    background: rgba(232, 244, 253, .8);
+}
+.rc-drop.rc-drag {
+    border-color: var(--rc-blue);
+    background: var(--rc-blue-lt);
+}
+.rc-drop i.rc-drop-icon {
+    color: var(--rc-blue);
+    background: var(--rc-purple-lt);
+    width: 56px;
+    height: 56px;
+    line-height: 56px;
+    border-radius: 9999px;
+    margin: 0 auto 12px;
+    font-size: 1.9rem;
+}
+.rc-drop-copy strong { font-size: 1rem; font-weight: 700; color: var(--rc-navy); }
+.rc-drop-copy span { font-size: .875rem; color: var(--rc-muted); }
+.rc-drop-file {
+    font-size: .8125rem;
+    color: #4b5563;
+    background: #fff;
+    border: 1px solid var(--rc-border);
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rc-drop { transition: none; }
+}
+
+
+/* ── modal dialogs sit in the middle ─────────────────────────────────────────
+   modern-ui.css opens with `* { margin: 0 }`, which applies to <dialog> like
+   anything else. That is an author rule, so it beats the browser's own
+   `dialog { margin: auto }` — and a modal dialog is centred by precisely that
+   auto margin against `inset: 0`. With the margin zeroed it pins itself to the
+   top-left corner of the viewport instead, over the sidebar.
+
+   Restated here for the module's dialogs. Scoped to them rather than written
+   as a bare `dialog` rule, so no other module's dialog moves because of this
+   file. */
+dialog.rc-access-dialog,
+dialog.rc-confirm-dialog,
+dialog.rc-export-choice,
+.rc-app dialog,
+.rc-tw dialog { margin: auto; }
+
+/* ── Bulk upload & backup panel (_bulk_master.html) and the SEZ check ───────
+   A collapsible card: one summary row when closed, two numbered steps when
+   open. Every layout property is set here on purpose — components.css styles
+   every bare <form> as a vertical column and every <label> as a flex row, and
+   those global rules reach into this module. */
+.rc-app .rc-bulk {
+    margin: 0 0 var(--rc-space-5, 20px);
+    background: var(--rc-surface, #fff);
+    border: 1px solid var(--rc-border, #e5e7eb);
+    border-radius: var(--rc-radius, 12px);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+    overflow: hidden;
+}
+.rc-app .rc-bulk__summary {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+.rc-app .rc-bulk__summary::-webkit-details-marker { display: none; }
+.rc-app .rc-bulk__summary:hover { background: var(--rc-surface-2, #f8fafc); }
+.rc-app .rc-bulk__summary:focus-visible { outline: 2px solid var(--rc-blue); outline-offset: -2px; }
+.rc-app .rc-bulk__badge {
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--rc-green-lt, #dcfce7);
+    color: var(--rc-green, #16a34a);
+    font-size: 17px;
+}
+.rc-app .rc-bulk__badge--amber { background: var(--rc-amber-lt, #fef3c7); color: var(--rc-amber, #d97706); }
+.rc-app .rc-bulk__title { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.rc-app .rc-bulk__title strong { font-size: 15px; font-weight: 700; color: var(--rc-navy, #1e2d40); }
+.rc-app .rc-bulk__title small { font-size: 13px; color: var(--rc-muted, #6b7280); }
+.rc-app .rc-bulk__toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--rc-border, #e5e7eb);
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--rc-text-2, #4b5563);
+    background: var(--rc-surface, #fff);
+}
+.rc-app .rc-bulk__toggle i { transition: transform .2s; font-size: 11px; }
+.rc-app .rc-bulk__toggle-hide { display: none; }
+.rc-app .rc-bulk[open] .rc-bulk__toggle-show { display: none; }
+.rc-app .rc-bulk[open] .rc-bulk__toggle-hide { display: inline; }
+.rc-app .rc-bulk[open] .rc-bulk__toggle i { transform: rotate(180deg); }
+.rc-app .rc-bulk[open] .rc-bulk__summary { border-bottom: 1px solid var(--rc-border, #e5e7eb); }
+
+.rc-app .rc-bulk__body { padding: 18px 20px 20px; }
+.rc-app .rc-bulk__steps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 16px;
+}
+.rc-app .rc-bulk__step {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+    border: 1px solid var(--rc-border, #e5e7eb);
+    border-radius: 10px;
+    background: var(--rc-surface-2, #f8fafc);
+}
+.rc-app .rc-bulk__step-head { display: flex; align-items: center; gap: 10px; }
+.rc-app .rc-bulk__step-head h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--rc-text, #111827); }
+.rc-app .rc-bulk__num {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--rc-blue, #0076c8);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+}
+.rc-app .rc-bulk__step p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--rc-text-2, #4b5563); }
+.rc-app .rc-bulk__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+
+.rc-app form.rc-bulk__form {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+    margin: 0;
+}
+.rc-app .rc-bulk__file {
+    position: relative;
+    flex: 1 1 240px;
+    min-width: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1.5px dashed var(--rc-border-md, #cbd5e1);
+    border-radius: var(--rc-radius-sm, 8px);
+    background: var(--rc-surface, #fff);
+    color: var(--rc-muted, #6b7280);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+.rc-app .rc-bulk__file:hover,
+.rc-app .rc-bulk__file:focus-within { border-color: var(--rc-blue, #0076c8); background: var(--rc-blue-lt, #e8f3fc); }
+.rc-app .rc-bulk__file input[type="file"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.rc-app .rc-bulk__file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-app .rc-bulk__form--chosen .rc-bulk__file {
+    border-style: solid;
+    border-color: var(--rc-green, #16a34a);
+    background: var(--rc-green-lt, #dcfce7);
+    color: var(--rc-text, #111827);
+}
+.rc-app .rc-bulk__form .rc-btn { flex: 0 0 auto; }
+
+.rc-app .rc-bulk__rules {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.rc-app .rc-bulk__rules li { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--rc-muted, #6b7280); }
+.rc-app .rc-bulk__rules i { color: var(--rc-blue, #0076c8); width: 14px; text-align: center; }
+
+.rc-app form.rc-bulk__form--dates { align-items: flex-end; }
+.rc-app .rc-bulk__form--dates .rc-btn { min-height: 40px; }
+.rc-app label.rc-bulk__date {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    flex: 0 1 180px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--rc-text-2, #4b5563);
+}
+.rc-app .rc-bulk__date .rc-input { width: 100%; min-height: 40px; }
+.rc-app .rc-bulk__hint { font-size: 12.5px !important; color: var(--rc-muted, #6b7280) !important; }
+
+@media (max-width: 860px) {
+    .rc-app .rc-bulk__steps { grid-template-columns: 1fr; }
+    .rc-app .rc-bulk__summary { padding: 12px 16px; }
+    .rc-app .rc-bulk__title small { display: none; }
+}
+
+/* ── Background job panel (_job_panel.html, recon_jobs.js) and the upload
+   lock's progress (records.html). Sits outside .rc-app, which is made inert
+   while a job runs, so the panel is the only thing that can be clicked. */
+.rc-job-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 3100;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, .55);
+}
+.rc-job-panel[hidden] { display: none; }
+.rc-job-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(480px, 100%);
+    padding: 24px 26px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, .25);
+    font-family: inherit;
+}
+.rc-job-head { display: flex; align-items: center; gap: 12px; }
+.rc-job-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--rc-navy, #1e2d40); }
+/* The panel sits outside .rc-app, where the colour tokens are defined. */
+.rc-job-head .rc-spinner { width: 20px; height: 20px; border: 2.5px solid #dbeafe; border-top-color: #0076c8; }
+.rc-job-phase { margin: 0; font-size: 14px; color: var(--rc-text-2, #4b5563); min-height: 1.2em; }
+.rc-job-track {
+    height: 10px;
+    border-radius: 999px;
+    background: #e5e7eb;
+    overflow: hidden;
+}
+.rc-job-track > span {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--rc-blue, #0076c8), var(--rc-purple, #5b4bd1));
+    transition: width .4s ease;
+}
+.rc-job-track > span.rc-job-bar--error { background: var(--rc-red, #dc2626); }
+.rc-job-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.rc-job-meta strong { color: var(--rc-text, #111827); font-variant-numeric: tabular-nums; }
+.rc-job-meta span { color: var(--rc-muted, #6b7280); }
+.rc-job-queue {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--rc-amber-lt, #fef3c7);
+    color: #92400e;
+    font-size: 13.5px;
+    font-weight: 600;
+}
+.rc-job-queue[hidden] { display: none; }
+.rc-job-message { margin: 0; font-size: 14px; line-height: 1.5; }
+.rc-job-message:empty { display: none; }
+.rc-job-message--ok { color: #166534; }
+.rc-job-message--bad { color: #b91c1c; }
+.rc-job-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--rc-muted, #6b7280); }
+.rc-job-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.rc-job-actions [hidden] { display: none; }
+body.rc-job-running { overflow: hidden; }
+
+/* The upload lock (records.html) shows the same progress as the panel. */
+.rc-upload-lock-card .rc-job-track { width: min(380px, 70vw); }
+.rc-upload-lock-card .rc-job-meta { width: min(380px, 70vw); }
+.rc-upload-lock-card .rc-job-queue { width: min(380px, 70vw); text-align: center; }
+.rc-upload-lock { cursor: default; }
+
+/* ── State-wise GSTINs dialog (verticals.html) ────────────────────────────────
+   One grid row per GSTIN: State | GSTIN | Registration | Save + remove. Set as
+   a grid here because components.css turns every <form> into a column and
+   every <label> into a centred row. */
+.rc-app .rc-gstin-list {
+    border: 1px solid var(--rc-border, #e5e7eb);
+    border-radius: 10px;
+    overflow: hidden;
+}
+.rc-app .rc-gstin-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(0, 1.1fr) 112px;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+}
+.rc-app .rc-gstin-grid--head {
+    padding: 8px 14px;
+    background: var(--rc-surface-2, #f8fafc);
+    border-bottom: 1px solid var(--rc-border, #e5e7eb);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--rc-muted, #6b7280);
+}
+.rc-app .rc-gstin-row { padding: 10px 14px; background: var(--rc-surface, #fff); }
+.rc-app .rc-gstin-row + .rc-gstin-row { border-top: 1px solid var(--rc-border, #e5e7eb); }
+.rc-app .rc-gstin-row:hover { background: #fbfdff; }
+.rc-app .rc-gstin-row--off { opacity: .6; }
+.rc-app label.rc-gstin-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    font-weight: 400;
+}
+.rc-app .rc-gstin-cell__label {
+    position: absolute;
+    width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.rc-app .rc-gstin-cell__label--show {
+    position: static;
+    width: auto; height: auto; overflow: visible; clip: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--rc-text-2, #4b5563);
+}
+.rc-app .rc-gstin-cell select,
+.rc-app .rc-gstin-cell input {
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid var(--rc-border-md, #d1d5db);
+    border-radius: var(--rc-radius-sm, 8px);
+    background: #fff;
+    color: var(--rc-text, #111827);
+    font-size: 14px;
+    font-family: inherit;
+}
+.rc-app .rc-gstin-cell select:focus,
+.rc-app .rc-gstin-cell input:focus {
+    outline: none;
+    border-color: var(--rc-blue, #0076c8);
+    box-shadow: 0 0 0 3px rgba(0, 118, 200, .15);
+}
+.rc-app .rc-gstin-cell .rc-gstin-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13.5px;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+}
+.rc-app .rc-gstin-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.rc-app .rc-gstin-btn { min-height: 38px; padding: 8px 16px; font-size: 13.5px; }
+.rc-app .rc-gstin-remove {
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid #fecaca;
+    border-radius: var(--rc-radius-sm, 8px);
+    background: #fef2f2;
+    color: var(--rc-red, #dc2626);
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+.rc-app .rc-gstin-remove:hover { background: #fee2e2; border-color: var(--rc-red, #dc2626); }
+.rc-app .rc-gstin-add {
+    padding: 14px;
+    border: 1px dashed var(--rc-border-md, #cbd5e1);
+    border-radius: 10px;
+    background: var(--rc-blue-lt, #eef6fd);
+}
+.rc-app .rc-gstin-add .rc-gstin-grid { align-items: end; }
+.rc-app .rc-gstin-add__title {
+    display: flex; align-items: center; gap: 8px;
+    margin: 0 0 10px;
+    font-size: 14px; font-weight: 700; color: var(--rc-navy, #1e2d40);
+}
+.rc-app .rc-gstin-add__title i { color: var(--rc-blue, #0076c8); font-size: 12px; }
+.rc-app .rc-gstin-add__hint { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--rc-muted, #6b7280); }
+
+@media (max-width: 640px) {
+    .rc-app .rc-gstin-grid { grid-template-columns: 1fr 1fr; }
+    .rc-app .rc-gstin-grid--head { display: none; }
+    .rc-app .rc-gstin-cell__label { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 12px; font-weight: 700; }
+    .rc-app .rc-gstin-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* The file name and its download button on one line in the activity trail. */
+.rc-activity__download { margin-left: var(--rc-space-2, 8px); vertical-align: middle; }
+
+/* ── back link ───────────────────────────────────────────────────────────────
+   The light-background counterpart to `.rc-back`, which is white because it
+   sits on the dark page header. Used by templates/reconciliation/_back.html on
+   the screens that have no such header, now that the section-nav strip is gone.
+   Styled here rather than with utilities so it looks the same on the pages that
+   load Tailwind and the ones that do not. */
+.rc-back-link {
+    /* A real control, not a caption. It was 13px muted grey with no space
+       above it, so it sat jammed under the fixed 70px navbar and read as a
+       breadcrumb nobody could find. Now: a pill on the module's own surface,
+       16px, in Meril blue, with room above it to clear the top bar. */
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 20px;
+    padding: 9px 20px 9px 10px;
+    color: var(--rc-blue, #0076c8);
+    background: var(--rc-surface, #fff);
+    border: 1px solid var(--rc-border-md, #d1d5db);
+    border-radius: 999px;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    box-shadow: var(--rc-shadow, 0 2px 4px rgba(0, 0, 0, .06));
+    transition: background .15s ease, border-color .15s ease,
+                box-shadow .15s ease, transform .15s ease;
+}
+/* The arrow rides in its own tinted disc — that is what makes this read as
+   "go back" at a glance instead of as another pill button. */
+.rc-back-link__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--rc-blue-lt, #e8f4fd);
+    color: var(--rc-blue, #0076c8);
+    font-size: .8125rem;
+    transition: background .15s ease, color .15s ease, transform .15s ease;
+}
+.rc-back-link:hover {
+    color: var(--rc-purple, #005a9e);
+    background: var(--rc-blue-lt, #e8f4fd);
+    border-color: var(--rc-blue, #0076c8);
+    box-shadow: var(--rc-shadow-lg, 0 10px 25px rgba(0, 0, 0, .1));
+    text-decoration: none;
+}
+/* The whole control nudges the way it sends you. */
+.rc-back-link:hover .rc-back-link__icon {
+    background: var(--rc-blue, #0076c8);
+    color: #fff;
+    transform: translateX(-2px);
+}
+.rc-back-link:focus-visible {
+    outline: none;
+    border-color: var(--rc-blue, #0076c8);
+    box-shadow: 0 0 0 3px var(--rc-blue-lt, #e8f4fd);
+}
+
+/* The same control on the dark page header, where white has to carry it. */
+.rc-header .rc-back-link,
+.rc-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 9px 20px 9px 10px;
+    color: #fff;
+    background: rgba(255, 255, 255, .12);
+    border: 1px solid rgba(255, 255, 255, .28);
+    border-radius: 999px;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-decoration: none;
+    box-shadow: none;
+    transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+.rc-header .rc-back-link:hover,
+.rc-back:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, .22);
+    border-color: rgba(255, 255, 255, .5);
+    box-shadow: none;
+    text-decoration: none;
+}
+.rc-back > i:first-child,
+.rc-header .rc-back-link .rc-back-link__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .18);
+    color: #fff;
+    font-size: .8125rem;
+    transition: transform .15s ease;
+}
+.rc-back:hover > i:first-child,
+.rc-header .rc-back-link:hover .rc-back-link__icon { transform: translateX(-2px); }
+/* Per-upload audit results and the shared Excel/PDF chooser. */
+.rc-upload-results {margin:20px 0; scroll-margin-top:90px;}
+.rc-upload-results > h2 {font-size:18px;margin:0 0 6px;}
+.rc-upload-results > p {color:#526478;margin:0 0 14px;}
+.rc-upload-result {background:#fff;border:1px solid #d8e3ed;border-left:4px solid #008eb4;border-radius:12px;padding:18px;margin-bottom:12px;}
+.rc-upload-result header {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.rc-upload-result header strong {overflow-wrap:anywhere;}
+.rc-upload-result header span {color:#08725c;font-size:12px;}
+.rc-upload-result p,.rc-upload-result li {font-size:12px;color:#526478;}
+.rc-upload-result dl {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:14px 0;}
+.rc-upload-result dl > div {background:#f2f7fb;padding:12px;border-radius:8px;}
+.rc-upload-result dt {font-size:12px;color:#526478;}
+.rc-upload-result dd {font-size:24px;font-weight:700;margin:4px 0 0;color:#124767;}
+.rc-export-choice {box-sizing:border-box;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid #d8e3ed;border-radius:16px;padding:24px;color:#1c3045;background:#fff;box-shadow:0 24px 80px #001d4266;}
+.rc-export-choice::backdrop {background:#09213c99;}
+.rc-export-choice h2 {font-size:20px;margin:0 0 8px;}
+.rc-export-choice p {font-size:13px;line-height:1.6;color:#526478;}
+.rc-export-choice fieldset {border:1px solid #d8e3ed;border-radius:10px;padding:12px;margin:16px 0;}
+.rc-export-choice label {display:block;margin:10px 0 6px;font-size:13px;line-height:1.6;}
+.rc-export-choice select {width:100%;box-sizing:border-box;}
+.rc-export-choice-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:18px;}
+@media(max-width:800px) {.rc-upload-result dl {grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:480px) {.rc-upload-result dl {grid-template-columns:repeat(2,minmax(0,1fr));}.rc-export-choice {padding:18px;}}

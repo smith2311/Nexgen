@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+One of a requester's own requests, read-only (views_requests.my_request): where it stands, the proctors in
+the order they are asked, and what was sent — with the PDF and the files they attached. No admin actions.
+{% endcomment %}
+
+{% block title %}{{ req.reference }} · Proctorship{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'proctorship/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'proctorship/css/requests.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="px-page rq-page">
+    <header class="px-hero rq-hero">
+        <div class="px-hero-row">
+            <h1>{{ req.reference }} · {{ req.hospital }}</h1>
+            <span class="px-pill r-{{ req.status }} rq-hero-pill">{{ req.get_status_display }}</span>
+            {% if req.red_flag and req.is_open %}<span class="rq-flag"><i class="fas fa-flag"></i> {{ req.flag_label }}</span>{% endif %}
+            <a href="{% url 'proctorship:request_pdf' req.pk %}" class="px-back rd-pdf-link" title="The request form as sent, as a PDF"><i class="fas fa-file-pdf"></i> PDF</a>
+            <a href="{% url 'proctorship:guide' %}#follow" class="px-back" title="How this works, step by step"><i class="fas fa-book-open"></i> Guide</a>
+            <a href="{% url 'proctorship:my_requests' %}" class="px-back"><i class="fas fa-arrow-left"></i> My requests</a>
+        </div>
+        <p class="rq-hero-sub">{{ req.city }}, {{ req.country }} · {{ req.dates_label }}{% if req.days > 1 %} ({{ req.days }} days){% endif %} · {{ req.n_cases }} case{{ req.n_cases|pluralize }} · {{ req.series_label }}</p>
+    </header>
+
+    {% if messages %}
+    <div class="px-messages">
+        {% for message in messages %}
+        <div class="px-msg px-msg-{{ message.tags|default:'info' }}">{{ message }}<button type="button" class="px-msg-x" aria-label="Dismiss">&times;</button></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <section class="px-card rd-now rd-now-{{ req.status }}">
+        <div class="rd-now-text">
+            <p class="rd-now-label">Where it stands</p>
+            <p class="rd-now-where">{{ where }}</p>
+            {% if req.urgent and req.status == "awaiting_approval" %}<p class="rd-now-sub rd-urgent-note"><i class="fas fa-envelope"></i> Marked urgent — if you haven't yet, email {{ approver.name }}{% if approver.email %} at <a href="mailto:{{ approver.email }}?subject={{ req.reference|urlencode }}%20is%20urgent">{{ approver.email }}</a>{% endif %} so it's approved first.</p>{% endif %}
+            {% if req.is_open %}<p class="rd-now-sub">You get an email when it's approved, and when a proctor confirms.</p>{% endif %}
+        </div>
+    </section>
+
+    <div class="rd-cols">
+        <section class="px-card rd-queue">
+            <div class="rd-head"><h2>Proctors, in the order asked</h2></div>
+            <ol class="rd-list">
+                {% for o in queue %}
+                <li class="rd-item o-{{ o.status }}">
+                    <span class="rd-num">{{ o.priority }}</span>
+                    <div class="rd-body">
+                        <div class="rd-line"><b>{{ o.proctor.name }}</b> <span class="px-pill o-{{ o.status }}">{% if o.status == "queued" and not req.is_open %}Not needed{% else %}{{ o.get_status_display }}{% endif %}</span></div>
+                        <small>{{ o.proctor.country_name|default:"Country not set" }}{% if o.proctor.hospital %} · {{ o.proctor.hospital }}{% endif %}</small>
+                    </div>
+                </li>
+                {% endfor %}
+            </ol>
+        </section>
+
+        <section class="px-card rd-form">
+            <div class="rd-head">
+                <h2>The request</h2>
+                <span class="px-muted rd-by">Sent {{ req.created_at|date:"j M Y, H:i" }}</span>
+            </div>
+            {% for title, rows in sections %}
+            <h3>{{ title }}</h3>
+            <dl class="rd-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+            {% if title == "Imaging and language" %}{% include "proctorship/_request_files.html" %}{% endif %}
+            {% endfor %}
+            {% for title, rows in case_blocks %}
+            <h3>{{ title }}</h3>
+            <dl class="rd-facts">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+            {% endfor %}
+            {% if req.notes %}<h3>Notes</h3><p class="rd-notes">{{ req.notes }}</p>{% endif %}
+            {% if can_change_cs %}
+            {# The clinical specialist: added or changed by the requester (Vishesh's review). #}
+            <form method="post" action="{% url 'proctorship:request_cs' req.pk %}" class="rd-file-add rd-cs-change">{% csrf_token %}
+                <p class="rd-update-title"><b>Clinical specialist</b> — {% if req.cs_name %}{{ req.cs_name }}{% if req.cs_email %} ({{ req.cs_email }}){% endif %}. Change it if someone else is going.{% else %}<span class="rd-cs-missing">none yet. Please find a clinical specialist and add them here as soon as agreed.</span>{% endif %}</p>
+                <input name="cs_name" list="rdSpecialists" maxlength="200" class="px-input" placeholder="Name" aria-label="Clinical specialist's name" value="{{ req.cs_name }}" autocomplete="off" required data-cs-name>
+                <input type="email" name="cs_email" maxlength="254" class="px-input" placeholder="Email" aria-label="Their email" value="{{ req.cs_email }}" data-cs-email>
+                <button type="submit" class="px-btn px-btn-sm"><i class="fas fa-user-check"></i> Save</button>
+            </form>
+            <datalist id="rdSpecialists">{% for p in specialists %}<option value="{{ p.name }}" data-email="{{ p.email }}">{{ p.email }}</option>{% endfor %}</datalist>
+            {% endif %}
+            {% include "proctorship/_request_updates.html" %}
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'proctorship/js/dashboard.js' %}"></script>
+<script>
+/* A clinical specialist from the list fills in their email — still editable. */
+(() => {
+    const name = document.querySelector("[data-cs-name]");
+    if (!name) return;
+    name.addEventListener("change", () => {
+        const known = [...document.querySelectorAll("#rdSpecialists option")].find((o) => o.value.toLowerCase() === name.value.trim().toLowerCase());
+        if (known && known.dataset.email) document.querySelector("[data-cs-email]").value = known.dataset.email;
+    });
+})();
+</script>
+{% endblock %}

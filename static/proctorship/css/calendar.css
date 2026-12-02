@@ -1,0 +1,534 @@
+/* calendar.css — the proctor's own availability calendar (public, no NexGen frame).
+ *
+ * Built for a busy doctor on a phone: one month at a time (two when the screen
+ * is wide, or a phone is held sideways), a year ribbon to jump around, and a
+ * sheet that rises once days are selected. Status colours are soft tints so a
+ * full month reads calmly.
+ *
+ * Layouts — calendar.js sets .is-one / .is-two on .pc-cal:
+ *   phone, portrait        one month, its name between the arrows
+ *   phone, landscape       two months, short day cells, compact sheet
+ *   tablet and desktop     two months
+ */
+:root {
+    --pc-font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --pc-brand: #0056b3;
+    --pc-brand-soft: #e6f0fb;
+    --pc-ink: #102a43;
+    --pc-muted: #627d98;
+    --pc-faint: #9fb3c8;
+    --pc-line: #d9e2ec;
+    --pc-bg: #f5f7fa;
+
+    --pc-available: #2f9e6f;
+    --pc-available-bg: #dff3ea;
+    --pc-available-ink: #0d5a3c;
+    --pc-tentative: #d99a00;
+    --pc-tentative-bg: #fcf0d4;
+    --pc-tentative-ink: #6e4b00;
+    --pc-unavailable: #d64545;
+    --pc-unavailable-bg: #fbe4e2;
+    --pc-unavailable-ink: #8a1c1c;
+    --pc-holiday: #e4e8ee;
+    --pc-congress: #7c3aed;
+
+    /* Side padding, never less than a notch or rounded corner needs */
+    --pc-gutter: 20px;
+    --pc-side-l: max(var(--pc-gutter), env(safe-area-inset-left));
+    --pc-side-r: max(var(--pc-gutter), env(safe-area-inset-right));
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }  /* class display rules must not resurrect hidden parts */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+    margin: 0;
+    background: var(--pc-bg);
+    color: var(--pc-ink);
+    font: 16px/1.45 var(--pc-font);
+    -webkit-font-smoothing: antialiased;
+}
+button, textarea { font: inherit; color: inherit; }
+button, a, summary { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--pc-brand); outline-offset: 2px; }
+
+/* ── Top bar ── */
+.pc-admin {
+    display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center;
+    padding: 8px var(--pc-side-r) 8px var(--pc-side-l); background: #fff8e1; color: #664d03; font-size: 13px;
+}
+.pc-admin a { color: var(--pc-brand); }
+/* The bar stays on screen while scrolling, so "Done" is always one tap away. */
+.pc-topbar {
+    position: sticky; top: 0; z-index: 9;
+    background: rgba(245, 247, 250, .92);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    padding-top: env(safe-area-inset-top);
+}
+.pc-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    max-width: 1040px; margin: 0 auto; padding: 12px var(--pc-side-r) 12px var(--pc-side-l);
+}
+.pc-top-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.pc-done {
+    flex: none; height: 40px; padding: 0 20px; border: 0; border-radius: 12px;
+    background: var(--pc-brand); color: #fff; font-size: 15px;
+}
+.pc-done:hover { background: #004494; }
+.pc-done:disabled { opacity: .6; cursor: default; }
+.pc-logo { flex: none; width: 40px; height: 40px; border-radius: 10px; object-fit: cover; }
+.pc-save {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px;
+    font-size: 13px; color: var(--pc-muted); white-space: nowrap;
+}
+.pc-save span { overflow: hidden; text-overflow: ellipsis; }
+.pc-save[data-state="saved"] i { color: var(--pc-available); }
+.pc-save[data-state="error"] { color: var(--pc-unavailable-ink); cursor: pointer; }
+.pc-save[data-state="error"] span { text-decoration: underline; }
+
+.pc-main { max-width: 1040px; margin: 0 auto; padding: 0 var(--pc-side-r) 80px var(--pc-side-l); }
+body.has-sheet .pc-main { padding-bottom: 320px; }  /* room to scroll the last week above the sheet */
+
+/* ── Intro ── */
+.pc-intro { padding: 16px 0 22px; max-width: 34em; }
+.pc-hello { margin: 0 0 4px; color: var(--pc-muted); font-size: 15px; overflow-wrap: anywhere; }
+.pc-intro h1 { margin: 0; font-size: 30px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; }
+.pc-how { margin: 10px 0 0; color: var(--pc-muted); font-size: 15px; }
+
+/* ── Year ribbon: each month a strip of day-ticks ── */
+.pc-ribbon {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(64px, 1fr); gap: 6px;
+    position: relative; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px 18px;
+    scrollbar-width: thin; overscroll-behavior-x: contain;
+}
+.pc-rib {
+    display: flex; flex-direction: column; gap: 6px; align-items: stretch;
+    padding: 8px 8px 9px; border: 1px solid transparent; border-radius: 10px; background: transparent;
+    text-align: left; color: var(--pc-muted); font-size: 13px;
+}
+.pc-rib:hover { background: #fff; border-color: var(--pc-line); }
+.pc-rib.is-on { background: #fff; border-color: var(--pc-brand); color: var(--pc-ink); }
+.pc-rib small { font-size: 11px; color: var(--pc-faint); margin-left: 3px; }
+.pc-ticks { display: flex; gap: 1px; height: 14px; }
+.pc-ticks i { flex: 1; border-radius: 1px; background: #dde4ec; }
+.pc-ticks i.t-available { background: var(--pc-available); }
+.pc-ticks i.t-tentative { background: var(--pc-tentative); }
+.pc-ticks i.t-unavailable { background: var(--pc-unavailable); }
+.pc-ticks i.t-past { opacity: .35; }
+
+/* ── Calendar ── */
+.pc-cal { background: #fff; border: 1px solid var(--pc-line); border-radius: 18px; padding: 16px 18px 14px; position: relative; }
+.pc-cal.is-one { max-width: 560px; }  /* one month never grows past a comfortable size */
+
+.pc-nav { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; }
+.pc-nav-title { flex: 1; min-width: 0; text-align: center; font-size: 19px; font-weight: 500; }
+.pc-nav-btn, .pc-nav-today {
+    flex: none; height: 40px; min-width: 40px; padding: 0 12px; border: 1px solid var(--pc-line); border-radius: 12px;
+    background: #fff; font-size: 14px; color: var(--pc-ink);
+}
+.pc-nav-btn:hover, .pc-nav-today:hover { border-color: var(--pc-brand); color: var(--pc-brand); }
+.pc-nav-btn:disabled { opacity: .35; cursor: default; border-color: var(--pc-line); color: var(--pc-ink); }
+.pc-cal.is-one .pc-month-title { display: none; }   /* the name sits between the arrows instead */
+.pc-cal.is-two .pc-nav { justify-content: flex-end; }
+.pc-cal.is-two .pc-nav-title { display: none; }
+
+.pc-months { display: grid; grid-template-columns: 1fr; gap: 28px; }
+.pc-cal.is-two .pc-months { grid-template-columns: 1fr 1fr; gap: 32px; }
+.pc-month-title { margin: 0 0 12px; font-size: 20px; font-weight: 500; }
+.pc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.pc-dow { text-align: center; font-size: 12px; color: var(--pc-faint); padding-bottom: 2px; }
+
+.pc-day {
+    position: relative; aspect-ratio: 1 / 1; min-height: 40px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 0; border: 1px solid transparent; border-radius: 12px; background: transparent;
+    font-size: 16px; color: var(--pc-ink);
+    user-select: none; -webkit-user-select: none;
+    transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+@media (hover: hover) {
+    .pc-day:hover:not(:disabled) { border-color: var(--pc-brand); }
+}
+.pc-day.is-weekend { color: var(--pc-muted); }
+.pc-day.is-holiday {
+    background: repeating-linear-gradient(135deg, var(--pc-holiday) 0 4px, #f1f4f7 4px 8px);
+    color: var(--pc-muted);
+}
+.pc-day.is-past { color: #c4cfda; cursor: default; background: none; }
+.pc-day.is-today::after {
+    content: ""; position: absolute; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--pc-brand);
+}
+
+.pc-day.s-available { background-color: var(--pc-available-bg); border-color: #a9dcc4; color: var(--pc-available-ink); }
+.pc-day.s-tentative { background-color: var(--pc-tentative-bg); border-color: #efd28c; color: var(--pc-tentative-ink); }
+.pc-day.s-unavailable { background-color: var(--pc-unavailable-bg); border-color: #f0b5af; color: var(--pc-unavailable-ink); }
+/* A visit they said yes to: Meril blue, and locked */
+.pc-day.s-booked { background-color: var(--pc-brand); border-color: var(--pc-brand); color: #fff; cursor: not-allowed; }
+.pc-day.s-booked .pc-num::after { content: "\f023"; font-family: "Font Awesome 5 Free", "Font Awesome 6 Free"; font-weight: 900; font-size: 9px; margin-left: 3px; opacity: .8; }
+.pc-day.is-holiday.s-available, .pc-day.is-holiday.s-tentative, .pc-day.is-holiday.s-unavailable {
+    background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .55) 0 4px, transparent 4px 8px);
+}
+
+.pc-day.is-selected {
+    border-color: var(--pc-brand); box-shadow: inset 0 0 0 1px var(--pc-brand); background-color: var(--pc-brand-soft);
+    color: var(--pc-brand);
+}
+.pc-day.is-selected::before {
+    content: "\f00c"; font-family: "Font Awesome 6 Free", "Font Awesome 5 Free", FontAwesome; font-weight: 900;
+    position: absolute; top: 4px; right: 5px; font-size: 9px; color: var(--pc-brand);
+}
+.pc-day.is-flash { animation: pc-flash .5s ease-out; }
+@keyframes pc-flash { from { transform: scale(.9); } to { transform: none; } }
+
+.pc-congress-bar {
+    position: absolute; left: 22%; right: 22%; bottom: 5px; height: 3px; border-radius: 2px; background: var(--pc-congress);
+}
+.pc-day.is-today .pc-congress-bar { bottom: 12px; }
+
+.pc-refs { list-style: none; margin: 14px 0 0; padding: 0; font-size: 13px; color: var(--pc-muted); }
+.pc-refs li { display: flex; gap: 10px; padding: 3px 0; }
+.pc-refs time { flex: none; min-width: 64px; color: var(--pc-ink); }
+.pc-refs .r-congress time { color: #5b21b6; }
+.pc-refs .r-booked time, .pc-refs .r-booked span { color: var(--pc-brand); font-weight: 500; }
+.pc-booked {
+    margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--pc-brand-soft); border-left: 4px solid var(--pc-brand);
+    font-size: 14px; line-height: 1.5; color: var(--pc-ink);
+}
+.pc-booked ul { margin: 6px 0; padding-left: 18px; }
+.pc-booked a { color: var(--pc-brand); }
+
+.pc-key {
+    display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 18px; padding-top: 14px;
+    border-top: 1px solid #edf1f5; font-size: 12px; color: var(--pc-muted);
+}
+.pc-key span { display: inline-flex; align-items: center; gap: 6px; }
+.pc-chip { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid transparent; }
+.pc-chip.k-available { background: var(--pc-available-bg); border-color: #a9dcc4; }
+.pc-chip.k-tentative { background: var(--pc-tentative-bg); border-color: #efd28c; }
+.pc-chip.k-unavailable { background: var(--pc-unavailable-bg); border-color: #f0b5af; }
+.pc-chip.k-holiday { background: repeating-linear-gradient(135deg, var(--pc-holiday) 0 3px, #f1f4f7 3px 6px); }
+.pc-chip.k-congress { height: 3px; border-radius: 2px; background: var(--pc-congress); }
+.pc-chip.k-booked { background: var(--pc-brand); }
+
+/* ── Summary: per month, the days marked available and unavailable ── */
+.pc-summary { margin-top: 18px; background: #fff; border: 1px solid var(--pc-line); border-radius: 18px; padding: 16px 18px 14px; }
+.pc-cal.is-one + .pc-summary { max-width: 560px; }  /* lines up with a single month */
+.pc-summary h2 { margin: 0; font-size: 18px; font-weight: 500; }
+.pc-sum-how { margin: 2px 0 10px; font-size: 13px; color: var(--pc-muted); }
+.pc-sum-updated { margin: -6px 0 10px; font-size: 13px; color: var(--pc-muted); }
+.pc-sum-updated b { color: var(--pc-ink); font-weight: 500; }
+.pc-sum-grid { max-width: 560px; font-size: 14px; }
+/* One block per month — its name, then a line per mark: label, the days as ranges, how many. */
+.pc-sum-row {
+    display: block; width: 100%; padding: 10px 8px; border: 0; border-top: 1px solid #edf1f5; border-radius: 0;
+    background: none; text-align: left; color: var(--pc-ink); font-size: 14px;
+}
+.pc-sum-row:hover { background: var(--pc-bg); }
+.pc-sum-m { display: block; margin-bottom: 4px; font-weight: 500; }
+.pc-sum-line { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 2px 0; }
+.pc-sum-label { font-size: 13px; }
+.pc-sum-line.l-available .pc-sum-label { color: var(--pc-available-ink); }
+.pc-sum-line.l-unavailable .pc-sum-label { color: var(--pc-unavailable-ink); }
+.pc-sum-line.l-booked .pc-sum-label { color: var(--pc-brand); }
+.pc-sum-days { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pc-sum-n { font-size: 12px; color: var(--pc-faint); white-space: nowrap; }
+.pc-sum-total { margin: 0; padding: 10px 8px 2px; border-top: 1px solid var(--pc-line); font-size: 14px; color: var(--pc-muted); }
+.pc-sum-total b { font-weight: 500; }
+.pc-sum-total .n-available { color: var(--pc-available-ink); }
+.pc-sum-total .n-unavailable { color: var(--pc-unavailable-ink); }
+.pc-sum-empty { margin: 0; font-size: 14px; color: var(--pc-faint); }
+@media (min-width: 900px) {
+    .pc-summary { padding: 20px 26px 16px; }
+}
+
+/* ── Note to Meril ── */
+.pc-note { margin-top: 18px; }
+.pc-note summary {
+    display: inline-flex; align-items: center; gap: 8px; list-style: none;
+    color: var(--pc-brand); font-size: 15px; padding: 8px 0;
+}
+.pc-note summary::-webkit-details-marker { display: none; }
+.pc-note summary::before { content: "+"; font-size: 18px; line-height: 1; width: 14px; }
+.pc-note[open] summary::before { content: "–"; }
+.pc-note textarea {
+    display: block; width: 100%; max-width: 560px; margin-top: 6px; padding: 12px 14px; resize: vertical;
+    border: 1px solid var(--pc-line); border-radius: 12px; background: #fff;
+    font-size: 16px;  /* 16px or more, or iPhones zoom the page in when the box is tapped */
+}
+.pc-note textarea:focus { outline: none; border-color: var(--pc-brand); box-shadow: 0 0 0 3px var(--pc-brand-soft); }
+/* The tutorial, under the intro: closed until asked for. */
+.pc-video { margin-top: 6px; }
+.pc-video video {
+    display: block; width: 100%; max-width: 560px; margin-top: 6px; border-radius: 12px; background: #000;
+}
+.pc-btn {
+    margin-top: 10px; height: 44px; padding: 0 18px; border: 0; border-radius: 12px;
+    background: var(--pc-brand); color: #fff; font-size: 15px;
+}
+.pc-btn:disabled { opacity: .6; }
+.pc-foot { margin: 28px 0 0; font-size: 13px; color: var(--pc-faint); max-width: 38em; }
+
+/* ── The sheet: rises once days are selected ── */
+.pc-sheet {
+    position: fixed; left: 50%; bottom: 0; z-index: 10;
+    width: min(560px, 100%); transform: translateX(-50%);
+    padding: 16px var(--pc-side-r) calc(16px + env(safe-area-inset-bottom)) var(--pc-side-l);
+    background: #fff; border-radius: 20px 20px 0 0;
+    box-shadow: 0 -10px 40px -12px rgba(16, 42, 67, .35);
+    animation: pc-rise .22s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes pc-rise { from { transform: translate(-50%, 100%); } to { transform: translate(-50%, 0); } }
+.pc-sheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-size: 15px; }
+.pc-sheet-head span { font-weight: 500; }
+.pc-fill {
+    display: block; width: 100%; margin: 0 0 12px; padding: 10px 14px; text-align: left;
+    border: 1px dashed var(--pc-brand); border-radius: 12px; background: var(--pc-brand-soft); color: var(--pc-brand); font-size: 14px;
+}
+.pc-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pc-choice {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    min-height: 48px; padding: 14px 4px; border: 1px solid transparent; border-radius: 14px; font-size: 15px;
+}
+.pc-choice i { font-size: 16px; }
+.pc-choice.c-available { background: var(--pc-available-bg); color: var(--pc-available-ink); border-color: #a9dcc4; }
+.pc-choice.c-tentative { background: var(--pc-tentative-bg); color: var(--pc-tentative-ink); border-color: #efd28c; }
+.pc-choice.c-unavailable { background: var(--pc-unavailable-bg); color: var(--pc-unavailable-ink); border-color: #f0b5af; }
+.pc-choice:hover { filter: brightness(.97); }
+.pc-choice.is-current { box-shadow: inset 0 0 0 2px currentColor; }
+.pc-link { border: 0; background: none; padding: 6px 0; color: var(--pc-brand); font-size: 14px; }
+
+/* ── Toast with Undo ── */
+.pc-toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 11;
+    transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px);
+    display: flex; align-items: center; gap: 18px; padding: 12px 18px;
+    background: var(--pc-ink); color: #fff; border-radius: 12px; font-size: 14px;
+    box-shadow: 0 10px 30px -10px rgba(16, 42, 67, .5);
+}
+.pc-toast .pc-link { flex: none; color: #9cc7ff; font-size: 14px; }
+
+/* ── Done: the closing screen ── */
+.pc-finish {
+    position: fixed; inset: 0; z-index: 20; display: flex; overflow-y: auto;
+    padding: max(20px, env(safe-area-inset-top)) var(--pc-side-r) max(20px, env(safe-area-inset-bottom)) var(--pc-side-l);
+    background: rgba(245, 247, 250, .97);
+    animation: pc-fade .2s ease-out;
+}
+@keyframes pc-fade { from { opacity: 0; } to { opacity: 1; } }
+.pc-finish-card { margin: auto; max-width: 420px; text-align: center; }  /* auto margins centre, and still scroll if too tall */
+.pc-finish-icon { font-size: 44px; color: var(--pc-available); }
+.pc-finish-card h2 { margin: 14px 0 8px; font-size: 26px; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
+.pc-finish-summary { margin: 0 0 12px; font-size: 16px; }
+.pc-finish-text { margin: 0 0 22px; color: var(--pc-muted); font-size: 15px; }
+.pc-finish-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 200px; text-decoration: none; }
+.pc-finish-hint { margin: 14px 0 0; font-size: 15px; }
+.pc-finish .pc-link { display: block; margin: 14px auto 0; }
+
+/* ── Link no longer active ── */
+.pc-invalid { margin: 48px 0; max-width: 34em; }
+.pc-invalid h1 { margin: 0 0 10px; font-size: 26px; font-weight: 500; }
+.pc-invalid p { margin: 0; color: var(--pc-muted); }
+
+/* ── Touch screens: the ribbon scrolls by swiping, no scrollbar in the way ── */
+@media (pointer: coarse) {
+    .pc-ribbon { scrollbar-width: none; scroll-snap-type: x proximity; }
+    .pc-ribbon::-webkit-scrollbar { display: none; }
+    .pc-rib { scroll-snap-align: start; }
+}
+
+/* ── Two months with room to spare: the arrows move up beside the month names ── */
+@media (min-width: 660px) {
+    .pc-cal.is-two .pc-nav { position: absolute; top: 12px; right: 14px; margin: 0; z-index: 1; }
+    .pc-cal.is-two .pc-month-title { line-height: 40px; margin-top: -4px; }
+}
+
+/* ── Tablet and desktop ── */
+@media (min-width: 900px) {
+    .pc-intro h1 { font-size: 34px; }
+    .pc-cal { padding: 22px 26px 16px; }
+    .pc-cal.is-two .pc-nav { top: 18px; right: 22px; }
+    .pc-cal.is-two .pc-months { gap: 40px; }
+    .pc-day { min-height: 46px; }
+}
+
+/* ── Phones ── */
+@media (max-width: 480px) {
+    :root { --pc-gutter: 14px; }
+    .pc-top { padding-top: 10px; padding-bottom: 10px; }
+    .pc-top-right { gap: 10px; }
+    .pc-cal { padding: 12px 10px 12px; border-radius: 16px; margin: 0 -4px; }
+    .pc-summary { padding: 14px 10px 10px; border-radius: 16px; margin: 18px -4px 0; }
+    .pc-sum-row, .pc-sum-total { padding-left: 4px; padding-right: 4px; }
+    .pc-sum-line { grid-template-columns: 80px minmax(0, 1fr) auto; gap: 8px; }
+    .pc-grid { gap: 4px; }
+    .pc-intro { padding-top: 10px; }
+    .pc-intro h1 { font-size: 26px; }
+    .pc-key { gap: 6px 12px; }
+}
+
+/* ── Small phones (320–360 wide) ── */
+@media (max-width: 360px) {
+    :root { --pc-gutter: 10px; }
+    .pc-logo { width: 34px; height: 34px; }
+    .pc-done { padding: 0 16px; }
+    .pc-cal { padding: 10px 6px 10px; }
+    .pc-grid { gap: 3px; }
+    .pc-day { font-size: 15px; border-radius: 10px; min-height: 38px; }
+    .pc-nav-title { font-size: 17px; }
+    .pc-nav-today { padding: 0 9px; }
+    .pc-intro h1 { font-size: 24px; }
+    .pc-rib { padding: 6px 6px 7px; }
+    .pc-ribbon { grid-auto-columns: minmax(56px, 1fr); }
+}
+
+/* ── Short screens (small phones, or any phone held sideways): a compact sheet ── */
+@media (max-height: 640px), (max-width: 360px) {
+    .pc-sheet { padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .pc-sheet-head { margin-bottom: 8px; }
+    .pc-fill { padding: 8px 12px; margin-bottom: 8px; font-size: 13px; }
+    .pc-choice { flex-direction: row; gap: 6px; padding: 10px 4px; font-size: 14px; }
+    .pc-choice i { font-size: 13px; }
+}
+
+/* ── Phone held sideways: two months, short day cells, a slimmer top ── */
+@media (max-height: 500px) and (orientation: landscape) {
+    .pc-top { padding-top: 6px; padding-bottom: 6px; }
+    .pc-logo { width: 32px; height: 32px; }
+    .pc-done { height: 36px; }
+    .pc-intro { padding: 8px 0 12px; }
+    .pc-intro h1 { font-size: 22px; }
+    .pc-how { margin-top: 4px; font-size: 14px; }
+    .pc-ribbon { margin-bottom: 12px; }
+    .pc-cal { padding: 12px 14px 10px; }
+    .pc-nav { margin-bottom: 6px; }
+    .pc-nav-btn, .pc-nav-today { height: 34px; min-width: 34px; }
+    .pc-cal.is-two .pc-nav { top: 8px; right: 12px; }
+    .pc-month-title { font-size: 17px; margin-bottom: 6px; }
+    .pc-cal.is-two .pc-month-title { line-height: 34px; margin-top: -4px; }
+    .pc-grid { gap: 3px; }
+    .pc-day { aspect-ratio: auto; height: 34px; min-height: 0; border-radius: 9px; font-size: 15px; }
+    .pc-day.is-today::after { bottom: 3px; width: 4px; height: 4px; }
+    .pc-congress-bar { bottom: 3px; }
+    .pc-day.is-today .pc-congress-bar { bottom: 9px; }
+    .pc-sheet { width: min(640px, 100%); }
+    body.has-sheet .pc-main { padding-bottom: 220px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pc-sheet, .pc-day.is-flash, .pc-finish { animation: none; }
+    .pc-day { transition: none; }
+}
+
+/* ── A request offered to the proctor (public/offer.html) ── */
+/* Three answers: one chosen (from the email's button), then one tap sends it */
+.po-three { gap: 12px; }
+.po-choices { display: grid; gap: 8px; }
+.po-choice { position: relative; display: block; }
+.po-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.po-choice span {
+    display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border: 2px solid var(--pc-line); border-radius: 14px;
+    background: #fff; font-size: 17px; color: var(--pc-ink); transition: border-color .12s, background .12s;
+}
+.po-choice small { font-size: 13px; color: var(--pc-muted); }
+.po-choice:hover span { border-color: var(--pc-brand); }
+.po-choice input:focus-visible + span { outline: 2px solid var(--pc-brand); outline-offset: 2px; }
+.po-choice.c-available input:checked + span { border-color: var(--pc-available); background: var(--pc-available-bg); }
+.po-choice.c-not input:checked + span { border-color: var(--pc-unavailable); background: var(--pc-unavailable-bg); }
+.po-choice.c-tentative input:checked + span { border-color: var(--pc-tentative); background: var(--pc-tentative-bg); }
+.po-extra { display: grid; gap: 6px; padding: 14px; background: #fff; border: 1px solid var(--pc-line); border-radius: 14px; }
+.po-extra[hidden] { display: none; }
+.po-extra label { font-size: 14px; color: var(--pc-ink); }
+.po-extra label em { font-style: normal; color: var(--pc-faint); margin-left: 4px; }
+.po-extra textarea, .po-extra select, .po-extra input {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--pc-line); border-radius: 12px; background: #fff;
+    font: inherit; font-size: 16px; color: var(--pc-ink);
+}
+.po-send { border: 0; background: var(--pc-brand); color: #fff; }
+.po-send:disabled { background: #cfd8e3; color: #fff; cursor: default; }
+.po-three[data-answer="available"] .po-send:not(:disabled) { background: var(--pc-available); }
+.po-three[data-answer="not_available"] .po-send:not(:disabled) { background: var(--pc-unavailable); }
+.po-three[data-answer="tentative"] .po-send:not(:disabled) { background: #b7791f; }
+.po-files { margin-bottom: 14px; }
+.po-files ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.po-files a { color: var(--pc-brand); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.po-files small { color: var(--pc-muted); margin-left: 6px; }
+.po-access { margin: 6px 0 0 22px; font-size: 14px; }
+.po-access code { font-size: 14px; padding: 1px 6px; border-radius: 4px; background: #f1f4f8; user-select: all; }
+.po-more-info { margin-top: 16px; padding-top: 10px; border-top: 1px solid #edf1f5; }
+.po-more-info summary { color: var(--pc-brand); font-size: 14px; cursor: pointer; padding: 4px 0; }
+.po-main { max-width: 640px; }
+.po-answer { display: grid; gap: 10px; margin-bottom: 22px; }
+.po-btn {
+    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px;
+    padding: 0 18px; border-radius: 14px; font-size: 17px; cursor: pointer; list-style: none;
+}
+.po-btn::-webkit-details-marker { display: none; }
+.po-btn-yes { border: 0; background: var(--pc-available); color: #fff; }
+.po-btn-yes:hover { background: #26855c; }
+.po-yes.is-picked .po-btn-yes { box-shadow: 0 0 0 4px var(--pc-available-bg); }
+.po-btn-no { border: 1px solid var(--pc-line); background: #fff; color: var(--pc-ink); }
+.po-btn-no:hover { border-color: var(--pc-unavailable); color: var(--pc-unavailable-ink); }
+.po-no[open] .po-btn-no { border-color: var(--pc-unavailable); color: var(--pc-unavailable-ink); background: var(--pc-unavailable-bg); }
+.po-no form { display: grid; gap: 8px; margin-top: 12px; padding: 14px; background: #fff; border: 1px solid var(--pc-line); border-radius: 14px; }
+.po-no label { font-size: 14px; color: var(--pc-ink); }
+.po-no label em { font-style: normal; color: var(--pc-faint); margin-left: 4px; }
+.po-no textarea {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--pc-line); border-radius: 12px; resize: vertical;
+    font-size: 16px;  /* 16px or more, or iPhones zoom in when it is tapped */
+}
+.po-no textarea:focus { outline: none; border-color: var(--pc-brand); box-shadow: 0 0 0 3px var(--pc-brand-soft); }
+.po-no .pc-btn { justify-self: start; margin-top: 2px; }
+.po-small { margin: 0; font-size: 13px; color: var(--pc-muted); }
+.po-card { background: #fff; border: 1px solid var(--pc-line); border-radius: 18px; padding: 18px 18px 14px; }
+.po-card h2 { margin: 0 0 10px; font-size: 18px; font-weight: 500; }
+.po-card h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 500; color: var(--pc-brand); }
+.po-facts { display: grid; grid-template-columns: minmax(110px, 38%) 1fr; gap: 6px 14px; margin: 0; font-size: 15px; }
+.po-facts dt { color: var(--pc-muted); }
+.po-facts dd { margin: 0; overflow-wrap: anywhere; }
+.po-facts a, .po-main .pc-foot a { color: var(--pc-brand); }
+.po-notes { margin: 0; font-size: 15px; white-space: pre-wrap; }
+.po-more { margin-top: 16px; padding-top: 10px; border-top: 1px solid #edf1f5; }
+.po-more summary { color: var(--pc-brand); font-size: 14px; cursor: pointer; padding: 4px 0; }
+@media (max-width: 480px) {
+    .po-card { padding: 14px 12px 10px; border-radius: 16px; margin: 0 -4px; }
+    .po-facts { grid-template-columns: 1fr; gap: 0; }
+    .po-facts dt { font-size: 13px; margin-top: 8px; }
+}
+
+/* ── After the visit: the case summary and the proctor's feedback (public/follow_up.html) ── */
+.pf-form { display: grid; gap: 14px; }
+.pf-alert { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--pc-unavailable-bg); color: var(--pc-unavailable-ink); font-size: 14px; }
+.pf-sub { margin: -4px 0 4px; font-size: 13px; color: var(--pc-muted); }
+.pf-q { margin-top: 16px; }
+.pf-q[hidden] { display: none; }
+.pf-label { display: block; margin: 0 0 8px; font-size: 15px; color: var(--pc-ink); }
+.pf-label em { font-style: normal; font-size: 13px; color: var(--pc-faint); margin-left: 6px; }
+.pf-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-choice { position: relative; display: inline-flex; }
+.pf-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pf-choice span {
+    display: inline-flex; align-items: center; min-height: 42px; padding: 0 16px; border: 1px solid var(--pc-line);
+    border-radius: 999px; background: #fff; font-size: 15px; color: var(--pc-ink); transition: border-color .12s, background .12s;
+}
+.pf-choice:hover span { border-color: var(--pc-brand); }
+.pf-choice input:checked + span { border-color: var(--pc-brand); background: var(--pc-brand-soft); color: var(--pc-brand); font-weight: 500; }
+.pf-choice input:focus-visible + span { outline: 2px solid var(--pc-brand); outline-offset: 2px; }
+.pf-q input[type=text], .pf-q textarea {
+    display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--pc-line); border-radius: 12px; background: #fff;
+    color: var(--pc-ink); font: inherit; font-size: 16px;  /* 16px or more, or iPhones zoom in when it is tapped */
+}
+.pf-q textarea { resize: vertical; }
+.pf-q input[type=text]:focus, .pf-q textarea:focus { outline: none; border-color: var(--pc-brand); box-shadow: 0 0 0 3px var(--pc-brand-soft); }
+.pf-q.has-error .pf-choice span, .pf-q.has-error input[type=text], .pf-q.has-error textarea { border-color: var(--pc-unavailable); }
+.pf-error { margin: 6px 0 0; font-size: 13px; color: var(--pc-unavailable-ink); }
+.pf-send { padding-top: 2px; }
+.pf-btn { margin-top: 0; height: 50px; padding: 0 24px; font-size: 16px; cursor: pointer; }
+.pf-edit { margin: 16px 0 0; font-size: 14px; }
+.pf-edit a { color: var(--pc-brand); }
+@media (max-width: 480px) {
+    .pf-btn { width: 100%; }
+    .pf-choice span { min-height: 40px; padding: 0 14px; font-size: 14px; }
+}
+
+/* A tentative answer's confirm-by date on or after the first case day: refused */
+.po-error { margin: 4px 0 0; font-size: 13px; font-weight: 500; color: #b42318; }

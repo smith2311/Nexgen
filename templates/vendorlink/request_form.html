@@ -1,0 +1,1188 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Raise a Request{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+<link rel="stylesheet" href="{% static 'vendorlink/css/vl-geoselect.css' %}">
+<link rel="stylesheet" href="https://cdn.quilljs.com/1.3.7/quill.snow.css">
+<link rel="stylesheet" href="{% static 'vendorlink/css/request-compose.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="vlx">
+<div class="vlx-wrap rq">
+
+
+    <div class="rq-head">
+        <h1>Raise a request</h1>
+        <p>Write the letter on the left, set the requirements on the right, then choose exactly which vendors receive it.</p>
+    </div>
+
+    {% if messages %}
+    <div class="vlx-alerts">
+        {% for m in messages %}
+        <div class="vlx-alert vlx-alert--{{ m.tags }}"><i class="fas fa-circle-info"></i><div>{{ m }}</div></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data" class="vm-form-card" novalidate id="reqForm">
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+        <div class="vlx-alert vlx-alert--error" style="margin-bottom:20px;"><i class="fas fa-circle-exclamation"></i><div>{{ form.non_field_errors }}</div></div>
+        {% endif %}
+
+        <div class="rq-grid">
+
+            {# ── LEFT: the letter ─────────────────────────────────────── #}
+            <div class="rq-letter-col">
+            <section class="rq-sheet" id="letterDropZone" aria-label="Letter composer">
+                <div class="rq-drop-banner" aria-hidden="true"><i class="fas fa-paperclip"></i> Drop files anywhere to attach</div>
+
+                <div class="rq-meta">
+                    <div>
+                        <label class="rq-eyebrow" for="id_continent"><span>Continent</span><span class="rq-tag">(filter only)</span></label>
+                        {{ form.continent }}
+                        {{ form.continent.errors }}
+                    </div>
+                    <div>
+                        <label class="rq-eyebrow" for="id_country"><span>Destination country</span><span class="rq-tag rq-tag--req">(required)</span></label>
+                        {{ form.country }}
+                        {{ form.country.errors }}
+                    </div>
+                </div>
+
+                {% comment %}
+                Recipients. The vendor list is entirely a function of the
+                country, so it fills in once one is chosen. The marker input is
+                what lets the view tell an empty selection apart from a client
+                that never rendered a picker; see views.request_create.
+                {% endcomment %}
+                <div class="rq-rcp" id="recipientField">
+                    <input type="hidden" name="recipient_selection" value="1">
+                    <div class="rq-rcp__top">
+                        <div class="rq-rcp__title">
+                            Vendor recipients
+                            <span class="rq-badge" id="rcpTally">0 selected</span>
+                        </div>
+                        <div class="rq-rcp__bulk">
+                            <button type="button" class="rq-linkbtn" id="rcpAll">Select all</button>
+                            <span class="rq-dot-sep">&middot;</span>
+                            <button type="button" class="rq-linkbtn rq-linkbtn--muted" id="rcpNone">Clear</button>
+                        </div>
+                    </div>
+                    <div class="rq-search">
+                        <i class="fas fa-magnifying-glass"></i>
+                        <input type="text" id="rcpSearch" placeholder="Filter vendors by name, city or email…" autocomplete="off">
+                    </div>
+                    <div class="rq-rcp__list" id="rcpList">
+                        <p class="rq-rcp__empty">Choose a destination country to load its vendors.</p>
+                    </div>
+                    <div id="reachBanner" class="rq-reach rq-reach--info" role="status" aria-live="polite">
+                        <i class="fas fa-envelope-open-text"></i>
+                        <div>Select a country above to see how many vendors will receive this request.</div>
+                    </div>
+                </div>
+
+                <div class="rq-subject">
+                    <label class="rq-eyebrow" for="id_subject"><span>Subject</span><span class="rq-tag rq-tag--req">(required)</span></label>
+                    {{ form.subject }}
+                    <span class="rq-counter" id="subjectCounter" aria-hidden="true">0 / 200</span>
+                    {{ form.subject.errors }}
+                </div>
+
+                {# One toolbar drives whichever of the three editors was last focused. #}
+                <div class="rq-toolbar" role="toolbar" aria-label="Text formatting" id="rqToolbar">
+                    <div class="rq-toolbar__btns">
+                        <button type="button" class="rq-tb" data-fmt="bold" aria-label="Bold" title="Bold (Ctrl+B)" aria-pressed="false"><i class="fas fa-bold"></i></button>
+                        <button type="button" class="rq-tb" data-fmt="italic" aria-label="Italic" title="Italic (Ctrl+I)" aria-pressed="false"><i class="fas fa-italic"></i></button>
+                        <button type="button" class="rq-tb" data-fmt="underline" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed="false"><i class="fas fa-underline"></i></button>
+                        <button type="button" class="rq-tb" data-fmt="strike" aria-label="Strikethrough" title="Strikethrough" aria-pressed="false"><i class="fas fa-strikethrough"></i></button>
+                        <span class="rq-toolbar__sep" aria-hidden="true"></span>
+                        <button type="button" class="rq-tb" data-fmt="list:bullet" aria-label="Bulleted list" title="Bulleted list" aria-pressed="false"><i class="fas fa-list-ul"></i></button>
+                        <button type="button" class="rq-tb" data-fmt="list:ordered" aria-label="Numbered list" title="Numbered list" aria-pressed="false"><i class="fas fa-list-ol"></i></button>
+                        <span class="rq-toolbar__sep" aria-hidden="true"></span>
+                        <button type="button" class="rq-tb" data-fmt="indent:-1" aria-label="Outdent" title="Outdent"><i class="fas fa-outdent"></i></button>
+                        <button type="button" class="rq-tb" data-fmt="indent:+1" aria-label="Indent" title="Indent"><i class="fas fa-indent"></i></button>
+                        <button type="button" class="rq-tb" data-fmt="clean" aria-label="Clear formatting" title="Clear formatting"><i class="fas fa-text-slash"></i></button>
+                    </div>
+                    <span class="rq-toolbar__hint" id="rqToolbarHint">Editing: header message</span>
+                </div>
+
+                <div class="rq-section">
+                    <label class="rq-eyebrow" for="id_header_message">Header message / opening invitation</label>
+                    <div class="rq-editor" id="wrap_header_message">{{ form.header_message }}</div>
+                    {{ form.header_message.errors }}
+                </div>
+
+                <div class="rq-section">
+                    <label class="rq-eyebrow" for="id_scope_of_work">Scope of work</label>
+                    <div class="rq-editor rq-editor--tall" id="wrap_scope_of_work">{{ form.scope_of_work }}</div>
+                    {{ form.scope_of_work.errors }}
+                </div>
+
+                <div class="rq-section">
+                    <label class="rq-eyebrow" for="id_footer_message">Closing message / next steps</label>
+                    <div class="rq-editor" id="wrap_footer_message">{{ form.footer_message }}</div>
+                    {{ form.footer_message.errors }}
+                </div>
+
+                <div class="rq-attach">
+                    <div class="rq-attach__top">
+                        <span class="rq-eyebrow">Attachments <span class="rq-attach__limit">Max 10 files &middot; 10 MB each</span></span>
+                        <input type="file" name="attachments" id="attachmentsInput" multiple hidden
+                               accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png">
+                        <button type="button" class="rq-attach-btn" id="attachBtn" title="PDF, Word, Excel, JPG or PNG — up to 10 MB each">
+                            <i class="fas fa-paperclip"></i> Attach files
+                        </button>
+                    </div>
+                    <div class="rq-files" id="fileList" aria-label="Attached files"></div>
+                    <div class="rq-file-msg" id="fileMsg" role="alert"></div>
+                    <p class="rq-dropnote">Or drop files anywhere on this letter.</p>
+                </div>
+            </section>
+            </div>
+
+            {# ── RIGHT: the spec sheet ────────────────────────────────── #}
+            <div class="rq-spec-col">
+            <section aria-label="Requirements">
+                <div class="rq-spec-head">
+                    <h2>Requirements &amp; parameters</h2>
+                    <p>Facility standards and volume expectations</p>
+                </div>
+
+                {# Warehouse space #}
+                <div class="rq-card">
+                    <div class="rq-card__label"><span><i class="fas fa-warehouse"></i>Warehouse space</span><span class="rq-readout" id="spaceReadout"></span></div>
+                    <div class="rq-presets" role="group" aria-label="Warehouse space presets" data-range="space">
+                        <button type="button" class="rq-pill" data-min="0" data-max="500">&lt; 500</button>
+                        <button type="button" class="rq-pill" data-min="500" data-max="1000">500–1k</button>
+                        <button type="button" class="rq-pill" data-min="1000" data-max="5000">1k–5k</button>
+                        <button type="button" class="rq-pill" data-min="5000" data-max="">5,000+</button>
+                        <button type="button" class="rq-pill" data-custom>Custom</button>
+                    </div>
+                    <div class="rq-minmax">
+                        <div>
+                            <div class="rq-mini-label">From (min)</div>
+                            <div class="rq-cell" id="box_space_from">{{ form.warehouse_space_from }}<span class="rq-cell__unit">sqm</span></div>
+                        </div>
+                        <div>
+                            <div class="rq-mini-label">To (max)</div>
+                            <div class="rq-cell" id="box_space_to">{{ form.warehouse_space_to }}<span class="rq-cell__unit">sqm</span></div>
+                        </div>
+                    </div>
+                    <div class="rq-inline-err" id="err_space"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                    {{ form.warehouse_space_from.errors }}{{ form.warehouse_space_to.errors }}
+                </div>
+
+                {# Storage temperature #}
+                <div class="rq-card">
+                    <div class="rq-card__label" style="align-items:center;">
+                        <span><i class="fas fa-temperature-half"></i>Storage temperature</span>
+                        <span class="rq-unit" role="group" aria-label="Temperature unit">
+                            <button type="button" class="is-on" data-unit="C" aria-pressed="true">°C</button>
+                            <button type="button" data-unit="F" aria-pressed="false">°F</button>
+                        </span>
+                    </div>
+                    <div class="rq-gauge" id="tempGauge">
+                        <svg viewBox="0 0 280 150" id="gaugeSvg">
+                            <defs>
+                                <linearGradient id="rqThermal" x1="0%" x2="100%" y1="0%" y2="0%">
+                                    <stop offset="0%" stop-color="#1b60d4"></stop>
+                                    <stop offset="22%" stop-color="#00a2c7"></stop>
+                                    <stop offset="42%" stop-color="#0e7c86"></stop>
+                                    <stop offset="62%" stop-color="#16a34a"></stop>
+                                    <stop offset="82%" stop-color="#d97706"></stop>
+                                    <stop offset="100%" stop-color="#dc2626"></stop>
+                                </linearGradient>
+                            </defs>
+                            <path d="M 24 130 A 116 116 0 0 1 256 130" fill="none" stroke="#e9f0f2" stroke-linecap="round" stroke-width="10"></path>
+                            <path d="M 24 130 A 116 116 0 0 1 256 130" fill="none" stroke="url(#rqThermal)" stroke-linecap="round" stroke-width="10" opacity=".28"></path>
+                            <path d="M 24 130 A 116 116 0 0 1 256 130" fill="none" id="gaugeArc" stroke="#0e7c86" stroke-linecap="round" stroke-width="10" style="transition:stroke .2s;"></path>
+                            <g fill="#8898a1" font-size="9" font-weight="500">
+                                <text id="tick0" x="16" y="146" text-anchor="start"></text>
+                                <text id="tick1" x="46" y="38" text-anchor="end"></text>
+                                <text id="tick2" x="140" y="3" text-anchor="middle"></text>
+                                <text id="tick3" x="234" y="38" text-anchor="start"></text>
+                                <text id="tick4" x="264" y="146" text-anchor="end"></text>
+                            </g>
+                            {# Drag a handle along the arc, click the arc to move the nearer one, or focus one and use the arrow keys. #}
+                            <circle class="rq-handle" id="dotMin" r="8" cx="24" cy="130" fill="#0e7c86" stroke="#fff" stroke-width="3"
+                                    tabindex="0" role="slider" aria-label="Minimum storage temperature" aria-valuemin="-30" aria-valuemax="50"></circle>
+                            <circle class="rq-handle" id="dotMax" r="8" cx="256" cy="130" fill="#0e7c86" stroke="#fff" stroke-width="3"
+                                    tabindex="0" role="slider" aria-label="Maximum storage temperature" aria-valuemin="-30" aria-valuemax="50"></circle>
+                        </svg>
+                        <div class="rq-gauge__hub">
+                            <div class="rq-gauge__value" id="gaugeValue">Not set</div>
+                            <div class="rq-gauge__badge" id="gaugeBadge" hidden></div>
+                        </div>
+                    </div>
+                    <p class="rq-gauge__hint">Drag the handles along the arc, or type the values below.</p>
+                    <div class="rq-steppers">
+                        <div class="rq-stepper" id="box_temp_from">
+                            <div class="rq-stepper__top"><span>From (min)</span><span class="js-unit">°C</span></div>
+                            <div class="rq-stepper__ctl">
+                                <button type="button" data-step="from" data-delta="-1" aria-label="Decrease minimum temperature">−</button>
+                                {{ form.storage_temp_from }}
+                                <button type="button" data-step="from" data-delta="1" aria-label="Increase minimum temperature">+</button>
+                            </div>
+                        </div>
+                        <div class="rq-stepper" id="box_temp_to">
+                            <div class="rq-stepper__top"><span>To (max)</span><span class="js-unit">°C</span></div>
+                            <div class="rq-stepper__ctl">
+                                <button type="button" data-step="to" data-delta="-1" aria-label="Decrease maximum temperature">−</button>
+                                {{ form.storage_temp_to }}
+                                <button type="button" data-step="to" data-delta="1" aria-label="Increase maximum temperature">+</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rq-presets rq-presets--3" role="group" aria-label="Temperature presets">
+                        <button type="button" class="rq-pill" data-temp="frozen"><span class="rq-dot" style="background:#1b60d4"></span>Frozen <small class="js-temp-label"></small></button>
+                        <button type="button" class="rq-pill" data-temp="chilled"><span class="rq-dot" style="background:#0e7c86"></span>Chilled <small class="js-temp-label"></small></button>
+                        <button type="button" class="rq-pill" data-temp="ambient"><span class="rq-dot" style="background:#d97706"></span>Ambient <small class="js-temp-label"></small></button>
+                    </div>
+                    <div class="rq-inline-err" id="err_temp"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                    {{ form.storage_temp_from.errors }}{{ form.storage_temp_to.errors }}
+                </div>
+
+                {# Monthly shipments + inbound #}
+                <div class="rq-row2">
+                    <div class="rq-card">
+                        <div class="rq-card__label"><span>Monthly shipments</span><span class="rq-readout" id="shipReadout"></span></div>
+                        <div class="rq-presets" role="group" aria-label="Monthly shipment presets" data-range="ship">
+                            <button type="button" class="rq-pill" data-min="0" data-max="50">&lt; 50</button>
+                            <button type="button" class="rq-pill" data-min="50" data-max="200">50–200</button>
+                            <button type="button" class="rq-pill" data-min="200" data-max="1000">200–1k</button>
+                            <button type="button" class="rq-pill" data-min="1000" data-max="">1k+</button>
+                            <button type="button" class="rq-pill" data-custom>Custom</button>
+                        </div>
+                        <div class="rq-minmax">
+                            <div>
+                                <div class="rq-mini-label">From (min)</div>
+                                <div class="rq-cell" id="box_ship_from">{{ form.monthly_shipment_from }}</div>
+                            </div>
+                            <div>
+                                <div class="rq-mini-label">To (max)</div>
+                                <div class="rq-cell" id="box_ship_to">{{ form.monthly_shipment_to }}</div>
+                            </div>
+                        </div>
+                        <div class="rq-inline-err" id="err_ship"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                        {{ form.monthly_shipment_from.errors }}{{ form.monthly_shipment_to.errors }}
+                    </div>
+                    <div class="rq-card">
+                        <div class="rq-card__label"><span>Inbound volume</span><span class="rq-readout" id="inReadout"></span></div>
+                        <div class="rq-presets" role="group" aria-label="Inbound volume presets" data-range="in">
+                            <button type="button" class="rq-pill" data-min="0" data-max="50">&lt; 50</button>
+                            <button type="button" class="rq-pill" data-min="50" data-max="100">50–100</button>
+                            <button type="button" class="rq-pill" data-min="100" data-max="300">100–300</button>
+                            <button type="button" class="rq-pill" data-min="300" data-max="">300+</button>
+                            <button type="button" class="rq-pill" data-custom>Custom</button>
+                        </div>
+                        <div class="rq-minmax">
+                            <div>
+                                <div class="rq-mini-label">From (min)</div>
+                                <div class="rq-cell" id="box_in_from">{{ form.inbound_from }}</div>
+                            </div>
+                            <div>
+                                <div class="rq-mini-label">To (max)</div>
+                                <div class="rq-cell" id="box_in_to">{{ form.inbound_to }}</div>
+                            </div>
+                        </div>
+                        <div class="rq-inline-err" id="err_in"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                        {{ form.inbound_from.errors }}{{ form.inbound_to.errors }}
+                    </div>
+                </div>
+
+                {# Outbound + product verticals #}
+                <div class="rq-row2">
+                    <div class="rq-card">
+                        <div class="rq-card__label"><span>Outbound volume</span><span class="rq-readout" id="outReadout"></span></div>
+                        <div class="rq-presets" role="group" aria-label="Outbound volume presets" data-range="out">
+                            <button type="button" class="rq-pill" data-min="0" data-max="50">&lt; 50</button>
+                            <button type="button" class="rq-pill" data-min="50" data-max="120">50–120</button>
+                            <button type="button" class="rq-pill" data-min="120" data-max="300">120–300</button>
+                            <button type="button" class="rq-pill" data-min="300" data-max="">300+</button>
+                            <button type="button" class="rq-pill" data-custom>Custom</button>
+                        </div>
+                        <div class="rq-minmax">
+                            <div>
+                                <div class="rq-mini-label">From (min)</div>
+                                <div class="rq-cell" id="box_out_from">{{ form.outbound_from }}</div>
+                            </div>
+                            <div>
+                                <div class="rq-mini-label">To (max)</div>
+                                <div class="rq-cell" id="box_out_to">{{ form.outbound_to }}</div>
+                            </div>
+                        </div>
+                        <div class="rq-inline-err" id="err_out"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                        {{ form.outbound_from.errors }}{{ form.outbound_to.errors }}
+                    </div>
+                    <div class="rq-card">
+                        <div class="rq-card__label"><span>Product verticals</span><span class="rq-readout" id="pvCount"></span></div>
+                        {{ form.product_verticals }}
+                        <div class="rq-ms" id="pvRoot">
+                            <button type="button" class="rq-ms__toggle" id="pvToggle" aria-haspopup="true" aria-expanded="false" aria-controls="pvPanel">
+                                <span class="rq-ms__summary is-placeholder" id="pvSummary">Select verticals…</span>
+                                <i class="fas fa-chevron-down"></i>
+                            </button>
+                            <div class="rq-ms__panel" id="pvPanel" hidden>
+                                <div class="rq-search">
+                                    <i class="fas fa-magnifying-glass"></i>
+                                    <input type="text" id="pvSearch" placeholder="Search verticals…" autocomplete="off" aria-label="Search verticals">
+                                </div>
+                                <div class="rq-ms__bulk">
+                                    <button type="button" class="rq-linkbtn" id="pvAll">Select all</button>
+                                    <span class="rq-dot-sep">&middot;</span>
+                                    <button type="button" class="rq-linkbtn rq-linkbtn--muted" id="pvNone">Clear</button>
+                                    <span class="rq-ms__tally" id="pvTally"></span>
+                                </div>
+                                <div class="rq-ms__list" id="pvList" role="group" aria-label="Product verticals"></div>
+                                <div class="rq-ms__add">
+                                    <input type="text" id="pvCustom" placeholder="Add a custom vertical…" maxlength="60" aria-label="Custom vertical">
+                                    <button type="button" id="pvAdd">Add</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="rq-chips" id="pvChips" aria-label="Selected verticals"></div>
+                        <div class="rq-inline-err" id="err_pv"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                        {{ form.product_verticals.errors }}
+                    </div>
+                </div>
+
+                {# Bid window #}
+                <div class="rq-spec-head rq-spec-head--sub">
+                    <h2>Bid window</h2>
+                    <p>When vendors may submit proposals</p>
+                </div>
+                <div class="rq-card rq-bid">
+                    <div class="rq-presets rq-presets--4" role="group" aria-label="Bid window presets">
+                        <button type="button" class="rq-pill" data-days="7">7 days</button>
+                        <button type="button" class="rq-pill" data-days="14">14 days</button>
+                        <button type="button" class="rq-pill" data-days="30">30 days</button>
+                        <button type="button" class="rq-pill" data-days="0">Open-ended</button>
+                    </div>
+                    <div class="rq-minmax">
+                        <div>
+                            <label for="id_bid_open_at">Opens at</label>
+                            {{ form.bid_open_at }}
+                            {{ form.bid_open_at.errors }}
+                        </div>
+                        <div>
+                            <label for="id_bid_close_at">Closes at</label>
+                            {{ form.bid_close_at }}
+                            {{ form.bid_close_at.errors }}
+                        </div>
+                    </div>
+                    <div class="rq-inline-err" id="err_bid"><i class="fas fa-circle-exclamation"></i><span></span></div>
+                    <p class="rq-hint">Vendors can only bid inside this window. Leave both empty to keep bidding open until you close it yourself.</p>
+                </div>
+            </section>
+            </div>
+        </div>
+
+        {# ── Sticky action bar ─────────────────────────────────────────── #}
+        <div class="rq-bar">
+            <div class="rq-bar__chips">
+                <span class="rq-bar__chip"><i class="fas fa-location-dot"></i><strong id="barCountry">No country</strong></span>
+                <span class="rq-bar__chip" id="barRecipientsChip"><i class="fas fa-users"></i><span id="barRecipients">No recipients</span></span>
+                <span class="rq-bar__chip"><i class="fas fa-calendar-day"></i><span id="barBid">Open until closed</span></span>
+                <span class="rq-bar__chip"><i class="fas fa-paperclip"></i><span id="barFiles">No files</span></span>
+            </div>
+            <div class="rq-bar__actions">
+                <a href="{% url 'vendorlink:request_list' %}" class="vlx-btn vlx-btn--outline">Cancel</a>
+                <button type="submit" class="vlx-btn vlx-btn--primary" id="sendBtn">
+                    <i class="fas fa-paper-plane"></i> <span id="sendBtnText">Send to vendors</span>
+                </button>
+            </div>
+        </div>
+
+    </form>
+</div>
+</div>
+{{ form.vertical_options|json_script:"pvOptions" }}
+{% endblock %}
+
+{% block extra_js %}
+{% include "vendorlink/_continent_map.html" %}
+<script src="{% static 'vendorlink/js/vl-geoselect.js' %}"></script>
+<script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
+<script>
+(function () {
+    /* ── Searchable country select ───────────────────────────────────── */
+    new VlCountrySelect(
+        document.getElementById('id_country'),
+        {{ country_iso_map|safe }},
+        null  /* no city field on this form */
+    );
+}());
+
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+    const num = (el) => {
+        const v = (el.value || '').trim();
+        if (v === '') return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : NaN;
+    };
+    const fmt = (n) => Number(n).toLocaleString('en-IN');
+
+    const form    = $('reqForm');
+    const sendBtn = $('sendBtn');
+
+    /* ================================================================
+       1. Recipients — the country's emailable vendors, all ticked by
+          default. Only ticked boxes carry a name, so the POST holds exactly
+          the selection.
+       ================================================================ */
+    const countrySelect = $('id_country');
+    const reachBanner   = $('reachBanner');
+    const list          = $('rcpList');
+    const search        = $('rcpSearch');
+    const tally         = $('rcpTally');
+
+    let vendors = [];
+    let picked  = new Set();
+    let reqSeq  = 0;
+    let recipientsBlocking = false;
+
+    function setBanner(kind, icon, html) {
+        reachBanner.className = 'rq-reach rq-reach--' + kind;
+        reachBanner.innerHTML = '<i class="fas ' + icon + '"></i><div>' + html + '</div>';
+    }
+    function setSendEnabled(on) {
+        recipientsBlocking = !on;
+        sendBtn.disabled = !on;
+    }
+
+    function renderList() {
+        const country = countrySelect.value;
+        if (!country) {
+            list.innerHTML = '<p class="rq-rcp__empty">Choose a destination country to load its vendors.</p>';
+            return;
+        }
+        const q = (search.value || '').trim().toLowerCase();
+        const shown = q
+            ? vendors.filter((v) => (v.name + ' ' + v.email + ' ' + (v.city || '')).toLowerCase().includes(q))
+            : vendors;
+        if (!shown.length) {
+            list.innerHTML = '<p class="rq-rcp__empty">'
+                + (vendors.length ? 'No vendor matches that filter.' : 'No emailable vendors in this country.')
+                + '</p>';
+            return;
+        }
+        list.innerHTML = shown.map((v) => {
+            const on = picked.has(v.id);
+            return '<label class="rq-rcp__row' + (on ? ' is-on' : '') + '">'
+                + '<input type="checkbox" name="recipient_ids" value="' + v.id + '" data-vid="' + v.id + '"' + (on ? ' checked' : '') + '>'
+                + '<span class="rq-rcp__main"><span class="rq-rcp__name"><strong>' + esc(v.name) + '</strong>'
+                + (v.city ? '<span class="rq-rcp__city">' + esc(v.city) + '</span>' : '') + '</span>'
+                + '<span class="rq-rcp__mail" title="' + esc(v.email) + '">' + esc(v.email) + '</span></span></label>';
+        }).join('');
+    }
+
+    /* Ticked boxes hidden by the filter must still post, so they ride along
+       as hidden inputs. Without this, filtering then sending would silently
+       drop everyone the filter happened to hide. */
+    function syncHiddenPicks() {
+        form.querySelectorAll('input.js-hidden-pick').forEach((el) => el.remove());
+        const visible = new Set(Array.from(list.querySelectorAll('input[data-vid]')).map((b) => +b.dataset.vid));
+        picked.forEach((id) => {
+            if (visible.has(id)) return;
+            const h = document.createElement('input');
+            h.type = 'hidden'; h.name = 'recipient_ids'; h.value = id; h.className = 'js-hidden-pick';
+            form.appendChild(h);
+        });
+    }
+
+    function syncSummary() {
+        const n = picked.size, total = vendors.length, country = countrySelect.value;
+        tally.textContent = country ? (n + ' of ' + total + ' selected') : '0 selected';
+        if (!country) {
+            setBanner('info', 'fa-envelope-open-text', 'Select a country above to see how many vendors will receive this request.');
+            setSendEnabled(true);  // let the form's own required-field errors speak
+        } else if (!total) {
+            setBanner('warning', 'fa-triangle-exclamation', 'No active vendors in <strong>' + esc(country)
+                + '</strong> have an email address on file. Add vendor emails before sending.');
+            setSendEnabled(false);
+        } else if (n === 0) {
+            setBanner('warning', 'fa-user-slash', 'No recipients ticked. Pick at least one vendor in <strong>'
+                + esc(country) + '</strong> to send this request.');
+            setSendEnabled(false);
+        } else {
+            setBanner('info', 'fa-envelope-open-text', 'This request will be sent to <strong>' + n + '</strong> of <strong>'
+                + total + '</strong> vendor' + (total !== 1 ? 's' : '') + ' in <strong>' + esc(country) + '</strong>.');
+            setSendEnabled(true);
+        }
+        syncHiddenPicks();
+        updateBar();
+    }
+
+    async function loadCountry() {
+        const country = countrySelect.value;
+        const seq = ++reqSeq;
+        search.value = '';
+        if (!country) {
+            vendors = []; picked = new Set();
+            renderList(); syncSummary();
+            return;
+        }
+        setBanner('info', 'fa-spinner fa-spin', 'Loading vendors in <strong>' + esc(country) + '</strong>…');
+        list.innerHTML = '<p class="rq-rcp__empty"><i class="fas fa-spinner fa-spin"></i> Loading vendors…</p>';
+        setSendEnabled(false);
+
+        let data = { vendors: [] };
+        try {
+            const res = await fetch('{% url "vendorlink:api_vendors_by_country" %}?country='
+                                    + encodeURIComponent(country), { credentials: 'same-origin' });
+            if (res.ok) { data = await res.json(); }
+        } catch (e) { /* fall through to the empty state */ }
+        if (seq !== reqSeq) { return; }  // a newer country change already won
+
+        vendors = data.vendors || [];
+        // Default to everyone: the picker narrows the country, it is not an
+        // extra step before you can send at all.
+        picked = new Set(vendors.map((v) => v.id));
+        renderList(); syncSummary();
+    }
+
+    list.addEventListener('change', (ev) => {
+        const box = ev.target.closest('input[data-vid]');
+        if (!box) return;
+        const id = parseInt(box.dataset.vid, 10);
+        if (box.checked) picked.add(id); else picked.delete(id);
+        box.closest('.rq-rcp__row').classList.toggle('is-on', box.checked);
+        syncSummary();
+    });
+    search.addEventListener('input', () => { renderList(); syncHiddenPicks(); });
+    search.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    $('rcpAll').addEventListener('click', () => { picked = new Set(vendors.map((v) => v.id)); renderList(); syncSummary(); });
+    $('rcpNone').addEventListener('click', () => { picked.clear(); renderList(); syncSummary(); });
+    countrySelect.addEventListener('change', () => { countrySelect.classList.remove('vl-error'); loadCountry(); });
+
+    /* ================================================================
+       2. Subject counter
+       ================================================================ */
+    const subject = $('id_subject');
+    const subjectCounter = $('subjectCounter');
+    subject.placeholder = 'e.g. 3PL warehousing and distribution, expression of interest';
+    function updateSubject() {
+        const len = subject.value.length;
+        subjectCounter.textContent = len + ' / 200';
+        subjectCounter.className = 'rq-counter' + (len > 200 ? ' is-over' : len >= 180 ? ' is-near' : '');
+        if (subject.value.trim()) subject.classList.remove('vl-error');
+    }
+    subject.addEventListener('input', updateSubject);
+    updateSubject();
+
+    /* ================================================================
+       3. Rich-text editors — Quill, one shared toolbar
+       ================================================================ */
+    const RICH = [
+        { id: 'header_message', label: 'header message', placeholder: 'Address or opening lines for the vendor' },
+        { id: 'scope_of_work',  label: 'scope of work',  placeholder: 'List the scope of work. Bullets and special characters are supported.' },
+        { id: 'footer_message', label: 'closing message', placeholder: 'Closing remarks or next steps' },
+    ];
+    const editors = [];
+    let active = null;
+    const toolbar = $('rqToolbar');
+    const toolbarHint = $('rqToolbarHint');
+
+    RICH.forEach((cfg) => {
+        const ta = $('id_' + cfg.id), wrap = $('wrap_' + cfg.id);
+        if (!ta || !wrap) return;
+        ta.style.display = 'none';
+        const host = document.createElement('div');
+        wrap.insertBefore(host, ta);
+        const quill = new Quill(host, { theme: 'snow', placeholder: cfg.placeholder, modules: { toolbar: false } });
+        const initial = (ta.value || '').trim();
+        if (initial) quill.clipboard.dangerouslyPasteHTML(initial);
+        const ed = { quill, ta, cfg };
+        editors.push(ed);
+        quill.on('selection-change', (range) => {
+            if (range) { active = ed; toolbarHint.textContent = 'Editing: ' + cfg.label; }
+            updateToolbar();
+        });
+        quill.on('editor-change', updateToolbar);
+    });
+    active = editors[0] || null;
+
+    function updateToolbar() {
+        const fmtNow = (active && active.quill.hasFocus()) ? active.quill.getFormat() : {};
+        toolbar.querySelectorAll('.rq-tb[aria-pressed]').forEach((btn) => {
+            const [name, val] = btn.dataset.fmt.split(':');
+            const on = val ? fmtNow[name] === val : !!fmtNow[name];
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    }
+
+    // Keep the editor's selection when a toolbar button is pressed.
+    toolbar.addEventListener('mousedown', (e) => { if (e.target.closest('.rq-tb')) e.preventDefault(); });
+    toolbar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.rq-tb');
+        if (!btn || !active) return;
+        const q = active.quill;
+        const range = q.getSelection(true);
+        const [name, val] = btn.dataset.fmt.split(':');
+        const cur = q.getFormat(range);
+        if (name === 'clean') {
+            if (range.length) q.removeFormat(range.index, range.length, 'user');
+            else q.formatLine(range.index, 1, { list: false, indent: false }, 'user');
+        } else if (name === 'list') {
+            q.format('list', cur.list === val ? false : val, 'user');
+        } else if (name === 'indent') {
+            q.format('indent', val, 'user');
+        } else {
+            q.format(name, !cur[name], 'user');
+        }
+        updateToolbar();
+    });
+
+    /* ================================================================
+       4. Attachments — accumulate, remove, drag anywhere on the letter
+       ================================================================ */
+    const ALLOWED = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png']);
+    const MAX_FILES = 10, MAX_MB = 10;
+    const fileInput = $('attachmentsInput');
+    const fileList  = $('fileList');
+    const fileMsg   = $('fileMsg');
+    const dropZone  = $('letterDropZone');
+    const ICONS = { pdf: 'fa-file-pdf', doc: 'fa-file-word', docx: 'fa-file-word', xls: 'fa-file-excel',
+                    xlsx: 'fa-file-excel', jpg: 'fa-file-image', jpeg: 'fa-file-image', png: 'fa-file-image' };
+    let files = [];
+    const sizeLabel = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+
+    function syncFileInput() {
+        try {
+            const dt = new DataTransfer();
+            files.forEach((f) => dt.items.add(f));
+            fileInput.files = dt.files;
+        } catch (e) { /* very old browser: the input keeps its last native pick */ }
+    }
+
+    function renderFiles() {
+        fileList.innerHTML = files.map((f, i) => {
+            const ext = f.name.split('.').pop().toLowerCase();
+            return '<div class="rq-file"><i class="fas ' + (ICONS[ext] || 'fa-file') + '"></i>'
+                + '<span class="rq-file__name" title="' + esc(f.name) + '">' + esc(f.name) + '</span>'
+                + '<span class="rq-file__size">' + sizeLabel(f.size) + '</span>'
+                + '<button type="button" class="rq-file__rm" data-i="' + i + '" aria-label="Remove ' + esc(f.name) + '" title="Remove">'
+                + '<i class="fas fa-xmark"></i></button></div>';
+        }).join('');
+        updateBar();
+    }
+
+    function addFiles(incoming) {
+        const rejected = [];
+        Array.from(incoming).forEach((f) => {
+            const ext = f.name.split('.').pop().toLowerCase();
+            if (!ALLOWED.has(ext)) { rejected.push(f.name + ' (unsupported type)'); return; }
+            if (f.size > MAX_MB * 1048576) { rejected.push(f.name + ' (over ' + MAX_MB + ' MB)'); return; }
+            if (files.some((g) => g.name === f.name && g.size === f.size)) return;
+            if (files.length >= MAX_FILES) { rejected.push(f.name + ' (limit of ' + MAX_FILES + ' files)'); return; }
+            files.push(f);
+        });
+        fileMsg.textContent = rejected.length ? 'Not attached: ' + rejected.join(', ') + '.' : '';
+        syncFileInput(); renderFiles();
+    }
+
+    $('attachBtn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+        const chosen = Array.from(fileInput.files || []);
+        syncFileInput();            // restore the accumulated set before merging
+        addFiles(chosen);
+    });
+    fileList.addEventListener('click', (e) => {
+        const btn = e.target.closest('.rq-file__rm');
+        if (!btn) return;
+        files.splice(+btn.dataset.i, 1);
+        fileMsg.textContent = '';
+        syncFileInput(); renderFiles();
+    });
+
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    let dragDepth = 0;
+    dropZone.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; dropZone.classList.add('is-dragover'); });
+    dropZone.addEventListener('dragover',  (e) => { if (!hasFiles(e)) return; e.preventDefault(); });
+    dropZone.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; dropZone.classList.remove('is-dragover'); } });
+    // Capture phase, so a file dropped on an editor is attached instead of
+    // being pasted into the letter as an inline image.
+    dropZone.addEventListener('drop', (e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        dragDepth = 0; dropZone.classList.remove('is-dragover');
+        addFiles(e.dataTransfer.files);
+    }, true);
+
+    /* ================================================================
+       5. Range cards — presets, readouts, From ≤ To checks
+       ================================================================ */
+    const RANGES = {
+        space: { from: 'id_warehouse_space_from', to: 'id_warehouse_space_to', box: ['box_space_from', 'box_space_to'],
+                 readout: 'spaceReadout', err: 'err_space', label: 'Warehouse space', unit: ' sqm', plus: 5000 },
+        ship:  { from: 'id_monthly_shipment_from', to: 'id_monthly_shipment_to', box: ['box_ship_from', 'box_ship_to'],
+                 readout: 'shipReadout', err: 'err_ship', label: 'Monthly shipments', unit: ' / mo', plus: 1000 },
+        in:    { from: 'id_inbound_from', to: 'id_inbound_to', box: ['box_in_from', 'box_in_to'],
+                 readout: 'inReadout', err: 'err_in', label: 'Inbound volume', unit: '', plus: 300 },
+        out:   { from: 'id_outbound_from', to: 'id_outbound_to', box: ['box_out_from', 'box_out_to'],
+                 readout: 'outReadout', err: 'err_out', label: 'Outbound volume', unit: '', plus: 300 },
+    };
+
+    function showErr(errId, boxes, msg) {
+        const err = $(errId);
+        err.querySelector('span').textContent = msg || '';
+        err.classList.toggle('is-on', !!msg);
+        boxes.forEach((b) => $(b).classList.toggle('has-error', !!msg));
+    }
+
+    function checkRange(key) {
+        const r = RANGES[key], f = $(r.from), t = $(r.to);
+        const a = num(f), b = num(t);
+        const out = $(r.readout);
+        let msg = '';
+        if (Number.isNaN(a) || Number.isNaN(b)) msg = r.label + ' must be a number.';
+        else if ((a !== null && a < 0) || (b !== null && b < 0)) msg = r.label + ' cannot be negative.';
+        else if (a !== null && b !== null && a > b) msg = '"To" must be at least "From" (' + fmt(a) + ').';
+        showErr(r.err, r.box, msg);
+        out.classList.toggle('is-bad', !!msg);
+
+        if (msg) out.textContent = 'Check values';
+        else if (a !== null && b !== null) out.textContent = fmt(a) + ' – ' + fmt(b) + r.unit;
+        else if (a !== null) out.textContent = fmt(a) + '+' + r.unit;
+        else if (b !== null) out.textContent = 'Up to ' + fmt(b) + r.unit;
+        else out.textContent = 'Any';
+
+        // Light up the preset that matches, else Custom (unless both blank).
+        const group = document.querySelector('[data-range="' + key + '"]');
+        let matched = false;
+        group.querySelectorAll('.rq-pill[data-min]').forEach((p) => {
+            const pmax = p.dataset.max === '' ? null : +p.dataset.max;
+            const on = !msg && a === +p.dataset.min && b === pmax;
+            p.classList.toggle('is-on', on);
+            matched = matched || on;
+        });
+        group.querySelector('[data-custom]').classList.toggle('is-on', !matched && (a !== null || b !== null));
+        return !msg;
+    }
+
+    Object.keys(RANGES).forEach((key) => {
+        const r = RANGES[key];
+        [r.from, r.to].forEach((id) => $(id).addEventListener('input', () => checkRange(key)));
+        document.querySelector('[data-range="' + key + '"]').addEventListener('click', (e) => {
+            const p = e.target.closest('.rq-pill');
+            if (!p) return;
+            if (p.hasAttribute('data-custom')) { $(r.from).focus(); return; }
+            $(r.from).value = p.dataset.min;
+            $(r.to).value = p.dataset.max;
+            checkRange(key);
+        });
+        checkRange(key);
+    });
+
+    /* ================================================================
+       6. Storage temperature — gauge, steppers, °C / °F
+          Stored values are always °C. °F is a display convenience,
+          converted back on submit.
+       ================================================================ */
+    const tFrom = $('id_storage_temp_from'), tTo = $('id_storage_temp_to');
+    const SCALE = { C: { min: -30, max: 50, ticks: ['-30°C', '-10°', '+10°', '+30°', '+50°C'] },
+                    F: { min: -22, max: 122, ticks: ['-22°F', '+14°', '+50°', '+86°', '+122°F'] } };
+    const PRESETS = { C: { frozen: [-25, -15], chilled: [2, 8], ambient: [15, 25] },
+                      F: { frozen: [-13, 5],   chilled: [36, 46], ambient: [59, 77] } };
+    const ARC_CX = 140, ARC_CY = 130, ARC_R = 116, ARC_LEN = Math.PI * ARC_R;
+    let unit = 'C';
+    const cToF = (c) => Math.round((c * 9 / 5 + 32) * 10) / 10;
+    const fToC = (f) => Math.round(((f - 32) * 5 / 9) * 10) / 10;
+
+    function band(frac) {
+        if (frac < 0.22) return ['#1b60d4', 'Deep frozen', '#eff6ff', '#1d4ed8'];
+        if (frac < 0.38) return ['#00a2c7', 'Cold storage', '#e0f7fa', '#007c91'];
+        if (frac < 0.52) return ['#0e7c86', 'Chilled', '#e3f4f6', '#00626a'];
+        if (frac < 0.68) return ['#16a34a', 'Cool / controlled', '#dcfce7', '#15803d'];
+        if (frac < 0.82) return ['#d97706', 'Ambient', '#fef3c7', '#b45309'];
+        return ['#dc2626', 'Heated', '#fee2e2', '#b91c1c'];
+    }
+    function placeDot(dot, frac) {
+        const ang = Math.PI - frac * Math.PI;
+        dot.setAttribute('cx', (ARC_CX + ARC_R * Math.cos(ang)).toFixed(1));
+        dot.setAttribute('cy', (ARC_CY - ARC_R * Math.sin(ang)).toFixed(1));
+    }
+
+    function renderTemp() {
+        const s = SCALE[unit];
+        s.ticks.forEach((t, i) => { $('tick' + i).textContent = t; });
+        document.querySelectorAll('.js-unit').forEach((el) => { el.textContent = '°' + unit; });
+        document.querySelectorAll('[data-temp]').forEach((p) => {
+            const [lo, hi] = PRESETS[unit][p.dataset.temp];
+            p.querySelector('.js-temp-label').textContent = lo + ' to ' + hi + '°';
+        });
+
+        const a = num(tFrom), b = num(tTo);
+        const arc = $('gaugeArc'), value = $('gaugeValue'), badge = $('gaugeBadge');
+        const dMin = $('dotMin'), dMax = $('dotMax');
+        let msg = '';
+        if (Number.isNaN(a) || Number.isNaN(b)) msg = 'Storage temperature must be a number.';
+        else if (a !== null && b !== null && a > b) msg = 'Minimum cannot be higher than maximum.';
+        showErr('err_temp', ['box_temp_from', 'box_temp_to'], msg);
+
+        document.querySelectorAll('[data-temp]').forEach((p) => {
+            const [lo, hi] = PRESETS[unit][p.dataset.temp];
+            p.classList.toggle('is-on', !msg && a === lo && b === hi);
+        });
+
+        const clamp = (v) => Math.max(s.min, Math.min(s.max, v));
+        const toFrac = (v) => (clamp(v) - s.min) / (s.max - s.min);
+        [[dMin, a], [dMax, b]].forEach(([dot, v]) => {
+            const set = v !== null && !Number.isNaN(v);
+            dot.classList.toggle('is-unset', !set);
+            dot.setAttribute('aria-valuemin', s.min);
+            dot.setAttribute('aria-valuemax', s.max);
+            if (set) { dot.setAttribute('aria-valuenow', v); dot.setAttribute('aria-valuetext', v + '°' + unit); }
+            else { dot.removeAttribute('aria-valuenow'); dot.setAttribute('aria-valuetext', 'not set'); }
+        });
+
+        if (msg || (a === null && b === null)) {
+            // Nothing valid to draw: park the handles at the two ends so
+            // there is still something to grab.
+            if (!msg) { placeDot(dMin, 0); placeDot(dMax, 1); }
+            dMin.setAttribute('fill', '#98aab3'); dMax.setAttribute('fill', '#98aab3');
+            arc.style.opacity = '0';
+            value.textContent = msg ? 'Check range' : 'Not set';
+            value.style.color = msg ? 'var(--vlx-danger)' : 'var(--vlx-ink-300)';
+            badge.hidden = true;
+            return !msg;
+        }
+        // An open end ("from 2°" with no max) runs to the end of the scale.
+        const f0 = a !== null ? toFrac(a) : 0;
+        const f1 = b !== null ? toFrac(b) : 1;
+        const [color, name, bg, ink] = band((f0 + f1) / 2);
+
+        arc.style.opacity = '1';
+        arc.setAttribute('stroke', color);
+        arc.style.strokeDasharray = Math.max((f1 - f0) * ARC_LEN, 4) + ' ' + (ARC_LEN * 2);
+        arc.style.strokeDashoffset = String(-f0 * ARC_LEN);
+        placeDot(dMin, f0); placeDot(dMax, f1);
+        dMin.setAttribute('fill', color); dMax.setAttribute('fill', color);
+
+        value.style.color = '';
+        value.textContent = (a !== null && b !== null) ? (a + '° to ' + b + '°' + unit)
+                          : (a !== null ? 'From ' + a + '°' + unit : 'Up to ' + b + '°' + unit);
+        badge.hidden = false;
+        badge.textContent = name;
+        badge.style.background = bg; badge.style.color = ink; badge.style.borderColor = color + '40';
+        return true;
+    }
+
+    /* Drag along the arc. The pointer becomes an angle around the arc's
+       centre, the angle a fraction of the scale, and the fraction a whole
+       degree in the current unit. */
+    const gaugeSvg = $('gaugeSvg'), gauge = $('tempGauge');
+    const handles = { from: $('dotMin'), to: $('dotMax') };
+    let dragging = null;
+
+    function fracAt(evt) {
+        const pt = gaugeSvg.createSVGPoint();
+        pt.x = evt.clientX; pt.y = evt.clientY;
+        const p = pt.matrixTransform(gaugeSvg.getScreenCTM().inverse());
+        let ang = Math.atan2(ARC_CY - p.y, p.x - ARC_CX);   // 0 = right end, PI = left end
+        if (ang < 0) ang = (p.x < ARC_CX) ? Math.PI : 0;     // below the baseline: nearer end
+        return { frac: 1 - ang / Math.PI, dist: Math.hypot(p.x - ARC_CX, p.y - ARC_CY) };
+    }
+    const valueAt = (frac) => {
+        const s = SCALE[unit];
+        return Math.round(s.min + frac * (s.max - s.min));
+    };
+    const fracOf = (v, fallback) => {
+        const s = SCALE[unit];
+        if (v === null || Number.isNaN(v)) return fallback;
+        return (Math.max(s.min, Math.min(s.max, v)) - s.min) / (s.max - s.min);
+    };
+    function setEnd(which, v) {
+        const a = num(tFrom), b = num(tTo);
+        // The handles cannot cross: the one being moved stops at the other.
+        if (which === 'from' && b !== null && !Number.isNaN(b)) v = Math.min(v, b);
+        if (which === 'to' && a !== null && !Number.isNaN(a)) v = Math.max(v, a);
+        (which === 'from' ? tFrom : tTo).value = v;
+        renderTemp();
+    }
+    function nearestEnd(frac) {
+        const fa = fracOf(num(tFrom), 0), fb = fracOf(num(tTo), 1);
+        if (frac <= fa) return 'from';
+        if (frac >= fb) return 'to';
+        return (frac - fa) <= (fb - frac) ? 'from' : 'to';
+    }
+
+    gaugeSvg.addEventListener('pointerdown', (e) => {
+        const onHandle = e.target.closest('.rq-handle');
+        const { frac, dist } = fracAt(e);
+        if (!onHandle && Math.abs(dist - ARC_R) > 22) return;   // only the arc and the handles respond
+        e.preventDefault();
+        dragging = onHandle ? (onHandle === handles.from ? 'from' : 'to') : nearestEnd(frac);
+        handles[dragging].classList.add('is-active');
+        handles[dragging].focus({ preventScroll: true });
+        gauge.classList.add('is-dragging');
+        gaugeSvg.setPointerCapture(e.pointerId);
+        if (!onHandle) setEnd(dragging, valueAt(frac));          // click on the arc jumps there
+    });
+    gaugeSvg.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        setEnd(dragging, valueAt(fracAt(e).frac));
+    });
+    const endDrag = (e) => {
+        if (!dragging) return;
+        handles[dragging].classList.remove('is-active');
+        gauge.classList.remove('is-dragging');
+        if (gaugeSvg.hasPointerCapture(e.pointerId)) gaugeSvg.releasePointerCapture(e.pointerId);
+        dragging = null;
+    };
+    gaugeSvg.addEventListener('pointerup', endDrag);
+    gaugeSvg.addEventListener('pointercancel', endDrag);
+
+    Object.entries(handles).forEach(([which, dot]) => dot.addEventListener('keydown', (e) => {
+        const s = SCALE[unit];
+        const cur = num(which === 'from' ? tFrom : tTo);
+        const base = (cur === null || Number.isNaN(cur)) ? (which === 'from' ? s.min : s.max) : cur;
+        const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 }[e.key];
+        let next = null;
+        if (step !== undefined) next = base + step;
+        else if (e.key === 'Home') next = s.min;
+        else if (e.key === 'End') next = s.max;
+        if (next === null) return;
+        e.preventDefault();
+        setEnd(which, Math.max(s.min, Math.min(s.max, next)));
+    }));
+
+    document.querySelectorAll('[data-step]').forEach((btn) => btn.addEventListener('click', () => {
+        const el = btn.dataset.step === 'from' ? tFrom : tTo;
+        const cur = num(el);
+        const base = (cur === null || Number.isNaN(cur)) ? (unit === 'C' ? 0 : 32) : cur;
+        el.value = Math.round((base + (+btn.dataset.delta)) * 10) / 10;
+        renderTemp();
+    }));
+    document.querySelectorAll('[data-temp]').forEach((p) => p.addEventListener('click', () => {
+        const [lo, hi] = PRESETS[unit][p.dataset.temp];
+        tFrom.value = lo; tTo.value = hi;
+        renderTemp();
+    }));
+    [tFrom, tTo].forEach((el) => el.addEventListener('input', renderTemp));
+
+    document.querySelectorAll('[data-unit]').forEach((btn) => btn.addEventListener('click', () => {
+        const next = btn.dataset.unit;
+        if (next === unit) return;
+        [tFrom, tTo].forEach((el) => {
+            const v = num(el);
+            if (v !== null && !Number.isNaN(v)) el.value = next === 'F' ? cToF(v) : fToC(v);
+        });
+        unit = next;
+        document.querySelectorAll('[data-unit]').forEach((b) => {
+            const on = b.dataset.unit === unit;
+            b.classList.toggle('is-on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        renderTemp();
+    }));
+    renderTemp();
+
+    /* ================================================================
+       7. Product verticals — multi-select dropdown into one hidden field
+       ================================================================ */
+    const pvInput  = $('id_product_verticals');
+    const pvToggle = $('pvToggle'), pvPanel = $('pvPanel'), pvList = $('pvList');
+    const pvSearch = $('pvSearch'), pvCustom = $('pvCustom');
+    const PV_MAX = 300;
+    const presetOptions = JSON.parse($('pvOptions').textContent);
+    const lower = (s) => s.toLowerCase();
+    let pvSelected = [];
+    (pvInput.value || '').split(',').map((s) => s.trim()).filter(Boolean).forEach((s) => {
+        if (!pvSelected.some((x) => lower(x) === lower(s))) pvSelected.push(s);
+    });
+    const isPicked = (s) => pvSelected.some((x) => lower(x) === lower(s));
+    // Every option ever on screen: the presets plus anything custom.
+    let pvOptions = presetOptions.slice();
+    pvSelected.forEach((s) => { if (!pvOptions.some((o) => lower(o) === lower(s))) pvOptions.push(s); });
+
+    function pvRender() {
+        const q = lower(pvSearch.value.trim());
+        const shown = q ? pvOptions.filter((o) => lower(o).includes(q)) : pvOptions;
+        pvList.innerHTML = shown.length ? shown.map((o) => {
+            const custom = !presetOptions.some((p) => lower(p) === lower(o));
+            return '<label class="rq-ms__opt"><input type="checkbox" value="' + esc(o) + '"' + (isPicked(o) ? ' checked' : '') + '>'
+                + '<span>' + esc(o) + '</span>' + (custom ? '<em>custom</em>' : '') + '</label>';
+        }).join('') : '<p class="rq-ms__empty">No match. Add it as a custom vertical below.</p>';
+    }
+
+    function pvSync() {
+        const joined = pvSelected.join(', ');
+        pvInput.value = joined;
+        const n = pvSelected.length;
+        const sum = $('pvSummary');
+        sum.textContent = n === 0 ? 'Select verticals…' : (n <= 2 ? pvSelected.join(', ') : n + ' verticals selected');
+        sum.classList.toggle('is-placeholder', n === 0);
+        $('pvCount').textContent = n ? n + ' selected' : '';
+        $('pvTally').textContent = n + ' / ' + pvOptions.length;
+        $('pvChips').innerHTML = pvSelected.map((s, i) =>
+            '<span class="rq-chip">' + esc(s) + '<button type="button" data-rm="' + i + '" aria-label="Remove ' + esc(s) + '"><i class="fas fa-xmark"></i></button></span>'
+        ).join('');
+        const tooLong = joined.length > PV_MAX;
+        showErr('err_pv', [], tooLong ? 'Too many verticals: the list must be ' + PV_MAX + ' characters or fewer (now ' + joined.length + ').' : '');
+        return !tooLong;
+    }
+
+    function pvOpen(open) {
+        pvPanel.hidden = !open;
+        pvToggle.setAttribute('aria-expanded', String(open));
+        if (open) { pvSearch.value = ''; pvRender(); pvSearch.focus(); }
+    }
+    pvToggle.addEventListener('click', () => pvOpen(pvPanel.hidden));
+    document.addEventListener('click', (e) => { if (!pvPanel.hidden && !$('pvRoot').contains(e.target)) pvOpen(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pvPanel.hidden) { pvOpen(false); pvToggle.focus(); } });
+
+    pvList.addEventListener('change', (e) => {
+        const box = e.target.closest('input[type="checkbox"]');
+        if (!box) return;
+        if (box.checked) { if (!isPicked(box.value)) pvSelected.push(box.value); }
+        else pvSelected = pvSelected.filter((x) => lower(x) !== lower(box.value));
+        pvSync();
+    });
+    pvSearch.addEventListener('input', pvRender);
+    pvSearch.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    $('pvAll').addEventListener('click', () => {
+        pvOptions.forEach((o) => { if (!isPicked(o)) pvSelected.push(o); });
+        pvRender(); pvSync();
+    });
+    $('pvNone').addEventListener('click', () => { pvSelected = []; pvRender(); pvSync(); });
+
+    function pvAddCustom() {
+        const v = pvCustom.value.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!v) return;
+        const existing = pvOptions.find((o) => lower(o) === lower(v));
+        if (!existing) pvOptions.push(v);
+        const name = existing || v;
+        if (!isPicked(name)) pvSelected.push(name);
+        pvCustom.value = '';
+        pvSearch.value = '';
+        pvRender(); pvSync();
+    }
+    $('pvAdd').addEventListener('click', pvAddCustom);
+    pvCustom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pvAddCustom(); } });
+    $('pvChips').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-rm]');
+        if (!btn) return;
+        pvSelected.splice(+btn.dataset.rm, 1);
+        pvRender(); pvSync();
+    });
+    pvRender(); pvSync();
+
+    /* ================================================================
+       8. Bid window — presets fill the two datetime fields
+       ================================================================ */
+    const bidOpen = $('id_bid_open_at'), bidClose = $('id_bid_close_at');
+    const pad = (n) => String(n).padStart(2, '0');
+    const toLocal = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const parseLocal = (s) => { const d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; };
+    const DAY = 86400000;
+
+    function checkBid() {
+        const o = parseLocal(bidOpen.value), c = parseLocal(bidClose.value);
+        let msg = '';
+        if (o && c && c <= o) msg = 'Closing time must be after the opening time.';
+        showErr('err_bid', [], msg);
+        bidClose.classList.toggle('vl-error', !!msg);
+
+        document.querySelectorAll('[data-days]').forEach((p) => {
+            const days = +p.dataset.days;
+            const on = days === 0 ? (!bidOpen.value && !bidClose.value)
+                                  : !!(o && c && Math.round((c - o) / DAY * 100) / 100 === days);
+            p.classList.toggle('is-on', on);
+        });
+
+        let label = 'Open until closed';
+        if (c) {
+            label = 'Closes ' + c.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        } else if (o) {
+            label = 'Opens ' + o.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        }
+        $('barBid').textContent = label;
+        return !msg;
+    }
+    document.querySelectorAll('[data-days]').forEach((p) => p.addEventListener('click', () => {
+        const days = +p.dataset.days;
+        if (days === 0) { bidOpen.value = ''; bidClose.value = ''; }
+        else {
+            // Keep a chosen opening time; otherwise open now (to the minute).
+            const start = parseLocal(bidOpen.value) || new Date(Math.ceil(Date.now() / 60000) * 60000);
+            bidOpen.value = toLocal(start);
+            bidClose.value = toLocal(new Date(start.getTime() + days * DAY));
+        }
+        checkBid();
+    }));
+    [bidOpen, bidClose].forEach((el) => el.addEventListener('input', checkBid));
+    [bidOpen, bidClose].forEach((el) => el.addEventListener('change', checkBid));
+
+    /* ================================================================
+       9. Sticky bar summary
+       ================================================================ */
+    function updateBar() {
+        $('barCountry').textContent = countrySelect.value || 'No country';
+        const chip = $('barRecipientsChip');
+        const n = picked.size;
+        chip.className = 'rq-bar__chip' + (countrySelect.value ? (n ? ' rq-bar__chip--accent' : ' rq-bar__chip--warn') : '');
+        $('barRecipients').textContent = !countrySelect.value ? 'No recipients'
+            : n + ' recipient' + (n !== 1 ? 's' : '') + ' selected';
+        const total = files.reduce((s, f) => s + f.size, 0);
+        $('barFiles').textContent = files.length
+            ? files.length + ' file' + (files.length !== 1 ? 's' : '') + ' · ' + sizeLabel(total) : 'No files';
+    }
+    checkBid();
+    updateBar();
+
+    /* ================================================================
+       10. Submit — validate, flush editors, convert °F back to °C
+       ================================================================ */
+    form.addEventListener('submit', (e) => {
+        let ok = true;
+        let first = null;
+        const flag = (el) => { ok = false; if (!first) first = el; };
+
+        if (!subject.value.trim()) { subject.classList.add('vl-error'); flag(subject); }
+        if (!countrySelect.value) {
+            countrySelect.classList.add('vl-error');
+            flag(countrySelect.parentNode.querySelector('.vlcs-trigger') || countrySelect);
+        }
+        Object.keys(RANGES).forEach((k) => { if (!checkRange(k)) flag($(RANGES[k].from)); });
+        if (!renderTemp()) flag(tFrom);
+        if (!pvSync()) flag(pvToggle);
+        if (!checkBid()) flag(bidClose);
+        if (recipientsBlocking) flag($('recipientField'));
+
+        if (!ok) {
+            e.preventDefault();
+            if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+
+        editors.forEach(({ quill, ta }) => {
+            const html = quill.root.innerHTML;
+            ta.value = (html === '<p><br></p>') ? '' : html;
+        });
+        if (unit === 'F') {
+            [tFrom, tTo].forEach((el) => {
+                const v = num(el);
+                if (v !== null && !Number.isNaN(v)) el.value = fToC(v);
+            });
+        }
+        syncHiddenPicks();
+        sendBtn.disabled = true;
+        $('sendBtnText').textContent = 'Sending…';
+    });
+
+    loadCountry();
+})();
+</script>
+{% endblock %}

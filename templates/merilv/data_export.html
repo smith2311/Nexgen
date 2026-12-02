@@ -1,0 +1,91 @@
+{% extends "merilv/_base.html" %}
+{% load merilv_ui %}
+
+{% block mv_title %}Export Meril-V data{% endblock %}
+{% block mv_heading %}Export Meril-V data{% endblock %}
+{% block mv_sub %}<p class="mv-page-header__sub">Download the complete dataset or only the modules you select. Plant access is enforced automatically.</p>{% endblock %}
+
+{% block mv_body %}
+<style>
+  /* Native option menus can inherit a white-on-white colour from the shell, so
+     the export selectors get explicit ink and paper here. The canonical rules
+     live in components.css / merilv-ep.css; this copy keeps the page readable
+     even if a stylesheet is cached, reordered or overridden. */
+  .mv-export-form select {
+    color: #172033 !important;
+    background-color: #fff !important;
+    -webkit-text-fill-color: #172033 !important;
+    color-scheme: light;
+  }
+  .mv-export-form select option,
+  .mv-export-form select optgroup {
+    color: #172033 !important;
+    background-color: #fff !important;
+    background-image: none !important;
+    -webkit-text-fill-color: #172033 !important;
+    text-shadow: none !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    color-scheme: light;
+  }
+  .mv-export-form select option:checked,
+  .mv-export-form select option:hover,
+  .mv-export-form select option:focus {
+    color: #172033 !important;
+    background-color: #dde1ff !important;
+    -webkit-text-fill-color: #172033 !important;
+  }
+</style>
+<div class="mv-card">
+  <div class="mv-card__head"><h2 class="mv-card__title">{% icon "download" %} Excel export</h2></div>
+  <div class="mv-card__body">
+    <p class="mv-t-caption">Admins can export any plant. Managers and pickers are restricted to their assigned warehouse/plant and permitted team. Outbound exports include plant, delivery date, session duration, scanner, role, material, quantity, scanned serials and pending quantity.</p>
+    <form method="post" class="mv-export-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="mv-alert mv-alert--error">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="mv-form-grid">
+        <div class="mv-field"><label for="id_plant">Plant</label>{{ form.plant }}{{ form.plant.errors }}</div>
+        <div class="mv-field"><label for="id_entity">Entity</label>{{ form.entity }}{{ form.entity.errors }}</div>
+        <div class="mv-field"><label for="id_user">User activity</label>{{ form.user }}{{ form.user.errors }}</div>
+        <div class="mv-field"><label for="id_delivery_no">Delivery number</label>{{ form.delivery_no }}{{ form.delivery_no.errors }}</div>
+        <div class="mv-field"><label for="id_date_from">From date <span class="mv-req">*</span></label>{{ form.date_from }}{{ form.date_from.errors }}</div>
+        <div class="mv-field"><label for="id_date_to">To date <span class="mv-req">*</span></label>{{ form.date_to }}{{ form.date_to.errors }}</div>
+      </div>
+      <fieldset class="mv-export-modules">
+        <legend>Modules to export</legend>
+        <label class="mv-check-all"><input type="checkbox" id="mvExportAll"> Select all</label>
+        <div class="mv-form-grid mv-form-grid--modules">
+          {% for checkbox in form.modules %}<label class="mv-check">{{ checkbox.tag }} {{ checkbox.choice_label }}</label>{% endfor %}
+        </div>
+        {{ form.modules.errors }}
+      </fieldset>
+      <div class="mv-actions">
+        <button class="mv-btn mv-btn--primary" type="submit">{% icon "download" %} Download formatted Excel</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+  (function () {
+    var all = document.getElementById('mvExportAll');
+    if (!all) return;
+    all.addEventListener('change', function () {
+      document.querySelectorAll('input[name="modules"]').forEach(function (box) { box.checked = all.checked; });
+    });
+  }());
+
+  // Fallback for the native option menus: set the colours directly on every
+  // <option> through the CSSOM, which beats any stylesheet rule (and is not
+  // affected by a CSP that blocks inline <style>). Only presentation changes;
+  // option values, labels and the submitted form data are untouched.
+  (function () {
+    var form = document.querySelector('.mv-export-form');
+    if (!form) return;
+    form.querySelectorAll('select option, select optgroup').forEach(function (node) {
+      node.style.setProperty('color', '#172033', 'important');
+      node.style.setProperty('-webkit-text-fill-color', '#172033', 'important');
+      node.style.setProperty('background-color', '#ffffff', 'important');
+    });
+  }());
+</script>
+{% endblock %}

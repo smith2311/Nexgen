@@ -1,0 +1,591 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Admin Panel — 3 Way Reconciliation{% endblock %}
+{% block page_title %}Admin Panel{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reconciliation/recon.css' %}">
+{% include "reconciliation/_tailwind.html" %}
+{% endblock %}
+
+{% comment %}
+Admin Panel — laid out with Tailwind, same as the records screen.
+
+The previous version put every control in one flat flow, so the verticals
+picker sat in a narrow box with half the card empty beside it, the permissions
+fieldset floated loose in the middle, and the submit button landed under
+nothing in particular. Everything below is on an explicit 12-column grid:
+each control states how much width it takes at each breakpoint, so the card
+fills edge to edge and the fields line up on a shared baseline.
+
+Unchanged on purpose: the form `action`s, every field `name`, the
+`rc-users-add` class and the `data-*` hooks that access_admin.js binds to, and
+the `form="rcBulkAssignForm"` attribute that lets the row checkboxes post with
+a form they are not nested inside.
+{% endcomment %}
+
+{% block content %}
+{% comment %}
+`rc-section-page` and `rc-admin-page` are deliberately NOT on this element any
+more. Both drive old grid rules in recon.css — `.rc-admin-page .rc-users-add`
+forces a four-column grid on the add form — and the layout below is a Tailwind
+grid instead. `rc-app` stays for the page background and base size.
+{% endcomment %}
+<main class="rc-app rc-tw">
+  {% url 'reconciliation:landing' as back_url %}
+  {% include "reconciliation/_back.html" with back_url=back_url back_label="Reconciliation home" %}
+
+  <div class="max-w-[1600px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+
+    <!-- ═══ Heading ═══ -->
+    <header>
+      <span class="block text-[13px] font-bold uppercase tracking-wider text-brand-600 mb-1">Administration</span>
+      <h1 class="text-2xl font-bold text-gray-900 tracking-tight">User access management</h1>
+      <p class="mt-1 text-[15px] text-gray-500">Grant module access, control vertical scope and review recent changes.</p>
+    </header>
+
+    {% if banner.msg %}
+    <div role="status"
+         class="flex items-start gap-2.5 p-3.5 rounded-lg border text-[14px] font-medium
+                {% if banner.tone == 'bad' %}border-red-200 bg-red-50 text-red-700
+                {% elif banner.tone == 'warn' %}border-amber-200 bg-amber-50 text-amber-800
+                {% else %}border-green-200 bg-green-50 text-green-700{% endif %}">
+      <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        {% if banner.tone == 'bad' %}<path d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+        {% elif banner.tone == 'warn' %}<path d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4a2 2 0 00-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+        {% else %}<path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>{% endif %}
+      </svg>
+      <span>{{ banner.msg }}</span>
+    </div>
+    {% endif %}
+
+    <!-- ═══ Add a user ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden transition hover:border-brand-600 hover:shadow-lg">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-brand-600 to-accent-500 shrink-0"></span>
+        <div>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Add a user</h2>
+          <p class="text-[14px] text-gray-500">Use an existing platform email or pre-provision a Zoho SSO account.</p>
+        </div>
+      </div>
+
+      {% comment %}
+      `rc-users-add` is kept because access_admin.js finds the Upload checkbox
+      through it. `block` is what stops recon.css's `.rc-users-add { display:
+      grid }` from re-imposing the old four-column layout on top of this one.
+      {% endcomment %}
+      <form method="post" action="{% url 'reconciliation:recon_users_add' %}" class="rc-users-add block p-4 lg:p-5">
+        {% csrf_token %}
+        <input type="hidden" name="access_flags_present" value="1">
+
+        <!-- Row 1: who -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+          <div class="md:col-span-5">
+            <label for="rcUserEmail" class="block text-[14px] font-semibold text-gray-700 mb-1.5">User email</label>
+            <input type="email" id="rcUserEmail" name="email" placeholder="person@merillife.com" required autocomplete="off"
+                   class="w-full px-3 py-2 text-[14px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+          </div>
+          <div class="md:col-span-4">
+            <label for="rcUserName" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Name</label>
+            <input id="rcUserName" name="name" autocomplete="off"
+                   class="w-full px-3 py-2 text-[14px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+          </div>
+          <div class="md:col-span-3">
+            <label for="rcUserRole" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Role</label>
+            <div class="relative">
+              <select id="rcUserRole" name="role" required
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+                {% for value,label in role_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2: scope and permissions, side by side -->
+        <div class="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+          <div class="lg:col-span-8">
+            {% include "reconciliation/_vertical_picker.html" with picker_id="add" vertical_choices=vertical_choices %}
+            <small class="block mt-1.5 text-[13px] text-gray-500">Users with no assigned verticals see no reconciliation data. Admins always see every vertical.</small>
+          </div>
+
+          <fieldset class="lg:col-span-4 rounded-lg border border-gray-200 p-3.5">
+            <legend class="px-1.5 text-[14px] font-semibold text-gray-700">Permissions</legend>
+            <div class="space-y-1">
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-gray-700 hover:bg-gray-50 cursor-pointer transition">
+                <input type="checkbox" name="can_view" checked class="accent-brand-600"> <span>View</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-gray-700 hover:bg-gray-50 cursor-pointer transition">
+                <input type="checkbox" name="can_upload" class="accent-brand-600"> <span>Upload</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-gray-700 hover:bg-gray-50 cursor-pointer transition">
+                <input type="checkbox" name="can_export" checked class="accent-brand-600"> <span>Export</span>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="mt-4 pt-3.5 border-t border-gray-100 flex justify-end">
+          <button type="submit"
+                  class="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-br from-brand-600 to-brand-700 hover:bg-none hover:bg-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+            </svg>
+            Add access
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ═══ Bulk user upload ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-brand-600 shrink-0"></span>
+          <div>
+            <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Bulk user upload</h2>
+            <p class="text-[14px] text-gray-500">Add or update many reconciliation users from one Excel or CSV file.</p>
+          </div>
+        </div>
+        <a href="{% url 'reconciliation:recon_users_bulk_template' %}"
+           class="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+          <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+          Download template with examples
+        </a>
+      </div>
+      <form method="post" enctype="multipart/form-data" action="{% url 'reconciliation:recon_users_bulk_upload' %}" class="p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+        {% csrf_token %}
+        <div class="lg:col-span-8">
+          <label for="rcBulkUserFile" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Completed user file</label>
+          <input id="rcBulkUserFile" name="file" type="file" accept=".xlsx,.csv" required
+                 class="block w-full text-[14px] text-gray-700 border border-gray-200 rounded-lg bg-white file:mr-3 file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-[14px] file:font-semibold file:text-brand-700 hover:file:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500/20">
+          <p class="mt-1.5 text-[13px] text-gray-500">Columns: Email, Name, Admin, User, Verticals. Use TRUE or FALSE. If both Admin and User are TRUE, Admin access wins.</p>
+        </div>
+        <div class="lg:col-span-4 flex lg:justify-end">
+          <button type="submit" class="inline-flex w-full lg:w-auto justify-center items-center gap-2 px-5 py-2.5 bg-gradient-to-br from-brand-600 to-brand-700 hover:bg-none hover:bg-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+            Upload users
+          </button>
+        </div>
+        <div class="lg:col-span-12 rounded-lg border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-[13px] text-blue-900">
+          Admin rows get access to all verticals. User rows must list one or more active parent vertical codes (for example MHPL) separated by commas. The file is checked fully before any account is changed.
+        </div>
+      </form>
+    </section>
+
+    <!-- ═══ Module users ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden transition hover:border-brand-600 hover:shadow-lg">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-brand-600 to-accent-500 shrink-0"></span>
+          <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Module users</h2>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[14px] font-bold uppercase tracking-wider bg-brand-600/10 text-brand-600 tabular-nums">{{ rows|length }} shown</span>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <form method="get" aria-label="Filter module users"
+            class="px-4 lg:px-5 py-4 border-b border-gray-100 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
+        <div class="md:col-span-3">
+          <label for="userSearch" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Search</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </span>
+            <input id="userSearch" name="q" value="{{ filters.q }}" placeholder="Name or email"
+                   class="w-full pl-9 pr-3 py-2 text-[14px] border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+          </div>
+        </div>
+        <div class="md:col-span-2">
+          <label for="roleFilter" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Role</label>
+          <div class="relative">
+            <select id="roleFilter" name="role"
+                    class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+              <option value="">All roles</option>
+              {% for value,label in role_choices %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div class="md:col-span-2">
+          <label for="verticalFilter" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Vertical</label>
+          <div class="relative">
+            <select id="verticalFilter" name="vertical"
+                    class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+              <option value="">All verticals</option>
+              {% for code in vertical_choices %}<option value="{{ code }}" {% if filters.vertical == code %}selected{% endif %}>{{ code }}</option>{% endfor %}
+            </select>
+            <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div class="md:col-span-2">
+          <label for="statusFilter" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Status</label>
+          <div class="relative">
+            <select id="statusFilter" name="status"
+                    class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+              <option value="">All statuses</option>
+              <option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option>
+              <option value="revoked" {% if filters.status == 'revoked' %}selected{% endif %}>Revoked</option>
+            </select>
+            <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+        {% comment %}
+        Bulk assign, sitting in the filter row to the right of Status.
+
+        The controls belong to a different form — a POST to
+        recon_users_bulk_assign, where the filter row is a GET — and forms
+        cannot nest. They are placed here and tied back with the `form`
+        attribute, which is the same mechanism the row checkboxes below already
+        use to post with a form they are not inside. The form element itself is
+        still in the markup further down, carrying only its CSRF token.
+        {% endcomment %}
+        <div class="md:col-span-3">
+          <label for="bulkVertical" class="block text-[14px] font-semibold text-gray-700 mb-1.5">Assign selected to</label>
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1 min-w-0">
+              <select id="bulkVertical" name="vertical" required form="rcBulkAssignForm"
+                      class="w-full text-[14px] py-2 pl-3 pr-8 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 appearance-none">
+                <option value="">Choose vertical</option>
+                {% for code in vertical_choices %}<option value="{{ code }}">{{ code }}</option>{% endfor %}
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+            <button type="submit" form="rcBulkAssignForm" title="Assign the ticked users to this vertical"
+                    class="shrink-0 inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-br from-brand-600 to-brand-700 hover:bg-none hover:bg-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px transition">
+              Assign
+            </button>
+          </div>
+        </div>
+
+        <div class="md:col-span-12 flex flex-wrap items-center justify-between gap-3">
+          <span class="text-[13px] text-gray-500">To assign a vertical, tick the rows below first.</span>
+          <button type="submit"
+                  class="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">
+            <svg class="w-3.5 h-3.5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+            </svg>
+            Apply
+          </button>
+        </div>
+      </form>
+
+      {# The bulk-assign form itself: no visible controls, they live in the filter row above. #}
+      <form method="post" action="{% url 'reconciliation:recon_users_bulk_assign' %}" id="rcBulkAssignForm" hidden>
+        {% csrf_token %}
+      </form>
+
+      <!-- Table -->
+      <div class="overflow-x-auto custom-scrollbar">
+        <table class="min-w-full divide-y divide-gray-200 text-left text-[14px]">
+          <thead class="bg-gray-50/90 text-gray-600 font-bold tracking-wider text-[14px] uppercase border-b border-gray-200">
+            <tr>
+              <th scope="col" class="py-3 pl-4 pr-2 w-10"><span class="sr-only">Select</span></th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Name</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Email</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Role</th>
+              <th scope="col" class="py-3 px-3 min-w-[220px]">Verticals</th>
+              <th scope="col" class="py-3 px-3 min-w-[180px]">Permissions</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Status</th>
+              <th scope="col" class="py-3 px-3 whitespace-nowrap">Last updated</th>
+              <th scope="col" class="py-3 pr-4 pl-3 text-right whitespace-nowrap">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 bg-white">
+            {% for row in rows %}
+            <tr class="hover:bg-gray-50/80 transition{% if row.revoked %} rc-row-removed{% endif %}">
+              <td class="py-2.5 pl-4 pr-2">
+                <input type="checkbox" name="member_ids" value="{{ row.pk }}" form="rcBulkAssignForm"
+                       aria-label="Select {{ row.email }}" class="accent-brand-600">
+              </td>
+              <td class="py-2.5 px-3 font-medium text-gray-800 whitespace-nowrap">{{ row.name|default:"—" }}</td>
+              <td class="py-2.5 px-3 text-gray-600 font-mono text-[13px] whitespace-nowrap">{{ row.email }}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider
+                             {% if row.role == 'Recon-Admin' %}bg-brand-600/10 text-brand-600{% else %}bg-gray-100 text-gray-700{% endif %}">{{ row.role_label }}</span>
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap">
+                {# A count that opens the list, instead of three chips and a "+3" that says nothing. #}
+                <button type="button" class="rc-uvtoggle inline-flex items-center gap-2 group"
+                        data-uv="{{ row.pk }}" aria-expanded="false" aria-controls="uverticals-{{ row.pk }}"
+                        title="Show the verticals {{ row.email }} can see">
+                  <svg class="rc-uvchevron w-3.5 h-3.5 text-gray-400 transition-transform shrink-0"
+                       fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"></path>
+                  </svg>
+                  {% if row.all_verticals %}
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider bg-green-500/10 text-green-600 group-hover:bg-green-500/20 transition">All verticals</span>
+                  {% else %}
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider tabular-nums
+                               {% if row.assigned_verticals %}bg-brand-600/10 text-brand-600 group-hover:bg-brand-600/20{% else %}bg-gray-100 text-gray-500{% endif %} transition">
+                    {{ row.assigned_verticals|length }} vertical{{ row.assigned_verticals|length|pluralize }}
+                  </span>
+                  {% endif %}
+                </button>
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="flex flex-wrap gap-1">
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider {% if row.can_view %}bg-green-500/10 text-green-600{% else %}bg-gray-100 text-gray-400{% endif %}">View</span>
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider {% if row.can_upload %}bg-green-500/10 text-green-600{% else %}bg-gray-100 text-gray-400{% endif %}">Upload</span>
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider {% if row.can_export %}bg-green-500/10 text-green-600{% else %}bg-gray-100 text-gray-400{% endif %}">Export</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider
+                             {% if row.revoked %}bg-red-500/10 text-red-600{% else %}bg-green-500/10 text-green-600{% endif %}">
+                  <span class="w-1.5 h-1.5 rounded-full mr-1.5 {% if row.revoked %}bg-red-500{% else %}bg-green-500{% endif %}"></span>
+                  {% if row.revoked %}Revoked{% else %}Active{% endif %}
+                </span>
+              </td>
+              <td class="py-2.5 px-3 text-gray-500 whitespace-nowrap">
+                {% if row.access_updated %}<span title="{{ row.access_updated|date:'Y-m-d H:i' }}">{{ row.access_updated|timesince }} ago</span>{% else %}<span class="text-gray-400 font-mono">—</span>{% endif %}
+              </td>
+              <td class="py-2.5 pr-4 pl-3">
+                <div class="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                  {% if row.can_edit_access %}
+                  <button type="button" data-edit-access
+                          data-action="{% url 'reconciliation:recon_users_update_access' row.pk %}"
+                          data-email="{{ row.email }}" data-role="{{ row.role }}"
+                          data-view="{{ row.can_view|yesno:'1,0' }}"
+                          data-upload="{{ row.can_upload|yesno:'1,0' }}"
+                          data-export="{{ row.can_export|yesno:'1,0' }}"
+                          data-verticals="{{ row.verticals|join:',' }}"
+                          class="inline-flex items-center gap-2 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[13px] font-semibold rounded-lg transition">
+                    <svg class="w-3.5 h-3.5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                    </svg>
+                    Edit
+                  </button>
+                  {% endif %}
+                  {% if row.revoked %}
+                  <form method="post" action="{% url 'reconciliation:recon_users_restore' row.pk %}" class="inline">
+                    {% csrf_token %}
+                    <button type="submit"
+                            class="inline-flex items-center gap-2 px-3 py-1.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[13px] font-semibold rounded-lg transition">
+                      <svg class="w-3.5 h-3.5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                      </svg>
+                      Restore
+                    </button>
+                  </form>
+                  {% elif row.can_revoke %}
+                  <form method="post" action="{% url 'reconciliation:recon_users_revoke' row.pk %}" id="revokeForm{{ row.pk }}" class="inline">
+                    {% csrf_token %}
+                    <button type="button" data-confirm-form="revokeForm{{ row.pk }}" data-confirm-name="{{ row.email }}"
+                            class="inline-flex items-center gap-2 px-3 py-1.5 border border-red-200 bg-red-500/10 hover:bg-red-500/20 text-red-600 text-[13px] font-semibold rounded-lg transition">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                      </svg>
+                      Revoke
+                    </button>
+                  </form>
+                  {% else %}
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold uppercase tracking-wider bg-gray-100 text-gray-500">{% if row.is_self %}You{% else %}Protected{% endif %}</span>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+
+            {% comment %}
+            The person's verticals, opened from the count chip on the row
+            above. Same shape as Material Rework's Masters > Vertical tab,
+            where a row carries a count and opens to list what it counts.
+            {% endcomment %}
+            <tr class="rc-uverticals" id="uverticals-{{ row.pk }}" hidden>
+              <td colspan="9" class="p-0 bg-gray-50">
+                <div class="px-6 py-4">
+                  <span class="block text-[13px] font-bold uppercase tracking-[0.5px] text-gray-600 mb-2">
+                    {{ row.email }} can see
+                  </span>
+                  <div class="flex flex-wrap gap-2">
+                    {% if row.all_verticals %}
+                    <span class="inline-flex items-center px-3 py-1 rounded-lg text-[14px] font-medium border bg-green-500/10 text-green-600 border-green-200">Every vertical, now and in future</span>
+                    {% else %}
+                    {% for vertical in row.assigned_verticals %}
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[14px] font-medium border bg-white text-gray-800 border-gray-300">
+                      <svg class="w-3.5 h-3.5 text-brand-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                        <path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                      </svg>
+                       {{ vertical.code|default:vertical.name }}
+                    </span>
+                    {% empty %}
+                    <span class="text-[14px] text-gray-500">No vertical is assigned, so this account sees no reconciliation data.</span>
+                    {% endfor %}
+                    {% endif %}
+                  </div>
+                </div>
+              </td>
+            </tr>
+
+            {% empty %}
+            <tr>
+              <td colspan="9">
+                <div class="px-6 py-14 text-center">
+                  <span class="w-12 h-12 mx-auto rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mb-3">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                    </svg>
+                  </span>
+                  <h3 class="text-[18px] font-bold text-gray-800">No users match</h3>
+                  <p class="mt-1 text-[14px] text-gray-500">Change the filters or add access above.</p>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══ Recent changes ═══ -->
+    <section class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden transition hover:border-brand-600 hover:shadow-lg">
+      <div class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-brand-600 to-accent-500 shrink-0"></span>
+        <h2 class="text-[18px] font-bold text-gray-900 tracking-tight">Recent changes</h2>
+      </div>
+      {% if recent_changes %}
+      <ul class="divide-y divide-gray-100">
+        {% for change in recent_changes %}
+        <li class="px-5 py-3 flex items-start gap-3">
+          <span class="mt-1.5 w-2 h-2 rounded-full bg-brand-500 shrink-0"></span>
+          <div class="text-[14px] text-gray-700">
+            <strong class="font-semibold text-gray-900">{{ change.target_user.get_full_name|default:change.target_user.username }}</strong>
+            — {{ change.field }} changed from &ldquo;{{ change.old_value|default:"—" }}&rdquo; to &ldquo;{{ change.new_value|default:"—" }}&rdquo;
+            <small class="block mt-0.5 text-[13px] text-gray-500">{{ change.changed_at|timesince }} ago by {% if change.changed_by %}{{ change.changed_by.get_full_name|default:change.changed_by.username }}{% else %}System{% endif %}</small>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="px-5 py-8 text-center text-[14px] text-gray-500">No access changes recorded yet.</p>
+      {% endif %}
+    </section>
+
+  </div>
+
+  {% comment %}
+  ONE access dialog for the whole table.
+
+  It used to be rendered inside the rows loop, so every member carried a full
+  copy — role select, permission checkboxes and the complete vertical grid.
+  That cost about 13 KB per user: 62 users made an 875 KB page, and 200 would
+  make close to 3 MB, all of it duplicated markup for a dialog that can only
+  ever be open one at a time.
+
+  The Edit button on each row carries that member's values in data-*
+  attributes and the script pours them in here, form action included, so the
+  POST is byte-for-byte what it was before.
+  {% endcomment %}
+  <dialog id="accessDialog" aria-labelledby="accessTitle"
+          class="rc-access-dialog p-0 rounded-2xl border border-gray-200 shadow-xl w-[min(760px,94vw)] text-left">
+    <form method="post" id="accessForm" action="">
+      {% csrf_token %}
+      <input type="hidden" name="access_flags_present" value="1">
+
+      <header class="px-5 py-3.5 border-b border-gray-200 bg-gray-50/60 flex items-start justify-between gap-3">
+        <div>
+          <span class="block text-[13px] font-bold uppercase tracking-[0.5px] text-brand-700">Edit access</span>
+          <h2 id="accessTitle" class="text-[18px] font-bold text-gray-900 tracking-tight"></h2>
+        </div>
+        <button type="button" data-close-dialog aria-label="Close"
+                class="p-1.5 rounded-md text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+        </button>
+      </header>
+
+      <div class="p-5 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div class="md:col-span-5">
+            <label class="block text-[14px] font-semibold text-gray-800 mb-1.5" for="accessRole">Role</label>
+            <div class="relative">
+              <select id="accessRole" name="role"
+                      class="w-full text-[14px] py-2.5 pl-4 pr-9 border border-gray-200 rounded-lg text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 appearance-none">
+                {% for value,label in role_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+              </select>
+              <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-gray-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <fieldset class="md:col-span-7 rounded-lg border border-gray-200 p-4">
+            <legend class="px-1.5 text-[14px] font-semibold text-gray-800">Permissions</legend>
+            <div class="flex flex-wrap gap-x-4 gap-y-1">
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-gray-700 hover:bg-gray-50 cursor-pointer transition">
+                <input type="checkbox" name="can_view" id="accessView" class="accent-brand-600"> <span>View</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-gray-700 hover:bg-gray-50 cursor-pointer transition">
+                <input type="checkbox" name="can_upload" id="accessUpload" class="accent-brand-600"> <span>Upload</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[14px] text-gray-700 hover:bg-gray-50 cursor-pointer transition">
+                <input type="checkbox" name="can_export" id="accessExport" class="accent-brand-600"> <span>Export</span>
+              </label>
+            </div>
+            <small class="block mt-1.5 text-[13px] text-gray-600" id="accessAdminNote" hidden>Admins always see every vertical.</small>
+          </fieldset>
+        </div>
+
+        <div>
+          {% include "reconciliation/_vertical_picker.html" with picker_id="edit" checkbox_class="js-access-vertical" vertical_choices=vertical_choices %}
+        </div>
+      </div>
+
+      <footer class="px-5 py-3.5 border-t border-gray-200 bg-gray-50/70 flex items-center justify-end gap-2">
+        <button type="button" data-close-dialog
+                class="inline-flex items-center px-5 py-2.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">Cancel</button>
+        <button type="submit"
+                class="inline-flex items-center px-5 py-2.5 bg-gradient-to-br from-brand-600 to-brand-700 hover:bg-none hover:bg-brand-700 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px transition">Save changes</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ═══ Revoke confirmation ═══ -->
+  <dialog class="rc-confirm-dialog rc-tw p-0 rounded-2xl border border-gray-200 shadow-xl w-[min(460px,94vw)] text-left"
+          id="rcRevokeConfirm" aria-labelledby="rcRevokeTitle">
+    <div class="p-5 flex items-start gap-3.5">
+      <span class="w-10 h-10 rounded-full bg-red-500/10 text-red-600 flex items-center justify-center shrink-0">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+        </svg>
+      </span>
+      <div>
+        <h2 id="rcRevokeTitle" class="text-[18px] font-bold text-gray-900">Revoke module access?</h2>
+        <p id="rcRevokeText" class="mt-1 text-[14px] text-gray-600"></p>
+      </div>
+    </div>
+    <footer class="px-5 py-3.5 border-t border-gray-200 bg-gray-50/70 flex items-center justify-end gap-2">
+      <button type="button" data-cancel-confirm
+              class="inline-flex items-center px-5 py-2.5 bg-gray-100 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 text-gray-800 text-[14px] font-semibold rounded-lg transition">Cancel</button>
+      <button type="button" id="rcConfirmRevoke"
+              class="inline-flex items-center px-5 py-2.5 bg-red-500 hover:bg-red-600 text-white text-[14px] font-semibold rounded-lg shadow-md hover:shadow-lg hover:-translate-y-px transition">Revoke access</button>
+    </footer>
+  </dialog>
+</main>
+<script src="{% static 'js/reconciliation/access_admin.js' %}?v=20261113-1"></script>
+{% endblock %}

@@ -1,0 +1,392 @@
+#!/bin/sh
+# nexgen-deploy — the ONLY thing CI is allowed to run as root on production.
+#
+# Install on the production host as:
+#   sudo install -o root -g root -m 755 nexgen-deploy /usr/local/bin/nexgen-deploy
+#
+# and grant exactly this, nothing wider:
+#   vramani ALL=(root) NOPASSWD: /usr/local/bin/nexgen-deploy
+#
+# Why it exists: prod runs ~28 containers (Jenkins, OpenProject, Metabase,
+# several databases). A blanket `NOPASSWD: /bin/sh` would hand full root over
+# all of them to whoever holds the CI SSH key. This narrows that to "redeploy
+# nexgen, and nothing else" — every path, image and container name below is
+# fixed here rather than supplied by the caller.
+#
+# The caller controls exactly one value, the image tag, and it is validated.
+set -eu
+
+APP_DIR="/home/vramani/nexgen.e-meril.in"
+# Derived rather than hardcoded a second time — see as_owner() below.
+APP_USER=$(stat -c %U "$APP_DIR" 2>/dev/null || echo root)
+COMPOSE_FILE="docker-compose.registry.yml"
+IMAGE="registry-gitlab.e-meril.in/nexgen-it/nexgen.e-meril.in/app"
+CONTAINER="django_app"
+# Checked from ON the prod host: this tests the container itself, isolated from
+# the proxy, DNS and TLS. The public URL is verified separately by CI.
+HEALTH_URL="http://localhost:8020/"
+# Django validates Host against ALLOWED_HOSTS and answers 400 (DisallowedHost)
+# otherwise. curl would send "localhost", which prod does not allow — so we
+# would be testing host validation instead of the app.
+HEALTH_HOST="nexgen.e-meril.in"
+
+usage() {
+    echo "usage: nexgen-deploy {current-tag|pull <tag>|rehearse <tag>|restart <tag>|sync-source <tag>|health|logs}" >&2
+    exit 2
+}
+
+# Read one KEY=value from .env without sourcing it — sourcing would execute
+# whatever the file contains, as root. Surrounding quotes are stripped.
+env_value() {
+    grep -E "^$1=" "$APP_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- \
+        | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
+
+# Throwaway Postgres for `rehearse`. Fixed name so a crashed run is found and
+# replaced by the next one rather than piling up.
+REHEARSAL_PG="nexgen_rehearsal_pg"
+
+# Candidate ports for the scratch server, tried in order until one works.
+#
+# Every one of these MUST sit below the kernel's ephemeral range
+# (net.ipv4.ip_local_port_range, 32768-60999 on prod) — see port_is_ephemeral.
+# The scratch server shares the host's network namespace (--network host), so a
+# port inside that range is one the kernel also hands out as the source port
+# for outgoing connections, and this host and its ~28 containers make those
+# constantly. The old fixed 55433 was inside it. Travel Desk hit exactly that
+# on 2 Nov 2026: the kernel had given its 55434 away microseconds before
+# Postgres tried to bind, and the server died on startup with
+#     LOG:  could not bind IPv4 address "127.0.0.1": Address in use
+#     FATAL:  could not create any TCP/IP sockets
+# which the old code reported only as "did not become ready on port 55433".
+#
+# Kept distinct from Travel Desk's list so the two projects' rehearsals do not
+# normally meet; if they ever did, the loop below retries rather than failing.
+REHEARSAL_PORTS="5437 5438 15434 15435"
+
+# True when $1 falls inside the kernel's ephemeral port range, i.e. where the
+# scratch server would be racing every outgoing connection on the host.
+#
+# awk, NOT `read ... < /proc/...`: this script runs under /bin/sh, which is
+# dash on Ubuntu, and dash's read returns only the first byte of a procfs file
+# ("3" out of "32768\t60999"), so the comparison silently passes everything.
+# bash reads it correctly, which is what makes that mistake survive a hand test.
+port_is_ephemeral() {
+    awk -v p="$1" 'NR==1 { exit !(p >= $1 && p <= $2) }' \
+        /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null
+}
+
+# Run a command as the owner of $APP_DIR.
+#
+# Two reasons not to just run git as root: the checkout belongs to a human, and
+# writing to it as root leaves root-owned objects that their next git command
+# cannot touch; and the remote is HTTPS, so a fetch needs *that user's* stored
+# credentials, which root does not have.
+#
+# `sudo -n` only when we are actually root and actually someone else. Invoked
+# with PROD_USE_SUDO=0 this wrapper already runs as the owner, and calling sudo
+# then would fail for password — the sudoers grant covers this wrapper alone.
+as_owner() {
+    if [ "$(id -u)" = 0 ] && [ "$(id -un)" != "$APP_USER" ]; then
+        sudo -n -u "$APP_USER" "$@"
+    else
+        "$@"
+    fi
+}
+
+# Tags are commit SHAs or version strings. Anything else — shell metacharacters,
+# path traversal, whitespace — is refused outright.
+require_tag() {
+    case "${1:-}" in
+        '')                     echo "nexgen-deploy: tag required" >&2; exit 2 ;;
+        *[!A-Za-z0-9._-]*)      echo "nexgen-deploy: illegal tag" >&2; exit 2 ;;
+        -*|*..*)                echo "nexgen-deploy: illegal tag" >&2; exit 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    current-tag)
+        # Printed alone so the caller can read it back reliably.
+        grep -E '^APP_TAG=' "$APP_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2- || true
+        ;;
+
+    pull)
+        require_tag "${2:-}"
+        # Deliberately separate from restart: pulling first means a bad or
+        # missing image costs nothing, because the running container is
+        # untouched until `restart`.
+        podman pull "${IMAGE}:${2}"
+        ;;
+
+    rehearse)
+        # Run the new image's `migrate` against a COPY of production's schema
+        # and migration history, before anything live is touched. A fresh CI
+        # database cannot catch a migration that clashes with what production
+        # already has — the 1 Oct 2026 deploy passed CI and then crashed here
+        # on "column focus_key does not exist". This reproduces exactly that
+        # start-up against production's real history, in a scratch Postgres
+        # on this host that is thrown away afterwards.
+        #
+        # Copied: the schema, plus the handful of tables migrations read and
+        # write to decide what to do (django_migrations, content types,
+        # permissions, groups). No application data leaves the live database.
+        #
+        # Exit 0: migrations apply cleanly.  Exit 1: they do not — the caller
+        # must not restart.  Exit 3: the rehearsal itself could not run.
+        require_tag "${2:-}"
+        db=$(env_value POSTGRES_DB); user=$(env_value POSTGRES_USER)
+        pass=$(env_value POSTGRES_PASSWORD); host=$(env_value DB_HOST)
+        host=${host:-localhost}
+        if [ -z "$db" ] || [ -z "$user" ]; then
+            echo "✗ POSTGRES_DB / POSTGRES_USER missing from $APP_DIR/.env" >&2
+            exit 3
+        fi
+
+        # pg_dump must be at least the server's major version, so the scratch
+        # server is started at exactly that version and does the dumping too.
+        # Fully qualified: registries.conf here has no alias for postgres.
+        probe="docker.io/library/postgres:16-alpine"
+        major=$(podman run --rm --network host -e PGPASSWORD="$pass" "$probe" \
+                    psql -h "$host" -p 5432 -U "$user" -d "$db" -Atc 'SHOW server_version_num' \
+                    2>/dev/null | tail -1) || major=""
+        case "$major" in
+            ''|*[!0-9]*) echo "✗ cannot query the live database at $host:5432" >&2; exit 3 ;;
+        esac
+        pg_image="docker.io/library/postgres:$((major / 10000))-alpine"
+
+        # mktemp, not a fixed /tmp name: this runs as root, and a predictable
+        # path in /tmp is a symlink someone else could have planted.
+        log=$(mktemp)
+        podman rm -f "$REHEARSAL_PG" >/dev/null 2>&1 || true
+        # Removes the container on every exit path, which is why --rm is NOT
+        # used below: --rm deletes a container the moment it dies, taking its
+        # log with it, and that log is the only thing that says why a scratch
+        # server failed to start.
+        trap 'podman rm -f "$REHEARSAL_PG" >/dev/null 2>&1 || true; rm -f "$log"' EXIT INT TERM
+
+        # listen_addresses: loopback only. It holds production's schema under
+        # production's password for the minute it exists, and --network host
+        # would otherwise put that on every interface of this machine.
+        start_scratch() {
+            podman rm -f "$REHEARSAL_PG" >/dev/null 2>&1 || true
+            podman run -d --name "$REHEARSAL_PG" --network host \
+                -e PGPORT="$1" -e POSTGRES_DB="$db" \
+                -e POSTGRES_USER="$user" -e POSTGRES_PASSWORD="$pass" \
+                "$pg_image" -c listen_addresses=127.0.0.1 >/dev/null
+        }
+
+        # -U/-d only to keep the server's log clean: podman exec runs as root
+        # in this image, so an unqualified pg_isready logs a confusing
+        # 'role "root" does not exist' on every probe.
+        scratch_ready() {
+            i=0
+            while [ "$i" -lt 60 ]; do
+                if podman exec "$REHEARSAL_PG" pg_isready -q -U "$user" -d "$db" \
+                        -h 127.0.0.1 -p "$1" 2>/dev/null; then
+                    return 0
+                fi
+                # A container that has already exited is never going to become
+                # ready. Stop here instead of questioning a corpse for another
+                # minute and then blaming the port.
+                if [ "$(podman inspect -f '{{.State.Status}}' "$REHEARSAL_PG" 2>/dev/null)" != "running" ]; then
+                    return 1
+                fi
+                sleep 1
+                i=$((i + 1))
+            done
+            return 1
+        }
+
+        scratch_log() { podman logs "$REHEARSAL_PG" 2>&1 | tail -20 | sed 's/^/    /' >&2; }
+
+        REHEARSAL_PORT=""
+        for port in $REHEARSAL_PORTS; do
+            if port_is_ephemeral "$port"; then
+                echo "  skipping port $port: inside this kernel's ephemeral range" >&2
+                continue
+            fi
+            if ! start_scratch "$port"; then
+                echo "✗ could not start the scratch Postgres ($pg_image)" >&2
+                scratch_log
+                exit 3
+            fi
+            if scratch_ready "$port"; then
+                REHEARSAL_PORT="$port"
+                break
+            fi
+            # Losing the bind is the one failure worth trying another port for.
+            # Everything else is a real fault and is reported as it stands.
+            if podman logs "$REHEARSAL_PG" 2>&1 | grep -q 'Address in use'; then
+                echo "  port $port was already taken — trying the next candidate"
+                continue
+            fi
+            echo "✗ the scratch Postgres did not become ready on port $port:" >&2
+            scratch_log
+            exit 3
+        done
+        if [ -z "$REHEARSAL_PORT" ]; then
+            echo "✗ no usable port for the scratch Postgres (tried: $REHEARSAL_PORTS)" >&2
+            echo "  All candidates were either taken or inside the ephemeral range" >&2
+            echo "  $(cat /proc/sys/net/ipv4/ip_local_port_range | tr -s '\t' '-'). Add a free" >&2
+            echo "  port below that range to REHEARSAL_PORTS in $0." >&2
+            exit 3
+        fi
+
+        # Inside the scratch container so its pg_dump matches the server.
+        dump_into_scratch() {
+            podman exec -e PGPASSWORD="$pass" "$REHEARSAL_PG" sh -c \
+                "pg_dump -h '$host' -p 5432 -U '$user' -d '$db' --no-owner --no-privileges $1 \
+                 | psql -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $REHEARSAL_PORT -U '$user' -d '$db'"
+        }
+        if ! dump_into_scratch "--schema-only" >/dev/null; then
+            echo "✗ could not copy production's schema into the scratch database" >&2
+            exit 3
+        fi
+        if ! dump_into_scratch "--data-only -t django_migrations -t django_content_type \
+                -t auth_permission -t auth_group -t auth_group_permissions" >/dev/null; then
+            echo "✗ could not copy the migration history into the scratch database" >&2
+            exit 3
+        fi
+        echo "  scratch copy: Postgres $((major / 10000)), $(podman exec -e PGPASSWORD="$pass" "$REHEARSAL_PG" \
+            psql -h 127.0.0.1 -p "$REHEARSAL_PORT" -U "$user" -d "$db" -Atc \
+            'SELECT count(*) FROM django_migrations') migrations recorded"
+
+        # The image's own start-up migrate, pointed at the copy. The MySQL
+        # analytics database is left out: it is not ours to rehearse against.
+        if ! timeout 900 podman run --rm --network host \
+                --env-file "$APP_DIR/.env" \
+                -e DB_HOST=127.0.0.1 -e DB_PORT="$REHEARSAL_PORT" \
+                -e AI_AGENT_MYSQL_HOST= -e DJANGO_SETTINGS_MODULE=core.settings \
+                -e DJANGO_DEBUG=False -e PYTHONUNBUFFERED=1 \
+                "${IMAGE}:${2}" python manage.py migrate --noinput > "$log" 2>&1; then
+            echo "✗ migrations FAILED against a copy of production's database:" >&2
+            tail -40 "$log" >&2
+            exit 1
+        fi
+        grep -E "Applying|reconcil|renaming|No migrations" "$log" | sed 's/^/  /' | tail -40
+        echo "✓ migrations apply cleanly against a copy of production's database"
+        ;;
+
+    restart)
+        require_tag "${2:-}"
+        cd "$APP_DIR"
+        if grep -q '^APP_TAG=' .env 2>/dev/null; then
+            sed -i "s|^APP_TAG=.*|APP_TAG=${2}|" .env
+        else
+            printf 'APP_TAG=%s\n' "${2}" >> .env
+        fi
+        APP_TAG="${2}" podman-compose -f "$COMPOSE_FILE" up -d
+        ;;
+
+    sync-source)
+        require_tag "${2:-}"
+        # $APP_DIR is NOT what serves traffic — the code comes from the image
+        # (docker-compose.registry.yml mounts only media/, logs/ and the static
+        # volume over it). This directory supplies the compose file, .env and
+        # those mount points, and nothing in a deploy used to update it. So it
+        # drifted: an app deleted in git stayed on disk here indefinitely, which
+        # reads to anyone who looks as "the deploy did not remove the code".
+        # This pins it to the commit that was just deployed.
+        #
+        # WARN-ONLY, ALWAYS. Serving traffic does not depend on this checkout's
+        # git state, and the caller runs this only after the health gate has
+        # passed, so a failure here must never mark a good deploy as failed.
+        # Every path below exits 0.
+        if ! as_owner git -C "$APP_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+            echo "! $APP_DIR is not a git checkout — nothing to sync"
+            exit 0
+        fi
+
+        # Non-fatal: the commit may already be present from an earlier fetch,
+        # and rev-parse below is the real test of whether we can proceed.
+        as_owner git -C "$APP_DIR" fetch --quiet --tags origin 2>&1 \
+            || echo "! git fetch failed (credentials? network?) — trying local objects"
+
+        # ^{commit} resolves both a version tag and a raw SHA, and refuses a tag
+        # that points at anything other than a commit.
+        sha=$(as_owner git -C "$APP_DIR" rev-parse --verify --quiet "${2}^{commit}" 2>/dev/null) || sha=""
+        if [ -z "$sha" ]; then
+            echo "! ${2} is not a known commit in $APP_DIR — checkout left alone." >&2
+            echo "  The deployed image is unaffected; this directory still shows" >&2
+            echo "  older source. Fix with: git -C $APP_DIR fetch --tags origin" >&2
+            exit 0
+        fi
+
+        # Live logs must not be collateral. logs/*.log used to be tracked, and
+        # `reset --hard` onto a commit where a formerly-tracked file is absent
+        # DELETES the working copy — which is the running daphne's open file.
+        # Its writes would then go to an unlinked inode and disappear until the
+        # next restart. Copy the directory aside and put back only what the
+        # reset removed (`cp -n` never overwrites a live file). Once the commit
+        # that untracks them is what prod runs, this is a no-op both ways.
+        keep=$(as_owner mktemp -d 2>/dev/null || echo "")
+        if [ -n "$keep" ] && [ -d "$APP_DIR/logs" ]; then
+            as_owner cp -a "$APP_DIR/logs/." "$keep/" 2>/dev/null || true
+        fi
+
+        if ! as_owner git -C "$APP_DIR" reset --hard --quiet "$sha"; then
+            echo "! git reset failed — checkout left as it was" >&2
+            # An `[ -n ... ] && rm` one-liner would be the last command in an
+            # AND-list, so under `set -e` an empty $keep would exit non-zero and
+            # report a cosmetic step as a deploy-script failure.
+            if [ -n "$keep" ]; then rm -rf "$keep"; fi
+            exit 0
+        fi
+
+        if [ -n "$keep" ]; then
+            as_owner mkdir -p "$APP_DIR/logs"
+            as_owner cp -an "$keep/." "$APP_DIR/logs/" 2>/dev/null || true
+            rm -rf "$keep"
+        fi
+
+        # Deliberately NOT `git clean`. The reset above is the safe half: it
+        # only ever touches files git tracks. A blanket clean on a production
+        # directory is not safe — everything untracked or ignored there is also
+        # irreplaceable: .env, media/ (user uploads), logs/*.log, hand-taken
+        # *.sql dumps, any venv/ built on the box. `-fd` deletes the untracked
+        # ones (logs/*.log among them) and `-fdx` deletes the rest.
+        #
+        # What actually keeps a deleted app visible on disk is narrower than
+        # that. .gitignore covers __pycache__/ and *.pyc, so after the app's
+        # tracked source is removed its compiled remains are still there,
+        # holding the directory open — and no pull or clean-without-x will ever
+        # remove them. Those are regenerated on next import, so this is free.
+        as_owner find "$APP_DIR" \
+            \( -name .git -o -name media -o -name staticfiles \
+               -o -name venv -o -name .venv \) -prune -o \
+            \( -name __pycache__ -prune -exec rm -rf {} + \) -o \
+            \( -name '*.py[co]' -exec rm -f {} + \) \
+            2>/dev/null || true
+
+        # The app's own directory is now empty but still present. rmdir, not
+        # rm -r: it succeeds only on an already-empty directory, so it cannot
+        # take media/, logs/ or a stray dump down with it. Top level only,
+        # which is where Django apps live, and only where git tracks nothing.
+        for d in "$APP_DIR"/*/; do
+            [ -d "$d" ] || continue
+            name=$(basename "$d")
+            if [ -n "$(as_owner git -C "$APP_DIR" ls-files "$name" 2>/dev/null | head -1)" ]; then
+                continue
+            fi
+            if as_owner rmdir "$d" 2>/dev/null; then
+                echo "removed now-empty $name/ (no longer in git)"
+            fi
+        done
+
+        echo "source synced to $(as_owner git -C "$APP_DIR" rev-parse --short HEAD 2>/dev/null || echo '?')"
+        ;;
+
+    health)
+        # X-Forwarded-Proto defeats SECURE_SSL_REDIRECT so a real view runs.
+        curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+             -H "Host: $HEALTH_HOST" \
+             -H 'X-Forwarded-Proto: https' "$HEALTH_URL" || printf '000'
+        printf '\n'
+        ;;
+
+    logs)
+        podman logs --tail 60 "$CONTAINER" 2>&1 || true
+        ;;
+
+    *)  usage ;;
+esac

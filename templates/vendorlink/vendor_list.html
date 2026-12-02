@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% load static vm_extras %}
+
+{% block title %}Vendor Directory{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+<style>
+.vm-country-overview,.vm-country-vendors{margin:0 0 22px;padding:26px;border:1px solid var(--vlx-outline-variant);border-radius:18px;background:linear-gradient(135deg,#fff 0%,#f7fbff 100%);box-shadow:0 7px 22px rgba(20,45,80,.06)}
+.vm-section-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:20px}.vm-section-heading h2{margin:3px 0 2px;color:var(--vlx-ink);font-size:20px}.vm-section-heading p{margin:0;color:var(--vlx-on-surface-variant);font-size:13px}.vm-eyebrow{color:#1674c4;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}.vm-country-total{color:var(--vlx-on-surface-variant);font-size:13px;padding-top:5px}.vm-country-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px}.vm-country-card{position:relative;display:grid;grid-template-columns:auto 1fr auto;column-gap:13px;align-items:center;min-height:92px;padding:17px 18px;border:1px solid #dce7f2;border-radius:14px;background:#fff;color:inherit;text-decoration:none;transition:.18s ease}.vm-country-card:hover,.vm-country-card.is-selected{border-color:#2f8bd5;box-shadow:0 5px 16px rgba(19,112,192,.13);transform:translateY(-1px)}.vm-country-card__flag{font-size:34px;grid-row:span 2}.vm-country-card__name{font-size:14px;font-weight:750}.vm-country-card strong{font-size:26px;color:#1267b0;justify-self:end}.vm-country-card small{grid-column:2;color:var(--vlx-on-surface-variant);font-size:12px}.vm-country-card__arrow{position:absolute;right:11px;bottom:10px;color:#8ba5bd;font-size:11px}.vm-vendor-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.vm-vendor-kpi{display:flex;align-items:center;gap:13px;min-height:92px;padding:17px;border:1px solid #dce7f2;border-radius:14px;background:#fff;color:inherit;text-decoration:none}.vm-vendor-kpi:hover{border-color:#2f8bd5;box-shadow:0 4px 14px rgba(19,112,192,.1)}.vm-vendor-kpi__body{min-width:0;flex:1}.vm-vendor-kpi__body strong,.vm-vendor-kpi__body small,.vm-vendor-kpi__body span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vm-vendor-kpi__body strong{font-size:14px}.vm-vendor-kpi__body small{margin-top:4px;color:var(--vlx-on-surface-variant);font-size:12px}.vm-vendor-kpi__body span{margin-top:8px;color:#52708b;font-size:11px}.vm-vendor-kpi__body b{color:#1267b0}.vm-vendor-kpi>i{color:#8ba5bd;font-size:12px}.vm-country-empty{padding:18px;color:var(--vlx-on-surface-variant);font-size:13px}
+@media(max-width:680px){.vm-section-heading{display:block}.vm-country-total{display:block;margin-top:8px}.vm-country-grid{grid-template-columns:1fr 1fr}.vm-vendor-kpi-grid{grid-template-columns:1fr}}
+.vm-country-card__flag{width:46px;height:31px;object-fit:cover;border-radius:4px;box-shadow:0 1px 4px rgba(20,45,80,.18)}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="vlx">
+<div class="vlx-wrap">
+
+    <!-- Breadcrumb + header -->
+    <div class="vlx-pagehead">
+        <div class="vlx-pagehead__left">
+            <div class="vlx-titlerow">
+                <h1 class="vlx-title">Vendor Directory</h1>
+                <span class="vlx-count-badge">{{ result_count }} vendor{{ result_count|pluralize }}</span>
+            </div>
+        </div>
+        <div class="vlx-actions">
+            <a href="{% url 'vendorlink:export_excel' %}" class="vlx-btn vlx-btn--outline"><i class="fas fa-download"></i> Export</a>
+            {% if is_vm_admin %}
+            <button type="button" class="vlx-btn vlx-btn--outline" onclick="vmOpenImport()"><i class="fas fa-upload"></i> Import</button>
+            <a href="{% url 'vendorlink:admin_capabilities' %}" class="vlx-btn vlx-btn--outline"><i class="fas fa-shield-halved"></i> Capability Master</a>
+            <a href="{% url 'vendorlink:vendor_create' %}" class="vlx-btn vlx-btn--primary"><i class="fas fa-plus"></i> Add Vendor</a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if messages %}
+    <div class="vlx-alerts">
+        {% for m in messages %}
+        <div class="vlx-alert vlx-alert--{{ m.tags }}"><i class="fas fa-circle-info"></i><div>{{ m }}</div></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Search & filters -->
+    <form method="get" class="vlx-toolbar" id="vmFilterForm">
+        <div class="vlx-search">
+            <i class="fas fa-magnifying-glass"></i>
+            <input type="text" name="q" value="{{ q }}" placeholder="Search vendors…">
+        </div>
+        <div class="vlx-toolbar__filters">
+            {% comment %}
+            All three filters take several values. They were single <select>s,
+            so "vendors in Germany OR India" and "can do cold chain AND
+            customs" were questions the directory could not be asked at all.
+
+            Each option is a checkbox carrying the field name, so the form
+            submits ?country=India&country=Germany natively — no hidden inputs,
+            and it still works with JavaScript off. The old
+            onchange="form.submit()" is gone with it: auto-submitting after one
+            tick would make a second tick impossible.
+
+            The continent → country cascade is now server-side only (the
+            `countries` list is already narrowed to the chosen continents), so
+            the data-vl-continent/data-vl-country hooks are removed — that
+            script drives <select> elements and has nothing to bind to here.
+            {% endcomment %}
+
+            <div class="vlx-multi" data-vl-multi data-vl-multi-label="All Continents">
+                <button type="button" class="vlx-multi__btn" data-vl-multi-btn aria-expanded="false">
+                    <i class="fas fa-earth-americas"></i>
+                    <span class="vlx-multi__label" data-vl-multi-text>All Continents</span>
+                    <span class="vlx-multi__count" data-vl-multi-count hidden>0</span>
+                    <i class="fas fa-chevron-down vlx-multi__caret"></i>
+                </button>
+                <div class="vlx-multi__panel" data-vl-multi-panel>
+                    <ul class="vlx-multi__list">
+                        {% for code, name in continent_choices %}{% if code %}
+                        <li class="vlx-multi__opt" data-vl-multi-opt data-search="{{ name|lower }}">
+                            <label>
+                                <input type="checkbox" name="continent" value="{{ code }}"
+                                       data-label="{{ name }}"
+                                       {% if code in selected_continents %}checked{% endif %}>
+                                <span>{{ name }}</span>
+                            </label>
+                        </li>
+                        {% endif %}{% endfor %}
+                    </ul>
+                    <div class="vlx-multi__foot">
+                        <button type="button" class="vlx-multi__clear" data-vl-multi-clear>Clear</button>
+                        <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm vlx-multi__apply">Apply</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="vlx-multi" data-vl-multi data-vl-multi-label="All Countries">
+                <button type="button" class="vlx-multi__btn" data-vl-multi-btn aria-expanded="false">
+                    <i class="fas fa-flag"></i>
+                    <span class="vlx-multi__label" data-vl-multi-text>All Countries</span>
+                    <span class="vlx-multi__count" data-vl-multi-count hidden>0</span>
+                    <i class="fas fa-chevron-down vlx-multi__caret"></i>
+                </button>
+                <div class="vlx-multi__panel" data-vl-multi-panel>
+                    {# The country list is long; the other two are not. #}
+                    <input type="search" class="vlx-multi__search" data-vl-multi-search
+                           placeholder="Search countries…" aria-label="Search countries">
+                    <ul class="vlx-multi__list">
+                        {% for c in countries %}
+                        <li class="vlx-multi__opt" data-vl-multi-opt data-search="{{ c|lower }}">
+                            <label>
+                                <input type="checkbox" name="country" value="{{ c }}"
+                                       data-label="{{ c }}"
+                                       {% if c in selected_countries %}checked{% endif %}>
+                                <span>{{ c }}</span>
+                            </label>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    <div class="vlx-multi__empty" data-vl-multi-empty hidden>No country matches that.</div>
+                    <div class="vlx-multi__foot">
+                        <button type="button" class="vlx-multi__clear" data-vl-multi-clear>Clear</button>
+                        <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm vlx-multi__apply">Apply</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="vlx-multi" data-vl-multi data-vl-multi-label="Any Capability">
+                <button type="button" class="vlx-multi__btn" data-vl-multi-btn aria-expanded="false">
+                    <i class="fas fa-shield-halved"></i>
+                    <span class="vlx-multi__label" data-vl-multi-text>Any Capability</span>
+                    <span class="vlx-multi__count" data-vl-multi-count hidden>0</span>
+                    <i class="fas fa-chevron-down vlx-multi__caret"></i>
+                </button>
+                <div class="vlx-multi__panel" data-vl-multi-panel>
+                    <ul class="vlx-multi__list">
+                        {% for field, label, icon in capability_fields %}
+                        <li class="vlx-multi__opt" data-vl-multi-opt data-search="{{ label|lower }}">
+                            <label>
+                                <input type="checkbox" name="capability" value="{{ field }}"
+                                       data-label="{{ label }}"
+                                       {% if field in selected_capabilities %}checked{% endif %}>
+                                <span>{{ label }}</span>
+                            </label>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% comment %}
+                    Stated because it is the one rule a user cannot infer from
+                    a list of checkboxes, and it is the opposite of what a
+                    multi-select usually does: each extra tick narrows.
+                    {% endcomment %}
+                    <div class="vlx-multi__foot">
+                        <button type="button" class="vlx-multi__clear" data-vl-multi-clear>Clear</button>
+                        <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm vlx-multi__apply">Apply</button>
+                    </div>
+                </div>
+            </div>
+
+            <span class="vlx-vrule"></span>
+            <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm"><i class="fas fa-filter"></i> Filter</button>
+            {% if has_filters %}
+            <a href="{% url 'vendorlink:vendor_list' %}" class="vlx-btn vlx-btn--ghost vlx-btn--sm">Clear</a>
+            {% endif %}
+        </div>
+        {% if selected_capabilities|length > 1 %}
+        <p class="vlx-multi__note">
+            <i class="fas fa-circle-info"></i>
+            Showing vendors that have <strong>all {{ selected_capabilities|length }}</strong> selected capabilities.
+        </p>
+        {% endif %}
+    </form>
+
+    {% comment %}
+    Country overview. These tiles are now counted from the FILTERED result set,
+    not from every active vendor — they used to show full-directory totals no
+    matter what was filtered, so the tiles and the table under them described
+    two different sets of vendors.
+
+    Each tile carries the active search and capability filters into the country
+    page, so a tile reading "3 vendors" opens a page listing those same three
+    rather than the country's full roster. The continent and country filters
+    are deliberately not carried: the tile IS a country, so passing them would
+    be either redundant or contradictory.
+    {% endcomment %}
+    <section class="vm-country-overview" aria-label="Vendors by country">
+        <div class="vm-section-heading">
+            <div>
+                <span class="vm-eyebrow"><i class="fas fa-globe"></i> Vendor coverage</span>
+                <h2>Vendors by country</h2>
+                <p>
+                    {% if has_filters %}Counts reflect the filters above. Open a country to see those vendors.
+                    {% else %}Select a country to open its vendor KPI page.{% endif %}
+                </p>
+            </div>
+            <span class="vm-country-total">
+                {{ country_kpis|length }} countr{{ country_kpis|length|pluralize:"y,ies" }}{% if has_filters %} · filtered{% endif %}
+            </span>
+        </div>
+        <div class="vm-country-grid">
+            {% for item in country_kpis %}
+            <a class="vm-country-card{% if item.name in selected_countries %} is-selected{% endif %}"
+               href="{% url 'vendorlink:vendor_country_kpis' item.name %}{% if q or selected_capabilities %}?{% if q %}q={{ q|urlencode }}{% endif %}{% for code in selected_capabilities %}{% if q or not forloop.first %}&amp;{% endif %}capability={{ code|urlencode }}{% endfor %}{% endif %}"
+               aria-label="View {{ item.vendor_count }} vendor{{ item.vendor_count|pluralize }} in {{ item.name }}">
+                <img class="vm-country-card__flag" src="https://flagcdn.com/w80/{{ item.flag_code }}.png" alt="{{ item.name }} flag" loading="lazy"><span class="vm-country-card__name">{{ item.name }}</span><strong>{{ item.vendor_count }}</strong><small>vendor{{ item.vendor_count|pluralize }}</small><i class="fas fa-arrow-right vm-country-card__arrow"></i>
+            </a>
+            {% empty %}
+            <div class="vm-country-empty">
+                {% if has_filters %}No vendor matches these filters. Widen them or clear the filter bar.
+                {% else %}No active vendors have a country recorded yet.{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+{% comment %}
+Both modals must stay inside .vlx: every --vlx-* custom property (including
+--vlx-surface, which the modal card's background depends on) is declared on
+.vlx itself, not on :root — see the token block at the top of
+vendorlink-ds.css. These used to render as siblings of .vlx because the
+wrapper's closing tags came before this block, so var(--vlx-surface) resolved
+to nothing and the modal card had no background at all: on top of the
+backdrop's blur+dark tint, that read as the whole dialog being washed out and
+barely legible, not just transparent.
+{% endcomment %}
+{% if is_vm_admin %}
+<!-- Delete confirm modal -->
+<div class="vlx-modal-overlay" id="vmDeleteModal">
+    <div class="vlx-modal">
+        <div class="vlx-modal__head"><h3><i class="fas fa-triangle-exclamation" style="color:var(--vlx-danger);"></i> Delete vendor?</h3>
+            <button type="button" class="vlx-modal__close" onclick="vmCloseModal('vmDeleteModal')">&times;</button>
+        </div>
+        <div class="vlx-modal__body">You are about to permanently delete <b id="vmDeleteName"></b>. This action cannot be undone.</div>
+        <div class="vlx-modal__foot">
+            <button type="button" class="vlx-btn vlx-btn--outline vlx-btn--sm" onclick="vmCloseModal('vmDeleteModal')">Cancel</button>
+            <form method="post" id="vmDeleteForm" style="margin:0;">{% csrf_token %}
+                <button type="submit" class="vlx-btn vlx-btn--danger vlx-btn--sm"><i class="fas fa-trash"></i> Delete</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Import modal -->
+<div class="vlx-modal-overlay" id="vmImportModal">
+    <div class="vlx-modal">
+        <div class="vlx-modal__head"><h3><i class="fas fa-file-import" style="color:var(--vlx-secondary);"></i> Bulk import vendors</h3>
+            <button type="button" class="vlx-modal__close" onclick="vmCloseModal('vmImportModal')">&times;</button>
+        </div>
+        <form method="post" enctype="multipart/form-data" action="{% url 'vendorlink:import_excel' %}" id="vmImportForm">
+            {% csrf_token %}
+            <div class="vlx-modal__body">
+                Upload an <b>.xlsx</b> file. Existing vendors (matched by name) are updated; new ones are added.
+                <label class="vlx-dropzone" id="vmDrop">
+                    <input type="file" name="file" accept=".xlsx" id="vmFileInput" hidden required>
+                    <div id="vmDropText"><i class="fas fa-cloud-arrow-up" style="font-size:1.6rem;display:block;margin-bottom:8px;color:var(--vlx-secondary);"></i>Click to choose a file</div>
+                </label>
+                <a href="{% url 'vendorlink:import_template' %}" class="vlx-link" style="display:inline-flex;gap:6px;align-items:center;margin-top:12px;font-size:.84rem;"><i class="fas fa-download"></i> Download template</a>
+            </div>
+            <div class="vlx-modal__foot">
+                <button type="button" class="vlx-btn vlx-btn--outline vlx-btn--sm" onclick="vmCloseModal('vmImportModal')">Cancel</button>
+                <button type="submit" class="vlx-btn vlx-btn--primary vlx-btn--sm"><i class="fas fa-upload"></i> Import</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% comment %}
+_continent_map.html is no longer included: it ships the continent→country
+cascade script, which binds to <select data-vl-continent> / <select
+data-vl-country>. Those selects are gone — the filters are checkbox panels now
+— so the script had nothing to bind to, and the narrowing it used to do
+client-side is done server-side by _countries_for_continents(). Including a
+script that can only no-op would just be a second thing to keep in step.
+{% endcomment %}
+<script src="{% static 'vendorlink/js/vl-multiselect.js' %}" defer></script>
+<script>
+function vmCloseModal(id){ document.getElementById(id).classList.remove('open'); }
+function vmConfirmDelete(url, name){
+    var f = document.getElementById('vmDeleteForm');
+    f.setAttribute('action', url);
+    document.getElementById('vmDeleteName').textContent = name;
+    document.getElementById('vmDeleteModal').classList.add('open');
+}
+function vmOpenImport(){ document.getElementById('vmImportModal').classList.add('open'); }
+/* ?import=1 opens the import dialog straight away, so "Bulk import" on the
+   Capability Matrix lands on the upload form rather than on this list with the
+   dialog still shut and nothing to show for the click. */
+if (new URLSearchParams(window.location.search).get('import') === '1') {
+    document.addEventListener('DOMContentLoaded', vmOpenImport);
+}
+document.querySelectorAll('.vlx-modal-overlay').forEach(function(o){
+    o.addEventListener('click', function(e){ if (e.target === o) o.classList.remove('open'); });
+});
+// File picker label
+var fi = document.getElementById('vmFileInput');
+if (fi) fi.addEventListener('change', function(){
+    if (fi.files.length) document.getElementById('vmDropText').innerHTML = '<i class="fas fa-file-excel" style="font-size:1.6rem;display:block;margin-bottom:8px;color:#16a34a;"></i>' + fi.files[0].name;
+});
+// Auto-open import if hash present
+if (window.location.hash === '#import') vmOpenImport();
+</script>
+{% endblock %}

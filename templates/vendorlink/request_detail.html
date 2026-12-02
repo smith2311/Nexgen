@@ -1,0 +1,1114 @@
+{% extends "base.html" %}
+{% load static vl_extras %}
+
+{% block title %}Request · {{ vendor_req.subject }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+<link rel="stylesheet" href="{% static 'vendorlink/css/request-detail.css' %}">
+{% endblock %}
+
+{% comment %}
+One vendor request in full, for three different audiences: the vendor bidding
+on it, the person who raised it, and a VendorLink admin. `is_vendor` picks the
+first; the other two now see the same thing, because the view's guard already
+redirects anyone who is neither an admin nor the raiser.
+
+Notes that are easy to undo by accident:
+
+* The four copy fields go through `|safe_richtext`, never `|safe`. They are
+  operator-authored TextFields, so a bare `|safe` is stored XSS — a <script>
+  saved into a request body would fire for every vendor and admin who opened
+  it. `safe_richtext` sanitises against a fixed allowlist and is safe to
+  render unescaped.
+
+* Money is `|floatformat:"2g"` — grouped thousands without django.contrib
+  .humanize, which is not in INSTALLED_APPS.
+
+* An award has no status any more -- BidAward existing on a request IS the
+  outcome, decided by the requester alone. See vendorlink/models.py.
+
+* `{% comment %}` and not a multi-line `{# #}`, which is not a Django comment
+  and leaks its text into the page as an anonymous flex item.
+{% endcomment %}
+
+{% block content %}
+<div class="vlx vlx-request-page">
+<div class="vlx-wrap">
+
+
+    {% if messages %}
+    <div class="vlx-alerts">
+        {% for m in messages %}
+        <div class="vlx-alert vlx-alert--{{ m.tags }}"><i class="fas fa-circle-info"></i><div>{{ m }}</div></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="vlx-detailhead vlx-request-hero">
+        <div class="vlx-detailhead__main">
+            <span class="vlx-avatar vlx-avatar--lg" style="font-size:22px;"><i class="fas fa-paper-plane"></i></span>
+            <div>
+                <h1 class="vlx-detailhead__title" style="font-size:22px;">{{ vendor_req.subject }}</h1>
+                {% if vendor_req.reference_id %}<div style="margin-top:2px;"><button type="button" class="vlx-refcopy" data-ref="{{ vendor_req.reference_id }}" title="Copy {{ vendor_req.reference_id }}" style="padding-left:0;"><span class="vlx-mono" style="font-size:12px;color:var(--vlx-on-surface-variant,#5b6b80);">{{ vendor_req.reference_id }}</span><i class="fas fa-copy" aria-hidden="true"></i><span class="sr-only">Copy reference number</span></button></div>{% endif %}
+                <div class="vlx-loc" style="margin-top:6px;">
+                    <i class="fas fa-location-dot"></i> {{ vendor_req.country }}
+                    &nbsp;·&nbsp;
+                    <i class="fas fa-user"></i> {{ vendor_req.raised_by.get_full_name|default:vendor_req.raised_by.username|default:"—" }}
+                </div>
+                <div class="vlx-detailhead__meta">
+                    {# How many vendors were invited is staff information; a vendor never learns the size of the field. #}
+                    {% if not is_vendor %}
+                    {% if vendor_req.status == 'sent' %}
+                    <span class="vlx-pill vlx-pill--active"><i class="fas fa-circle-check"></i> Sent to {{ vendor_req.recipient_count }} vendor{{ vendor_req.recipient_count|pluralize }}</span>
+                    {% else %}
+                    <span class="vlx-pill vlx-pill--draft"><i class="fas fa-circle-exclamation"></i> No recipients</span>
+                    {% endif %}
+                    {% endif %}
+                    {% if vendor_req.attachments.exists %}
+                    <span class="vlx-pill vlx-pill--draft"><i class="fas fa-paperclip"></i> {{ vendor_req.attachments.count }} attachment{{ vendor_req.attachments.count|pluralize }}</span>
+                    {% endif %}
+                    <span class="vlx-pill vlx-pill--draft"><i class="fas fa-clock"></i> <time data-utc="{{ vendor_req.created_at|date:'c' }}" data-fmt="datetime">{{ vendor_req.created_at|date:"d M Y, H:i" }}</time></span>
+
+                    {% if bid_window == 'open' %}
+                        {% if vendor_req.bid_close_at %}
+                        <span class="vlx-window-badge vlx-window-open"><i class="fas fa-door-open"></i> Bidding open · closes <time data-utc="{{ vendor_req.bid_close_at|date:'c' }}" data-fmt="datetime">{{ vendor_req.bid_close_at|date:"d M Y, H:i" }}</time></span>
+                        {% else %}
+                        <span class="vlx-window-badge vlx-window-open"><i class="fas fa-door-open"></i> Bidding open</span>
+                        {% endif %}
+                    {% elif bid_window == 'not_started' %}
+                    <span class="vlx-window-badge vlx-window-soon"><i class="fas fa-hourglass-start"></i> Opens <time data-utc="{{ vendor_req.bid_open_at|date:'c' }}" data-fmt="datetime">{{ vendor_req.bid_open_at|date:"d M Y, H:i" }}</time></span>
+                    {% elif bid_window == 'closed' %}
+                    <span class="vlx-window-badge vlx-window-closed"><i class="fas fa-door-closed"></i> Bidding closed</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="vlx-detailhead__actions">
+            {% if not is_vendor %}
+            <button type="button" class="vlx-btn vlx-btn--outline" data-zoom-open><i class="fas fa-video"></i> Zoom meeting</button>
+            <a href="{% url 'vendorlink:request_create' %}" class="vlx-btn vlx-btn--primary"><i class="fas fa-paper-plane"></i> New request</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <section class="vlx-request-summary" aria-label="Request summary">
+        {# Invited and bid counts are staff-only, like the price rank on bid_detail. #}
+        {% if not is_vendor %}
+        <div class="vlx-request-summary__item">
+            <span class="vlx-request-summary__label">Vendors invited</span>
+            <strong>{{ vendor_req.recipient_count }}</strong>
+            <small>{% if vendor_req.status == 'sent' %}Request sent{% else %}Not sent yet{% endif %}</small>
+        </div>
+        <div class="vlx-request-summary__item">
+            <span class="vlx-request-summary__label">Bids received</span>
+            <strong>{{ bids|length }}</strong>
+            <small>{% if bid_window == 'closed' %}Bidding closed{% elif bid_window == 'open' %}Bidding open{% else %}Awaiting responses{% endif %}</small>
+        </div>
+        {% endif %}
+        <div class="vlx-request-summary__item">
+            <span class="vlx-request-summary__label">Attachments</span>
+            <strong>{{ vendor_req.attachments.count }}</strong>
+            <small>Files shared with vendors</small>
+        </div>
+        <div class="vlx-request-summary__item vlx-request-summary__item--accent">
+            <span class="vlx-request-summary__label">Next meeting</span>
+            {% with next_meeting=zoom_meetings.0 %}
+            {% if next_meeting and next_meeting.status == 'scheduled' %}
+            <strong>{{ next_meeting.start_time|date:"d M" }}</strong>
+            <small><time data-utc="{{ next_meeting.start_time|date:'c' }}" data-fmt="datetime">{{ next_meeting.start_time|date:"H:i" }}</time> · {{ next_meeting.timezone_name }}</small>
+            {% else %}<strong>—</strong><small>No meeting scheduled</small>{% endif %}
+            {% endwith %}
+        </div>
+    </section>
+
+    <div class="vlx-request-layout">
+
+    {% if not is_vendor %}
+    <aside class="vlx-request-sidebar">
+    <section class="vlx-card vlx-zoom-panel" style="margin:18px 0;padding:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <div><h2 style="margin:0;font-size:17px;"><i class="fas fa-video" style="color:var(--vlx-primary);"></i> Zoom meetings</h2><p style="margin:4px 0 0;color:var(--vlx-on-surface-variant,#5b6b80);">Schedule, reschedule, complete, or cancel meetings for this request.</p></div>
+            <button type="button" class="vlx-btn vlx-btn--primary" data-zoom-open><i class="fas fa-plus"></i> Schedule meeting</button>
+        </div>
+        {% for meeting in zoom_meetings %}
+        <div style="margin-top:14px;padding:13px;border:1px solid var(--vlx-outline-variant,#d7dee8);border-radius:12px;display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;">
+            <div><strong>{{ meeting.topic }}</strong><div style="color:var(--vlx-on-surface-variant,#5b6b80);font-size:13px;"><time data-utc="{{ meeting.start_time|date:'c' }}" data-fmt="datetime">{{ meeting.start_time|date:"d M Y, H:i" }}</time> · {{ meeting.timezone_name }}</div><button type="button" class="vlx-meeting-invitees" data-invitees-open aria-label="View meeting invitees">{% for email in meeting.invitees|slice:":4" %}<span class="vlx-meeting-avatar" title="{{ email }}">{{ email|slice:":2"|upper }}</span>{% endfor %}<span class="vlx-meeting-invitee-count">{{ meeting.invitees|length }} invitee{{ meeting.invitees|length|pluralize }}</span></button><div class="vlx-invitees-data" data-invitees-data hidden>{% for email in meeting.invitees %}<div class="vlx-invitee-row"><span class="vlx-invitee-row__avatar">{{ email|slice:":2"|upper }}</span><span>{{ email }}</span></div>{% endfor %}</div></div>
+            <div style="display:flex;gap:7px;align-items:center;"><span class="vlx-pill">{{ meeting.get_status_display }}</span>{% if meeting.join_url and meeting.status == 'scheduled' %}<a class="vlx-btn vlx-btn--outline" href="{{ meeting.join_url }}" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i> Join</a><button type="button" class="vlx-btn vlx-btn--outline" data-zoom-reschedule data-action-url="{% url 'vendorlink:zoom_meeting_action' vendor_req.pk meeting.pk %}"><i class="fas fa-calendar-pen"></i> Reschedule</button><form method="post" action="{% url 'vendorlink:zoom_meeting_action' vendor_req.pk meeting.pk %}" data-zoom-complete-form style="display:inline;">{% csrf_token %}<input type="hidden" name="action" value="complete"><button class="vlx-btn vlx-btn--outline" type="submit">Complete</button></form>{% comment %}Cancel calls the same zoom_meeting_action the server has always had; the card simply never offered it, so a meeting could only be completed, never called off.{% endcomment %}<form method="post" action="{% url 'vendorlink:zoom_meeting_action' vendor_req.pk meeting.pk %}" data-zoom-cancel-form style="display:inline;">{% csrf_token %}<input type="hidden" name="action" value="cancel"><button class="vlx-btn vlx-btn--outline" type="submit"><i class="fas fa-calendar-xmark"></i> Cancel meeting</button></form>{% endif %}</div>
+        </div>
+        {% empty %}<p style="margin:18px 0 0;color:var(--vlx-on-surface-variant,#5b6b80);">No meetings have been scheduled for this request.</p>{% endfor %}
+    </section>
+
+    <div class="vlx-card vlx-recipients-card vlx-recipients-card--sidebar">
+        <div class="vlx-card__body">
+            <h3 class="vlx-section-title" style="margin-bottom:12px;"><i class="fas fa-envelope"></i> Recipients <small class="vlx-muted" style="font-weight:400;">{{ recipients|length }}</small></h3>
+            {% if recipients %}
+            <div class="vlx-reciplist">
+                {% for rec in recipients %}
+                <div class="vlx-recip {% if not rec.vendor_name %}vlx-recip--unknown{% endif %}"><span class="vlx-recip__ic"><i class="fas {% if rec.vendor_name %}fa-building{% else %}fa-at{% endif %}"></i></span><span class="vlx-recip__body">{% if rec.vendor_name %}<span class="vlx-recip__name">{{ rec.vendor_name }}</span>{% endif %}<span class="vlx-recip__mail">{{ rec.email }}</span></span></div>
+                {% endfor %}
+            </div>
+            {% else %}<p class="vlx-muted" style="margin:0;">No recipients recorded.</p>{% endif %}
+        </div>
+    </div>
+    </aside>
+
+    <div class="zoom-invitees-dialog" data-invitees-dialog hidden>
+        <div class="zoom-invitees-dialog__backdrop" data-invitees-close></div>
+        <div class="zoom-invitees-dialog__panel" role="dialog" aria-modal="true" aria-labelledby="invitees-dialog-title">
+            <div class="zoom-invitees-dialog__head"><h2 id="invitees-dialog-title"><i class="fas fa-users"></i> Meeting invitees</h2><button type="button" class="vlx-iconbtn" data-invitees-close aria-label="Close">&times;</button></div>
+            <p class="vlx-muted">Everyone invited to this meeting is listed below.</p>
+            <div data-invitees-dialog-list></div>
+            <button type="button" class="vlx-btn vlx-btn--primary" data-invitees-close>OK</button>
+        </div>
+    </div>
+
+    <div class="zoom-modal" data-zoom-modal hidden>
+        <div class="zoom-modal__backdrop" data-zoom-close></div>
+        <div class="zoom-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="zoom-title">
+            <div class="zoom-modal__head"><h2 id="zoom-title" class="zoom-modal__title"><i class="fas fa-video"></i> Schedule Zoom meeting</h2><button type="button" class="vlx-iconbtn" data-zoom-close aria-label="Close">&times;</button></div>
+            <form method="post" action="{% url 'vendorlink:zoom_meeting_create' vendor_req.pk %}" data-zoom-form class="zoom-form">{% csrf_token %}<input type="hidden" name="action" value="create" data-zoom-action>{% comment %}A browser sends no default_invitees field at all when every box is unticked, which the server could not tell apart from "this caller never offered a choice" — so unticking everyone invited everyone. This marker says the choice was made.{% endcomment %}<input type="hidden" name="invitees_chosen" value="1">
+                <div class="zoom-form__body">
+                <div class="zoom-form__intro">Invite the vendors already linked to this request, remove anyone who should not attend, and add any other participants below.</div>
+                <label>Meeting topic<input name="topic" required maxlength="255" value="{{ vendor_req.subject }}"></label>
+                <label>Description / agenda<textarea name="agenda" rows="3" placeholder="What should participants prepare or discuss?"></textarea></label>
+                <div class="zoom-form__row"><label>Start time<input type="datetime-local" name="start_time" required></label><label>Timezone<select name="timezone"><option value="Asia/Kolkata" selected>Asia/Kolkata</option><option value="UTC">UTC</option><option value="Asia/Dubai">Asia/Dubai</option><option value="Europe/London">Europe/London</option></select></label><label>Duration (min)<input type="number" name="duration" value="30" min="15" max="480" required></label></div>
+                <div class="zoom-invitees">
+                    <div class="zoom-invitees__header"><div><strong>Invitees</strong><span>Select the people who should receive the meeting email.</span></div><span class="zoom-invitees__count" data-invitee-count>0 selected</span></div>
+                    <div class="zoom-invitees__list">
+                      {% for recipient in recipients %}<label class="zoom-invitee"><input type="checkbox" name="default_invitees" value="{{ recipient.email }}" checked data-invitee><span><strong>{{ recipient.vendor_name|default:"Vendor" }}</strong><small>{{ recipient.email }}</small></span><span class="zoom-invitee__remove" aria-hidden="true">&times;</span></label>{% empty %}<span class="zoom-empty">No vendor recipients were recorded.</span>{% endfor %}
+                      {% if vendor_req.raised_by.email %}<label class="zoom-invitee"><input type="checkbox" name="default_invitees" value="{{ vendor_req.raised_by.email }}" checked data-invitee><span><strong>Requester</strong><small>{{ vendor_req.raised_by.email }}</small></span><span class="zoom-invitee__remove" aria-hidden="true">&times;</span></label>{% endif %}
+                    </div>
+                </div>
+                <label>Additional invitees <span class="zoom-label-hint">Separate multiple addresses with commas</span><input name="extra_invitees" placeholder="email1@example.com, email2@example.com"></label>
+                <p class="zoom-form__note"><i class="fas fa-circle-info"></i> The Zoom link, invitees, and email status will be recorded in this request's meeting history.</p>
+                </div>
+                <div class="zoom-form__actions"><button type="button" class="vlx-btn vlx-btn--outline" data-zoom-close>Cancel</button><button class="vlx-btn vlx-btn--primary" type="submit"><i class="fas fa-calendar-check"></i> Create meeting</button></div>
+            </form>
+        </div>
+    </div>
+    <div class="zoom-alert" data-zoom-alert hidden>
+        <div class="zoom-alert__backdrop"></div>
+        <div class="zoom-alert__dialog" role="alertdialog" aria-modal="true" aria-labelledby="zoom-alert-title">
+            <div class="zoom-alert__icon"><i class="fas fa-check"></i></div>
+            <h2 id="zoom-alert-title" data-zoom-alert-title>Meeting update</h2>
+            <p data-zoom-alert-message></p>
+            <button type="button" class="vlx-btn vlx-btn--primary" data-zoom-alert-ok>OK</button>
+        </div>
+    </div>
+    <style>
+      /* Zoom modal — classes are zoom-modal*, NOT vlx-modal*, so design-system rules can't shrink it. */
+      [data-zoom-modal]{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;transform:none;background:transparent;z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+      [data-zoom-modal][hidden]{display:none}
+      .zoom-modal__backdrop{position:absolute;inset:0;background:rgba(4,18,38,.58)}
+      .zoom-modal__dialog{position:relative;display:flex;flex-direction:column;width:min(720px,100%);max-height:calc(100vh - 48px);overflow:hidden;background:var(--vlx-surface,#fff);border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.28)}
+      .zoom-modal__head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid var(--vlx-outline-variant,#d7dee8);flex:0 0 auto}
+      .zoom-modal__title{margin:0;font-size:19px}
+      [data-zoom-modal] label{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--vlx-on-surface,#14233a)}
+      [data-zoom-modal] input:not([type=checkbox]),[data-zoom-modal] textarea,[data-zoom-modal] select{width:100%;box-sizing:border-box;min-height:42px;padding:10px 12px;border:1px solid var(--vlx-outline-variant,#c5d0dd);border-radius:9px;font:inherit;font-weight:400;color:var(--vlx-on-surface,#14233a);background:var(--vlx-surface,#fff)}
+      [data-zoom-modal] textarea{min-height:84px;resize:vertical}
+      [data-zoom-modal] input:not([type=checkbox]):focus,[data-zoom-modal] textarea:focus,[data-zoom-modal] select:focus{outline:none;border-color:#1479d1;box-shadow:0 0 0 3px rgba(20,121,209,.18)}
+      .zoom-form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin:0}
+      .zoom-form__body{display:grid;gap:16px;padding:20px 24px;overflow-y:auto;flex:1 1 auto;min-height:0}
+      .zoom-form__intro{padding:12px 14px;border-radius:10px;background:#eef6ff;color:#39516d;font-size:13px;line-height:1.5}
+      .zoom-form__row{display:grid;grid-template-columns:1.5fr 1.2fr 120px;gap:14px}
+      .zoom-invitees{border:1px solid var(--vlx-outline-variant,#d7dee8);border-radius:12px;padding:14px;background:#fbfcfe}
+      .zoom-invitees__header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+      .zoom-invitees__header strong{display:block;font-size:14px}
+      .zoom-invitees__header span:not(.zoom-invitees__count){display:block;margin-top:3px;color:var(--vlx-on-surface-variant,#5b6b80);font-size:12px;font-weight:400}
+      .zoom-invitees__count{white-space:nowrap;border-radius:999px;padding:5px 10px;background:#e5f5eb;color:#197342;font-size:12px;font-weight:700}
+      .zoom-invitees__list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      [data-zoom-modal] .zoom-invitee{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid #e0e7f0;border-radius:9px;background:#fff;font-weight:400;cursor:pointer;min-width:0}
+      .zoom-invitee:hover{border-color:#7aabde;background:#f5faff}
+      .zoom-invitee input{width:16px;height:16px;flex:0 0 auto;accent-color:#1479d1}
+      .zoom-invitee span:nth-child(2){flex:1;min-width:0}
+      .zoom-invitee strong{font-size:13px}
+      .zoom-invitee small{display:block;color:var(--vlx-on-surface-variant,#5b6b80);font-size:12px;font-weight:400;margin-top:2px;overflow-wrap:anywhere}
+      .zoom-invitee__remove{font-size:20px;line-height:1;color:#8b98a8;opacity:.7}
+      .zoom-label-hint{color:var(--vlx-on-surface-variant,#5b6b80);font-size:12px;font-weight:400;margin-left:4px}
+      .zoom-form__note{margin:0;color:var(--vlx-on-surface-variant,#5b6b80);font-size:12px}
+      .zoom-form__note i{margin-right:4px}
+      .zoom-form__actions{display:flex;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--vlx-outline-variant,#d7dee8);background:var(--vlx-surface,#fff);flex:0 0 auto}
+      .zoom-empty{color:var(--vlx-on-surface-variant,#5b6b80);font-size:12px}
+      [data-zoom-alert]{position:fixed;inset:0;z-index:2100;display:flex;align-items:center;justify-content:center;padding:24px}
+      [data-zoom-alert][hidden]{display:none}
+      .zoom-alert__backdrop{position:absolute;inset:0;background:rgba(4,18,38,.62)}
+      .zoom-alert__dialog{position:relative;width:min(430px,100%);padding:28px;border-radius:16px;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.3);text-align:center}
+      .zoom-alert__icon{width:46px;height:46px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:#e5f7ec;color:#168345;font-size:22px}
+      .zoom-alert__dialog h2{margin:0 0 9px;font-size:19px;color:var(--vlx-on-surface,#14233a)}
+      .zoom-alert__dialog p{margin:0 0 22px;color:var(--vlx-on-surface-variant,#5b6b80);font-size:14px;line-height:1.55}
+      @media (max-width:640px){
+        [data-zoom-modal]{padding:0;align-items:flex-end}
+        .zoom-modal__dialog{width:100%;max-height:94vh;border-radius:16px 16px 0 0}
+        .zoom-form__row,.zoom-invitees__list{grid-template-columns:1fr}
+        .zoom-modal__head,.zoom-form__body,.zoom-form__actions{padding-left:16px;padding-right:16px}
+      }
+ </style>
+<style>.vlx-request-chat-msg.is-private{border-left:3px solid #7c3aed;cursor:pointer}.vlx-request-chat-msg.is-private:hover{background:#faf7ff}</style>
+<script>
+      (()=>{const m=document.querySelector('[data-zoom-modal]');const f=m&&m.querySelector('[data-zoom-form]');const alertBox=document.querySelector('[data-zoom-alert]');if(!m||!f||!alertBox)return;document.body.appendChild(m);document.body.appendChild(alertBox);const title=m.querySelector('#zoom-title');const action=m.querySelector('[data-zoom-action]');const count=m.querySelector('[data-invitee-count]');const alertTitle=alertBox.querySelector('[data-zoom-alert-title]');const alertMessage=alertBox.querySelector('[data-zoom-alert-message]');const ok=alertBox.querySelector('[data-zoom-alert-ok]');let reloadAfter=false;const subject="{{ vendor_req.subject|escapejs }}",country="{{ vendor_req.country|default:'the selected country'|escapejs }}",continent="{{ vendor_req.continent|default:'the selected continent'|escapejs }}";const showAlert=(heading,message,reload=false)=>{alertTitle.textContent=heading;alertMessage.textContent=message;reloadAfter=reload;alertBox.hidden=false;};const closeAlert=()=>{alertBox.hidden=true;if(reloadAfter)window.location.reload();};ok.addEventListener('click',closeAlert);const updateCount=()=>{const n=[...m.querySelectorAll('[data-invitee]')].filter(x=>x.checked).length;count.textContent=`${n} selected`;};m.querySelectorAll('[data-invitee]').forEach(x=>x.addEventListener('change',updateCount));updateCount();document.querySelectorAll('[data-zoom-open]').forEach(b=>b.addEventListener('click',()=>{f.setAttribute('action','{% url 'vendorlink:zoom_meeting_create' vendor_req.pk %}');action.value='create';title.innerHTML='<i class="fas fa-video"></i> Schedule Zoom meeting';m.hidden=false;}));document.querySelectorAll('[data-zoom-reschedule]').forEach(b=>b.addEventListener('click',()=>{f.setAttribute('action',b.dataset.actionUrl);action.value='reschedule';title.innerHTML='<i class="fas fa-calendar-pen"></i> Reschedule Zoom meeting';m.hidden=false;}));m.querySelectorAll('[data-zoom-close]').forEach(b=>b.addEventListener('click',()=>{m.hidden=true;}));const submit=(form,kind)=>{form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button[type=submit]');if(button)button.disabled=true;try{const response=await fetch(form.getAttribute('action'),{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body:new FormData(form)});let data={};try{data=await response.json();}catch(_){data={error:'The server returned an invalid response.'};}if(!response.ok||!data.ok){showAlert('Unable to update meeting',data.error||'The meeting could not be updated.');return;}m.hidden=true;const currentKind=action.value==='reschedule'?'reschedule':kind;if(currentKind==='create'){const when=form.querySelector('[name=start_time]').value;showAlert('Meeting scheduled',`The meeting for ${subject} (${country}, ${continent}) has been scheduled for ${when}.`,true);}else if(currentKind==='complete'){showAlert('Meeting completed',`The meeting for ${subject} (${country}, ${continent}) has been marked as completed.`,true);}else if(currentKind==='cancel'){showAlert('Meeting cancelled',`The meeting for ${subject} has been cancelled on Zoom and the join link no longer works.`,true);}else{showAlert('Meeting rescheduled','The meeting time was updated successfully.',true);}}catch(err){showAlert('Unable to update meeting','The request could not be completed. Please try again.');}finally{if(button)button.disabled=false;}});};submit(f,'create');document.querySelectorAll('[data-zoom-complete-form]').forEach(form=>submit(form,'complete'));/* Cancel asks first. The confirm listener is registered before submit()'s own, and stopImmediatePropagation is what actually holds it back — preventDefault alone would still let the fetch run. */document.querySelectorAll('[data-zoom-cancel-form]').forEach(form=>{form.addEventListener('submit',e=>{if(!window.confirm('Cancel this meeting?\n\nIt is removed from Zoom, the join link stops working, and everyone invited is told by Zoom.')){e.preventDefault();e.stopImmediatePropagation();}});submit(form,'cancel');});document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!m.hidden)m.hidden=true;if(!alertBox.hidden)closeAlert();}});})();
+    </script>
+    <script>
+      (()=>{const dialog=document.querySelector('[data-invitees-dialog]');if(!dialog)return;const list=dialog.querySelector('[data-invitees-dialog-list]');document.querySelectorAll('[data-invitees-open]').forEach(button=>button.addEventListener('click',()=>{const data=button.parentElement.querySelector('[data-invitees-data]');if(data){list.innerHTML=data.innerHTML;dialog.hidden=false;}}));dialog.querySelectorAll('[data-invitees-close]').forEach(button=>button.addEventListener('click',()=>{dialog.hidden=true;}));document.addEventListener('keydown',event=>{if(event.key==='Escape')dialog.hidden=true;});})();
+    </script>
+    {% endif %}
+
+    {% comment %}
+    Award state. BidAward is a OneToOne on the request, so there is at most
+    one, and its existence IS the outcome -- the requester decided, full stop.
+    There is no accepted/declined split left to show; the only other fact
+    worth surfacing is whether the notice mail actually reached the vendor.
+    {% endcomment %}
+    {% if award %}
+    <div class="vlx-award">
+        <i class="vlx-award__ic fas fa-trophy"></i>
+        <div class="vlx-award__body">
+            <h3 class="vlx-award__title">Awarded to {{ award.vendor_name }}</h3>
+            <div class="vlx-award__meta">
+                {% if award.awarded_amount %}
+                <span class="vlx-award__amount">{{ award.awarded_currency }} {{ award.awarded_amount|floatformat:"2g" }}</span> &middot;
+                {% endif %}
+                Bid #{{ award.bid.bid_number }} &middot;
+                awarded <time data-utc="{{ award.awarded_at|date:'c' }}" data-fmt="datetime">{{ award.awarded_at|date:"d M Y, H:i" }}</time>
+                {% if award.awarded_by %} by {{ award.awarded_by.get_full_name|default:award.awarded_by.username }}{% endif %}
+                {% if award.notified_at %}
+                <br>Vendor notified <time data-utc="{{ award.notified_at|date:'c' }}" data-fmt="datetime">{{ award.notified_at|date:"d M Y, H:i" }}</time>.
+                {% elif award.notify_error %}
+                <br><strong>The notice mail did not send:</strong> {{ award.notify_error }}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if is_vendor %}
+    {% comment %} Vendor view: outcome, onboarding gate, window notice, own bid history, new bid form. {% endcomment %}
+
+    {% comment %}
+    Their own outcome, and only their own. A vendor is told when THEY hold the
+    award; they are never told that somebody else does, how many others bid, or
+    what anyone quoted. That is the same line the regret letter holds -- see the
+    comment in vendorlink/email/bid_not_selected.html.
+
+    Gold, not green: green means "approved/active" everywhere else in this
+    design system and amber means "needs attention". A win is neither.
+    {% endcomment %}
+    {% if my_award %}
+    <div class="vlx-award" style="border-left-color:var(--vlx-gold);background:var(--vlx-gold-tint);">
+        <i class="vlx-award__ic fas fa-trophy" style="color:var(--vlx-gold);"></i>
+        <div class="vlx-award__body">
+            <h3 class="vlx-award__title">You have been awarded this request</h3>
+            <div class="vlx-award__meta">
+                {% if my_award.awarded_amount %}
+                <span class="vlx-award__amount">{{ my_award.awarded_currency }} {{ my_award.awarded_amount|floatformat:"2g" }}</span> &middot;
+                {% endif %}
+                Bid #{{ my_award.bid.bid_number }} &middot;
+                awarded <time data-utc="{{ my_award.awarded_at|date:'c' }}" data-fmt="datetime">{{ my_award.awarded_at|date:"d M Y" }}</time>
+                <br>Our team will be in touch shortly with the next steps to formalise the engagement.
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if needs_onboarding %}
+    <div class="vlx-bid-notice onboarding">
+        <i class="fas fa-user-lock"></i>
+        <div class="vlx-bid-notice-body">
+            <h4>Complete your account setup to bid</h4>
+            <p>Your vendor account has been approved, but you haven't set your password yet.
+               Please <a href="{% url 'vendorlink:vendor_change_password' %}" class="vlx-link">set your new password</a>
+               to activate your account and start submitting bids.</p>
+        </div>
+    </div>
+
+    {% elif bid_window == 'closed' %}
+    <div class="vlx-bid-notice closed">
+        <i class="fas fa-door-closed"></i>
+        <div class="vlx-bid-notice-body">
+            <h4>Bidding closed</h4>
+            <p>The bid submission window for this request has ended. No further bids are being accepted.</p>
+        </div>
+    </div>
+
+    {% elif bid_window == 'not_started' %}
+    <div class="vlx-bid-notice not-started">
+        <i class="fas fa-hourglass-start"></i>
+        <div class="vlx-bid-notice-body">
+            <h4>Bidding not yet open</h4>
+            <p>This request will accept bids from
+               <strong><time data-utc="{{ vendor_req.bid_open_at|date:'c' }}" data-fmt="datetime">{{ vendor_req.bid_open_at|date:"d M Y, H:i" }}</time></strong>.
+               Please check back then.</p>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if vendor_bids %}
+    <div class="vlx-bid-history">
+        <div class="vlx-bid-history-head">
+            <i class="fas fa-history" style="color:var(--vlx-secondary);"></i>
+            Your Previous Bid{{ vendor_bids|length|pluralize }} ({{ vendor_bids|length }})
+        </div>
+        {% for bid in vendor_bids %}
+        <div class="vlx-bid-history-item">
+            <div class="vlx-bid-history-item-head">
+                <a class="vlx-bid-num" href="{% url 'vendorlink:bid_detail' bid.pk %}">Bid #{{ bid.bid_number }}</a>
+                {% if bid.is_awarded_to_me %}<span class="vlx-pill" style="background:var(--vlx-gold-tint);color:var(--vlx-gold);"><i class="fas fa-trophy"></i> Awarded</span>
+                {% elif bid.status == 'shortlisted' %}<span class="vlx-pill vlx-pill--yes"><i class="fas fa-star"></i> Shortlisted</span>
+                {% elif bid.status == 'rejected' %}<span class="vlx-pill vlx-pill--danger"><i class="fas fa-xmark"></i> Not selected</span>
+                {% else %}<span class="vlx-pill vlx-pill--info"><i class="fas fa-clock"></i> Submitted</span>{% endif %}
+                {% comment %}
+                The total, on the card itself. Seven cost lines were listed and
+                never added up, so the one number the vendor is actually judged
+                on -- and the only one they can compare against their own
+                earlier revision -- was the one thing this card did not carry.
+                Attached by the view through views._bid_total, the same function
+                the staff comparison screens rank on.
+                {% endcomment %}
+                {% if bid.total_cost %}
+                <span class="vlx-bid-total">
+                    <span class="vlx-bid-total__lbl">Total</span>
+                    <span class="vlx-bid-total__val">{{ bid.currency }} {{ bid.total_cost|floatformat:"2g" }}</span>
+                </span>
+                {% endif %}
+                <span class="vlx-bid-ts">{{ bid.submitted_at|date:"d M Y, H:i" }}</span>
+            </div>
+            <div class="vlx-bid-row-grid">
+                <div class="vlx-bid-kv"><span>Currency</span><span>{{ bid.currency }}</span></div>
+                {% if bid.storage_cost is not None %}<div class="vlx-bid-kv"><span>Storage</span><span>{{ bid.currency }} {{ bid.storage_cost|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.inbound_cost is not None %}<div class="vlx-bid-kv"><span>Inbound</span><span>{{ bid.currency }} {{ bid.inbound_cost|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.outbound_cost is not None %}<div class="vlx-bid-kv"><span>Outbound</span><span>{{ bid.currency }} {{ bid.outbound_cost|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.pick_cost is not None %}<div class="vlx-bid-kv"><span>Pick</span><span>{{ bid.currency }} {{ bid.pick_cost|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.packing_cost is not None %}<div class="vlx-bid-kv"><span>Packing</span><span>{{ bid.currency }} {{ bid.packing_cost|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.last_mile_charges is not None %}<div class="vlx-bid-kv"><span>Last Mile</span><span>{{ bid.currency }} {{ bid.last_mile_charges|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.manpower_charges is not None %}<div class="vlx-bid-kv"><span>Manpower</span><span>{{ bid.currency }} {{ bid.manpower_charges|floatformat:"2g" }}</span></div>{% endif %}
+                {% if bid.additional_charges %}<div class="vlx-bid-kv" style="grid-column:1/-1;"><span>Additional</span><span>{{ bid.additional_charges }}</span></div>{% endif %}
+                {% if bid.notes %}<div class="vlx-bid-kv" style="grid-column:1/-1;"><span>Notes</span><span>{{ bid.notes }}</span></div>{% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if bid_form %}
+    <div class="vlx-bid-panel">
+        <h3><i class="fas fa-gavel" style="color:var(--vlx-secondary);margin-right:6px;"></i>
+            {% if vendor_bids %}Submit a Revised Bid{% else %}Submit Your Price Bid{% endif %}
+        </h3>
+        <p class="vlx-bid-sub">Fill in your pricing for the services requested. Leave fields blank if not applicable.</p>
+        <form method="post" action="{% url 'vendorlink:bid_submit' vendor_req.pk %}" style="margin:0;">
+            {% csrf_token %}
+            <div class="vlx-bid-grid">
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.currency.id_for_label }}">Currency</label>
+                    {{ bid_form.currency }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.storage_cost.id_for_label }}">Storage Cost <span class="vlx-muted" style="font-weight:400;">(per sqm/month)</span></label>
+                    {{ bid_form.storage_cost }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.inbound_cost.id_for_label }}">Inbound Cost</label>
+                    {{ bid_form.inbound_cost }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.outbound_cost.id_for_label }}">Outbound Cost</label>
+                    {{ bid_form.outbound_cost }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.pick_cost.id_for_label }}">Pick Cost</label>
+                    {{ bid_form.pick_cost }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.packing_cost.id_for_label }}">Packing Cost</label>
+                    {{ bid_form.packing_cost }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.last_mile_charges.id_for_label }}">Last Mile Charges</label>
+                    {{ bid_form.last_mile_charges }}
+                </div>
+                <div class="vlx-bid-field">
+                    <label for="{{ bid_form.manpower_charges.id_for_label }}">Manpower Charges</label>
+                    {{ bid_form.manpower_charges }}
+                </div>
+                <div class="vlx-bid-field vlx-bid-field-wide">
+                    <label for="{{ bid_form.additional_charges.id_for_label }}">Additional Charges</label>
+                    {{ bid_form.additional_charges }}
+                </div>
+                <div class="vlx-bid-field vlx-bid-field-wide">
+                    <label for="{{ bid_form.notes.id_for_label }}">Message / Notes</label>
+                    {{ bid_form.notes }}
+                </div>
+            </div>
+            <div style="margin-top:20px;">
+                <button type="submit" class="vlx-btn vlx-btn--primary">
+                    <i class="fas fa-paper-plane"></i>
+                    {% if vendor_bids %}Submit Revised Bid{% else %}Submit Bid{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    {% endif %}{# is_vendor #}
+
+    {% comment %}
+    Side-by-side comparison, full width above the two-column grid rather than
+    inside the 1fr right rail — five vendor columns do not fit in a rail, and
+    the whole point of the matrix is reading across it.
+
+    Only the newest bid per vendor appears: a revised quote supersedes the
+    vendor's own earlier numbers, and listing both would let a stale figure win
+    a row. `comparison.comparable` is false when the quotes are not in one
+    currency, in which case nothing is flagged — see the note below the table.
+    {% endcomment %}
+    {% if comparison %}
+    <div class="vlx-card vlx-comparison-card" style="margin-bottom:16px;">
+        <div class="vlx-card__body">
+            <h3 class="vlx-section-title" style="margin-bottom:12px;">
+                <i class="fas fa-scale-balanced"></i> Bid Comparison
+                <small class="vlx-muted" style="font-weight:400;">
+                    &mdash; latest bid from each of {{ comparison.columns|length }} vendor{{ comparison.columns|length|pluralize }}
+                    {% if comparison.currency %}&middot; {{ comparison.currency }}{% endif %}
+                </small>
+            </h3>
+
+            {% if comparison.rows %}
+            <div class="vlx-cmp-wrap">
+                <table class="vlx-cmp">
+                    <thead>
+                        <tr>
+                            <th class="vlx-cmp__corner" scope="col">Cost component</th>
+                            {% for col in comparison.columns %}
+                            <th scope="col" data-col="{{ forloop.counter0 }}">
+                                <span class="vlx-cmp__vendor">
+                                    {% if award and award.bid.submitted_by_id == col.bid.submitted_by_id %}<i class="fas fa-trophy" style="color:var(--vlx-gold);" title="Awarded"></i> {% endif %}
+                                    {{ col.label }}
+                                </span>
+                                {% comment %}
+                                A vendor who revised their quote gets a picker,
+                                so "what did they say the first time?" is
+                                answerable without leaving the page. A vendor
+                                with one bid gets plain text — a one-option
+                                dropdown is just a control that cannot be used.
+                                {% endcomment %}
+                                {% if col.revision_count > 1 %}
+                                <select class="vlx-cmp__revpick" data-col="{{ forloop.counter0 }}"
+                                        aria-label="Which revision of {{ col.label }}'s bid to compare">
+                                </select>
+                                {% endif %}
+                                <span class="vlx-cmp__quoted" data-quoted="{{ forloop.counter0 }}">
+                                    Bid #{{ col.bid.bid_number }} &middot; {{ col.quoted }}/{{ comparison.row_total }} quoted
+                                    {% if not comparison.comparable %}&middot; {{ col.bid.currency }}{% endif %}
+                                </span>
+                            </th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in comparison.rows %}
+                        <tr data-row="{{ forloop.counter0 }}">
+                            <th class="vlx-cmp__rowhead" scope="row">
+                                {{ row.label }}
+                                <span class="vlx-cmp__tied"{% if not row.tied %} hidden{% endif %}>(all equal)</span>
+                            </th>
+                            {% for cell in row.cells %}
+                            <td data-col="{{ forloop.counter0 }}" class="{% if cell.is_best %}vlx-cmp__best{% endif %}">
+                                {% if cell.value is not None %}
+                                    <i class="fas fa-check vlx-cmp__best-ic" title="Lowest quote for this line"{% if not cell.is_best %} hidden{% endif %}></i>
+                                    <span class="vlx-cmp__num">{{ cell.value|floatformat:"2g" }}</span>
+                                {% else %}
+                                    <i class="fas fa-check vlx-cmp__best-ic" title="Lowest quote for this line" hidden></i>
+                                    <span class="vlx-cmp__num vlx-cmp__blank" title="Not quoted">&mdash;</span>
+                                {% endif %}
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% comment %}
+            Both footers are always rendered and one is hidden, because
+            switching a revision can change the currency mix — EuroCold quoted
+            revision 1 in EUR and revision 2 in USD — and therefore flip the
+            table between comparable and not. Rendering only the current one
+            would leave the picker unable to show the other.
+            {% endcomment %}
+            <div class="vlx-cmp-note" id="vlxCmpMixed"{% if comparison.comparable %} hidden{% endif %}>
+                <i class="fas fa-triangle-exclamation"></i>
+                <div>
+                    These bids are quoted in different currencies
+                    (<span id="vlxCmpMixedList">{{ comparison.currencies|join:", " }}</span>), so no lowest quote is marked.
+                    VendorLink holds no exchange rates — comparing the figures directly
+                    would rank the vendors by currency rather than by price. Convert
+                    them outside the system before deciding.
+                </div>
+            </div>
+            <div class="vlx-cmp-legend" id="vlxCmpLegend"{% if not comparison.comparable %} hidden{% endif %}>
+                <span><span class="vlx-cmp-legend__swatch"></span>Lowest quote for that line</span>
+                <span><span class="vlx-cmp__blank">&mdash;</span>&nbsp; Not quoted</span>
+                <span class="vlx-cmp-legend__note">
+                    Rows nobody quoted are omitted. No total is shown &mdash; the components
+                    use different units (storage is per sqm per month, the rest are per
+                    shipment or movement), so summing them would not be a price.
+                </span>
+            </div>
+
+            {{ comparison.revision_data|json_script:"vlxRevisionData" }}
+
+            {% else %}
+            <p class="vlx-muted" style="font-size:13px;margin:0;">
+                {{ comparison.columns|length }} vendor{{ comparison.columns|length|pluralize }} responded, but no cost
+                component has been quoted yet — see the individual bids for their notes.
+            </p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="vlx-request-body">
+
+    <div class="vlx-stack">
+
+        {% if vendor_req.intro_message or vendor_req.header_message or vendor_req.scope_of_work or vendor_req.footer_message %}
+        <div class="vlx-card vlx-request-details-card">
+            <div class="vlx-card__body">
+                <h3 class="vlx-section-title" style="margin-bottom:18px;"><i class="far fa-comment-alt"></i> Request details</h3>
+
+                {% if vendor_req.intro_message %}
+                <div class="vlx-request-detail-block">
+                    <h4>Intro message</h4>
+                    <div class="vlx-rich">{{ vendor_req.intro_message|safe_richtext }}</div>
+                </div>
+                {% endif %}
+
+                {% if vendor_req.header_message or vendor_req.scope_of_work %}
+                <div class="vlx-request-detail-grid">
+                    {% if vendor_req.header_message %}
+                    <div class="vlx-request-detail-block">
+                        <h4>Header / Address</h4>
+                        <div class="vlx-rich">{{ vendor_req.header_message|safe_richtext }}</div>
+                    </div>
+                    {% endif %}
+                    {% if vendor_req.scope_of_work %}
+                    <div class="vlx-request-detail-block">
+                        <h4>Scope of work</h4>
+                        <div class="vlx-rich">{{ vendor_req.scope_of_work|safe_richtext }}</div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                {% if vendor_req.footer_message %}
+                <div class="vlx-request-detail-block vlx-request-detail-block--closing">
+                    <h4>Closing message</h4>
+                    <div class="vlx-rich">{{ vendor_req.footer_message|safe_richtext }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if vendor_req.warehouse_space_range or vendor_req.storage_temp_range or vendor_req.monthly_shipment_range or vendor_req.inbound_range or vendor_req.outbound_range or vendor_req.product_verticals %}
+        <div class="vlx-card">
+            <div class="vlx-card__body">
+                <h3 class="vlx-section-title" style="margin-bottom:8px;"><i class="fas fa-boxes-stacked"></i> Operational Requirements</h3>
+                <div class="vlx-spec-grid">
+                    {% if vendor_req.warehouse_space_range %}<div class="vlx-spec"><span><i class="fas fa-expand"></i> Warehouse space required</span><strong>{{ vendor_req.warehouse_space_range }}</strong></div>{% endif %}
+                    {% if vendor_req.storage_temp_range %}<div class="vlx-spec"><span><i class="fas fa-temperature-half"></i> Storage temperature</span><strong>{{ vendor_req.storage_temp_range }}</strong></div>{% endif %}
+                    {% if vendor_req.monthly_shipment_range %}<div class="vlx-spec"><span><i class="fas fa-truck"></i> Monthly shipment volume</span><strong>{{ vendor_req.monthly_shipment_range }}</strong></div>{% endif %}
+                    {% if vendor_req.inbound_range %}<div class="vlx-spec"><span><i class="fas fa-arrow-down"></i> Inbound volume</span><strong>{{ vendor_req.inbound_range }}</strong></div>{% endif %}
+                    {% if vendor_req.outbound_range %}<div class="vlx-spec"><span><i class="fas fa-arrow-up"></i> Outbound volume</span><strong>{{ vendor_req.outbound_range }}</strong></div>{% endif %}
+                    {% if vendor_req.product_verticals %}<div class="vlx-spec"><span><i class="fas fa-layer-group"></i> Product verticals</span><strong>{{ vendor_req.product_verticals }}</strong></div>{% endif %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if vendor_req.attachments.exists %}
+        <div class="vlx-card">
+            <div class="vlx-card__body">
+                <h3 class="vlx-section-title" style="margin-bottom:4px;"><i class="fas fa-paperclip"></i> Attachments <small class="vlx-muted" style="font-weight:400;">({{ vendor_req.attachments.count }})</small></h3>
+                {% for att in vendor_req.attachments.all %}
+                {% with fname=att.original_name|default:att.file.name %}
+                <div class="vlx-att-item">
+                    <i class="fas {{ fname|file_icon }} vlx-att-type-icon"></i>
+                    <span class="vlx-att-name" title="{{ fname }}">{{ fname }}</span>
+                    <span class="vlx-att-date">{{ att.uploaded_at|date:"d M Y" }}</span>
+                    <div class="vlx-att-actions">
+                        {% if fname|is_previewable %}
+                        <a href="{% url 'vendorlink:attachment_download' att.pk %}?preview=1"
+                           target="_blank" rel="noopener"
+                           class="vlx-att-btn vlx-att-btn-preview"
+                           title="Preview {{ fname }}">
+                            <i class="fas fa-eye"></i> Preview
+                        </a>
+                        {% endif %}
+                        <a href="{% url 'vendorlink:attachment_download' att.pk %}?dl=1"
+                           class="vlx-att-btn vlx-att-btn-dl"
+                           title="Download {{ fname }}">
+                            <i class="fas fa-download"></i> Download
+                        </a>
+                    </div>
+                </div>
+                {% endwith %}
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% comment %}
+        Every card above is conditional, so a request with no copy, no
+        operational ranges, no verticals and no attachments renders this column
+        as nothing — the header banner floating over blank space, which reads as
+        a broken page rather than an empty one. `has_request_body` covers all
+        eleven of those fields in the view so the cards and this state cannot
+        disagree.
+        {% endcomment %}
+        {% if not has_request_body %}
+        <div class="vlx-card">
+            <div class="vlx-empty" style="padding:32px 16px;">
+                <div class="vlx-empty__icon"><i class="fas fa-file-circle-question"></i></div>
+                <h3 style="font-size:15px;">No request details recorded</h3>
+                <p style="font-size:13px;">
+                    This request was raised with no intro, scope, operational requirements or
+                    attachments &mdash; only the subject and country above.
+                    {% if not is_vendor %}Raise a new request if the vendors need the full brief.{% endif %}
+                </p>
+            </div>
+        </div>
+        {% endif %}
+
+    </div>
+
+    </div>
+
+    <div class="vlx-request-workspace">
+
+        {% if bids is not None %}
+        <div class="vlx-card">
+            <div class="vlx-card__body">
+                <h3 class="vlx-section-title" style="margin-bottom:12px;"><i class="fas fa-gavel"></i> Bids Received ({{ bids|length }})</h3>
+                {% if bids %}
+                {% comment %}
+                regroup only collapses *adjacent* rows, so this depends on the
+                view ordering by submitted_by. Without that ordering one vendor
+                would silently split into several groups.
+                {% endcomment %}
+                {% comment %}
+                regroup only collapses *adjacent* rows, so this depends on the
+                view ordering by submitted_by. Without that ordering one vendor
+                would silently split into several groups.
+                {% endcomment %}
+                {% regroup bids by submitted_by as vendor_bid_groups %}
+                <div class="vlx-bidtable-wrap">
+                <table class="vlx-bidtable">
+                    <thead>
+                        <tr>
+                            {% comment %}
+                            Deliberately unlabelled: this column is the indent
+                            under each vendor banner, not a data column. The
+                            vendor is the row group's own header
+                            (`<th scope="rowgroup">` below), which is where a
+                            screen reader should find it — labelling the spacer
+                            "Vendor" put the word above a permanently empty
+                            column.
+                            {% endcomment %}
+                            <th scope="col"><span class="sr-only">Bid within vendor</span></th>
+                            <th scope="col">Bid</th>
+                            <th scope="col">Cur.</th>
+                            <th scope="col" class="num">Storage</th>
+                            <th scope="col" class="num">Inbound</th>
+                            <th scope="col" class="num">Outbound</th>
+                            <th scope="col" class="num">Pick</th>
+                            <th scope="col" class="num">Packing</th>
+                            <th scope="col" class="num">Last mile</th>
+                            <th scope="col" class="num">Manpower</th>
+                            <th scope="col">Submitted</th>
+                        </tr>
+                    </thead>
+                    {% for group in vendor_bid_groups %}
+                    {% with latest=group.list|last %}
+                    {% comment %}
+                    One tbody per vendor. A vendor's revisions stay together and
+                    read as one block, which is what the grouped cards were for;
+                    a flat table would interleave them by nothing useful.
+                    {% endcomment %}
+                    <tbody class="vlx-bidtable__vendor">
+                        <tr class="vlx-bidtable__vendorrow">
+                            <th scope="rowgroup" colspan="11">
+                                {% if award and award.bid.submitted_by_id == group.grouper.id %}<i class="fas fa-trophy" style="color:var(--vlx-gold);" title="Awarded"></i> {% endif %}
+                                {{ latest.vendor_registration.vendor_name|default:group.grouper.get_full_name|default:group.grouper.username }}
+                                <span class="vlx-bidtable__count">{{ group.list|length }} bid{{ group.list|length|pluralize }}</span>
+                                {% if latest.status == 'submitted' %}
+                                <span class="vlx-pill vlx-pill--info"><i class="fas fa-clock"></i> Latest: Submitted</span>
+                                {% elif latest.status == 'shortlisted' %}
+                                <span class="vlx-pill vlx-pill--yes"><i class="fas fa-star"></i> Latest: Shortlisted</span>
+                                {% else %}
+                                <span class="vlx-pill vlx-pill--danger"><i class="fas fa-xmark"></i> Latest: Rejected</span>
+                                {% endif %}
+                            </th>
+                        </tr>
+                        {% for bid in group.list %}
+                        <tr{% if bid == latest and group.list|length > 1 %} class="is-latest"{% endif %}>
+                            <td class="vlx-bidtable__spacer"></td>
+                            <td class="vlx-bidtable__num">
+                                #{{ bid.bid_number }}
+                                {% if bid == latest and group.list|length > 1 %}<span class="vlx-bidtable__tag">latest</span>{% endif %}
+                                {% if award and award.bid_id == bid.pk %}<span class="vlx-bidtable__tag vlx-bidtable__tag--award">awarded</span>{% endif %}
+                            </td>
+                            <td>{{ bid.currency }}</td>
+                            {% comment %}
+                            `is not None` rather than truthiness: a quote of
+                            0.00 is a real price (free) and must show, where a
+                            plain {% templatetag openblock %} if {% templatetag closeblock %} would hide it as falsy.
+                            {% endcomment %}
+                            <td class="num">{% if bid.storage_cost is not None %}{{ bid.storage_cost|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="num">{% if bid.inbound_cost is not None %}{{ bid.inbound_cost|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="num">{% if bid.outbound_cost is not None %}{{ bid.outbound_cost|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="num">{% if bid.pick_cost is not None %}{{ bid.pick_cost|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="num">{% if bid.packing_cost is not None %}{{ bid.packing_cost|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="num">{% if bid.last_mile_charges is not None %}{{ bid.last_mile_charges|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="num">{% if bid.manpower_charges is not None %}{{ bid.manpower_charges|floatformat:"2g" }}{% else %}<span class="vlx-bidtable__blank">&mdash;</span>{% endif %}</td>
+                            <td class="vlx-bidtable__when">{{ bid.submitted_at|date:"d M Y, H:i" }}</td>
+                        </tr>
+                        {% if bid.additional_charges or bid.notes %}
+                        {% comment %}
+                        Additional charges and notes are free text, so they get
+                        a spanning row rather than a numeric column. Dropping
+                        them would lose the part of a bid that explains the
+                        numbers.
+                        {% endcomment %}
+                        <tr class="vlx-bidtable__prose">
+                            <td class="vlx-bidtable__spacer"></td>
+                            <td colspan="10">
+                                {% if bid.additional_charges %}<span class="vlx-bidtable__proselbl">Additional</span> {{ bid.additional_charges }}{% endif %}
+                                {% if bid.additional_charges and bid.notes %}<br>{% endif %}
+                                {% if bid.notes %}<span class="vlx-bidtable__proselbl">Notes</span> {{ bid.notes }}{% endif %}
+                            </td>
+                        </tr>
+                        {% endif %}
+                        {% endfor %}
+                    </tbody>
+                    {% endwith %}
+                    {% endfor %}
+                </table>
+                </div>
+                {% else %}
+                <div class="vlx-empty" style="padding:24px 12px;">
+                    <div class="vlx-empty__icon"><i class="fas fa-gavel"></i></div>
+                    <h3 style="font-size:14px;">No bids yet</h3>
+                    <p style="font-size:13px;">
+                        {% if bid_window == 'not_started' %}Bidding has not opened for this request.
+                        {% elif bid_window == 'closed' %}The bid window closed without any submissions.
+                        {% else %}Bidding is open — responses will appear here as vendors submit them.{% endif %}
+                    </p>
+                    <p class="vlx-muted" style="font-size:12px;margin:8px 0 0;">Use the floating <strong>Request chat</strong> button to open the request group and participant conversations.</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if not is_vendor %}
+        <div class="vlx-card vlx-recipients-card">
+            <div class="vlx-card__body">
+                <h3 class="vlx-section-title" style="margin-bottom:12px;"><i class="fas fa-envelope"></i> Recipients ({{ recipients|length }})</h3>
+                {% if recipients %}
+                {% comment %}
+                Each address is paired with its registered vendor name where one
+                exists. VendorRegistration.email has no unique constraint, so the
+                view picks the most recently reviewed approved row per address
+                rather than an arbitrary one. Addresses with no approved
+                registration render as `--unknown`, with the address promoted to
+                the primary line instead of sitting under an empty heading.
+                {% endcomment %}
+                <div class="vlx-reciplist">
+                    {% for rec in recipients %}
+                    <div class="vlx-recip {% if not rec.vendor_name %}vlx-recip--unknown{% endif %}">
+                        <span class="vlx-recip__ic"><i class="fas {% if rec.vendor_name %}fa-building{% else %}fa-at{% endif %}"></i></span>
+                        <span class="vlx-recip__body">
+                            {% if rec.vendor_name %}<span class="vlx-recip__name">{{ rec.vendor_name }}</span>{% endif %}
+                            <span class="vlx-recip__mail">{{ rec.email }}</span>
+                        </span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% if vendor_req.recipient_count != recipients|length %}
+                <p class="vlx-muted" style="font-size:12px;margin:10px 0 0;">
+                    Recorded count is {{ vendor_req.recipient_count }};
+                    {{ recipients|length }} unique address{{ recipients|length|pluralize:"es" }} shown
+                    (duplicates collapsed).
+                </p>
+                {% endif %}
+                {% else %}
+                <p class="vlx-muted" style="font-size:13px;">No recipients were recorded for this request.</p>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+    </div>
+    </div>
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendorlink/js/vl-refcopy.js' %}"></script>
+{% if comparison and comparison.rows %}
+<script>
+/* Revision picker for the comparison matrix.
+
+   The matrix compares one bid per vendor, the newest, because a revised quote
+   supersedes that vendor's own earlier numbers. This lets a reader put an
+   earlier revision back into the comparison to see what it had said.
+
+   The awkward part is that a revision can carry a different currency —
+   EuroCold quoted revision 1 in EUR and revision 2 in USD — so changing one
+   column can flip the whole table between comparable and not. Cheapest-cell
+   marks are only legitimate while every visible column shares one currency,
+   so they are recomputed from scratch on every change rather than patched. */
+(function () {
+    var payload = document.getElementById('vlxRevisionData');
+    var table = document.querySelector('.vlx-cmp');
+    if (!payload || !table) { return; }
+
+    var columns = JSON.parse(payload.textContent);
+    var pickers = table.querySelectorAll('.vlx-cmp__revpick');
+    if (!pickers.length) { return; }          /* nobody revised — nothing to pick */
+
+    var ROWS = table.querySelectorAll('tbody tr').length;
+    var mixedBox = document.getElementById('vlxCmpMixed');
+    var mixedList = document.getElementById('vlxCmpMixedList');
+    var legend = document.getElementById('vlxCmpLegend');
+
+    /* Which revision each column is currently showing. */
+    var chosen = columns.map(function (col) { return col.selected; });
+
+    function current(index) {
+        return columns[index].revisions[chosen[index]];
+    }
+
+    function money(value) {
+        return value.toLocaleString(undefined, {
+            minimumFractionDigits: 2, maximumFractionDigits: 2
+        });
+    }
+
+    /* Fill in one column's cells from its selected revision. */
+    function paintColumn(index) {
+        var revision = current(index);
+        for (var row = 0; row < ROWS; row++) {
+            var cell = table.querySelector('tbody tr[data-row="' + row + '"] td[data-col="' + index + '"]');
+            if (!cell) { continue; }
+            var value = revision.values[row];
+            var number = cell.querySelector('.vlx-cmp__num');
+            if (value === null || value === undefined) {
+                number.textContent = '\u2014';
+                number.classList.add('vlx-cmp__blank');
+                number.setAttribute('title', 'Not quoted');
+            } else {
+                number.textContent = money(value);
+                number.classList.remove('vlx-cmp__blank');
+                number.removeAttribute('title');
+            }
+        }
+        var caption = table.querySelector('[data-quoted="' + index + '"]');
+        if (caption) {
+            caption.textContent = 'Bid #' + revision.bid_number
+                + ' \u00b7 ' + revision.quoted + '/' + ROWS + ' quoted'
+                + ' \u00b7 ' + revision.currency
+                + ' \u00b7 ' + revision.submitted;
+        }
+    }
+
+    /* Re-decide every cheapest mark, and whether any are allowed at all. */
+    function repaintBest() {
+        var currencies = [];
+        chosen.forEach(function (_, index) {
+            var currency = current(index).currency;
+            if (currency && currencies.indexOf(currency) === -1) { currencies.push(currency); }
+        });
+        var comparable = currencies.length <= 1;
+
+        if (mixedBox) { mixedBox.hidden = comparable; }
+        if (legend) { legend.hidden = !comparable; }
+        if (mixedList) { mixedList.textContent = currencies.sort().join(', '); }
+
+        for (var row = 0; row < ROWS; row++) {
+            var tr = table.querySelector('tbody tr[data-row="' + row + '"]');
+            if (!tr) { continue; }
+            var present = [];
+            chosen.forEach(function (_, index) {
+                var value = current(index).values[row];
+                if (value !== null && value !== undefined) { present.push(value); }
+            });
+
+            var cheapest = present.length ? Math.min.apply(null, present) : null;
+            var dearest = present.length ? Math.max.apply(null, present) : null;
+            /* A row where every quote matches has no winner, and a lone quote
+               has nothing to have beaten — same rule the server applies. */
+            var hasSpread = present.length > 1 && cheapest < dearest;
+            var tied = tr.querySelector('.vlx-cmp__tied');
+            if (tied) { tied.hidden = !(comparable && present.length > 1 && !hasSpread); }
+
+            chosen.forEach(function (_, index) {
+                var cell = tr.querySelector('td[data-col="' + index + '"]');
+                if (!cell) { return; }
+                var value = current(index).values[row];
+                var best = comparable && hasSpread
+                    && value !== null && value !== undefined && value === cheapest;
+                cell.classList.toggle('vlx-cmp__best', best);
+                var tick = cell.querySelector('.vlx-cmp__best-ic');
+                if (tick) { tick.hidden = !best; }
+            });
+        }
+    }
+
+    /* Build the options now rather than in the template: the list belongs to
+       the same data the switch reads, so the two cannot disagree. */
+    Array.prototype.forEach.call(pickers, function (picker) {
+        var index = Number(picker.dataset.col);
+        columns[index].revisions.forEach(function (revision, position) {
+            var option = document.createElement('option');
+            option.value = String(position);
+            option.textContent = 'Bid #' + revision.bid_number + ' \u00b7 ' + revision.currency
+                + (position === columns[index].revisions.length - 1 ? ' (latest)' : '');
+            if (position === chosen[index]) { option.selected = true; }
+            picker.appendChild(option);
+        });
+
+        picker.addEventListener('change', function () {
+            chosen[index] = Number(picker.value);
+            paintColumn(index);
+            repaintBest();
+        });
+    });
+}());
+</script>
+{% endif %}
+
+{% comment %} Legacy inline request chat markup retained for reference; the shared widget below preserves all IDs and endpoints with the redesigned UI.
+<button class="vlx-request-chat-fab" id="requestChatFab" type="button" aria-controls="requestChatPanel" aria-expanded="false"><i class="fas fa-comments"></i><span>Request chat</span></button>
+<aside class="vlx-request-chat-panel" id="requestChatPanel" hidden aria-label="Request conversations">
+    <div class="vlx-request-chat-panel__head"><div><strong>Request conversations</strong><small>Select a request to open its group chat.</small></div><button type="button" class="vlx-iconbtn" id="requestChatClose" aria-label="Close">&times;</button></div>
+    <div class="vlx-request-chat-panel__picker"><label for="requestChatRequest">Request</label><select id="requestChatRequest"><option value="">Choose a request…</option></select></div>
+    <div class="vlx-request-chat-panel__participants" id="requestChatParticipants"></div>
+    <div class="vlx-request-chat-panel__messages" id="requestChatMessages"><p class="vlx-muted">Choose a request to see its conversation.</p></div>
+    <form class="vlx-request-chat-panel__composer" id="requestChatForm"><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}"><input type="hidden" name="reply_to" id="requestChatReplyTo" value=""><select name="recipient" id="requestChatRecipient"><option value="">Everyone in this request</option></select><textarea name="body" id="requestChatBody" maxlength="20000" placeholder="Write a message…" required></textarea><button class="vlx-btn vlx-btn--primary" type="submit">Send</button><span id="requestChatStatus" role="status"></span></form>
+<input type="file" id="requestChatFiles" name="attachments" form="requestChatForm" multiple aria-label="Attach files" style="display:none"><label for="requestChatFiles" class="vlx-request-chat-file" style="display:block;padding:8px 16px;cursor:pointer">Attach files</label>
+</aside>
+<style>
+.vlx-request-chat-fab{position:fixed;right:24px;bottom:24px;z-index:1500;display:inline-flex;align-items:center;gap:9px;border:0;border-radius:999px;padding:13px 18px;background:#087d8a;color:#fff;box-shadow:0 12px 30px rgba(8,125,138,.32);font:700 13px inherit;cursor:pointer}.vlx-request-chat-fab:hover{background:#075f69}.vlx-request-chat-panel{position:fixed;right:24px;bottom:82px;z-index:1499;display:flex;flex-direction:column;width:min(430px,calc(100vw - 32px));height:min(650px,calc(100vh - 120px));overflow:hidden;border:1px solid #d7e3e7;border-radius:16px;background:#fff;box-shadow:0 22px 65px rgba(9,31,42,.25)}.vlx-request-chat-panel[hidden]{display:none}.vlx-request-chat-panel__head{display:flex;justify-content:space-between;gap:12px;padding:16px 18px;background:#0b2733;color:#fff}.vlx-request-chat-panel__head strong,.vlx-request-chat-panel__head small{display:block}.vlx-request-chat-panel__head small{margin-top:3px;color:#b9d7dc;font-size:11px}.vlx-request-chat-panel__head .vlx-iconbtn{color:#fff}.vlx-request-chat-panel__picker,.vlx-request-chat-panel__composer{display:grid;gap:7px;padding:12px 16px;border-bottom:1px solid #e1eaed}.vlx-request-chat-panel__picker label{font-size:11px;font-weight:700;color:#55707a}.vlx-request-chat-panel select,.vlx-request-chat-panel textarea{width:100%;box-sizing:border-box;border:1px solid #c8d9dd;border-radius:8px;padding:9px;font:inherit}.vlx-request-chat-panel__participants{padding:10px 16px;border-bottom:1px solid #e1eaed;color:#55707a;font-size:11px}.vlx-request-chat-panel__messages{display:flex;flex:1;flex-direction:column;gap:9px;overflow:auto;padding:14px 16px;background:#f7fafb}.vlx-request-chat-msg{max-width:86%;padding:9px 11px;border-radius:11px;background:#fff;border:1px solid #e0eaed;font-size:13px;overflow-wrap:anywhere}.vlx-request-chat-msg.is-own{align-self:flex-end;background:#e8f7f7;border-color:#b8e0e3}.vlx-request-chat-msg small{display:block;margin-bottom:4px;color:#6a8188;font-size:10px}.vlx-request-chat-panel__composer{border-top:1px solid #e1eaed;border-bottom:0}.vlx-request-chat-panel__composer textarea{min-height:62px;resize:vertical}.vlx-request-chat-panel__composer button{justify-self:end}.vlx-request-chat-panel__composer span{font-size:11px;color:#b24848}.vlx-request-chat-panel__composer select{font-size:12px}
+@media(max-width:600px){.vlx-request-chat-fab{right:14px;bottom:14px}.vlx-request-chat-fab span{display:none}.vlx-request-chat-panel{right:8px;bottom:68px;width:calc(100vw - 16px);height:calc(100vh - 90px)}}
+</style>
+<style>.vlx-request-chat-msg.is-private{border-left:3px solid #7c3aed;cursor:pointer}.vlx-request-chat-msg.is-private:hover{background:#faf7ff}</style>
+<script>
+(() => {
+    const fab = document.getElementById('requestChatFab');
+    const panel = document.getElementById('requestChatPanel');
+    if (!fab || !panel) return;
+    const close = document.getElementById('requestChatClose');
+    const requestSelect = document.getElementById('requestChatRequest');
+    const recipient = document.getElementById('requestChatRecipient');
+    const replyTo = document.getElementById('requestChatReplyTo');
+    const messages = document.getElementById('requestChatMessages');
+    const participants = document.getElementById('requestChatParticipants');
+    const form = document.getElementById('requestChatForm');
+    const body = document.getElementById('requestChatBody');
+    const status = document.getElementById('requestChatStatus');
+    let current = null;
+
+    const csrf = () => {
+        const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : form.querySelector('[name=csrfmiddlewaretoken]').value;
+    };
+    const chatDataBase = '{% url "vendorlink:request_chat_data" 0 %}';
+    const chatSendBase = '{% url "vendorlink:request_chat_send" 0 %}';
+    const urlFor = (name, id) => (name === 'request_chat_data' ? chatDataBase : chatSendBase).replace('/0/', `/${id}/`);
+    const addMessage = (message) => {
+        const element = document.createElement('div');
+        element.className = 'vlx-request-chat-msg' + (Number(message.sender_id) === Number('{{ request.user.pk|default:0 }}') ? ' is-own' : '');
+        if (message.private && message.private_with_id) {
+            element.classList.add('is-private');
+            element.title = 'Private chat — click to reply privately';
+            element.addEventListener('click', () => { recipient.value = String(message.private_with_id); replyTo.value = String(message.id); status.textContent = 'Replying privately'; body.focus(); });
+        }
+        const meta = document.createElement('small');
+        meta.textContent = `${message.sender_name} · ${new Date(message.created_at).toLocaleString()}`;
+        const text = document.createElement('div');
+        text.textContent = message.body || '';
+        element.append(meta, text);
+        (message.attachments || []).forEach((attachment) => {
+            const row = document.createElement('div');
+            const link = document.createElement('a');
+            link.href = attachment.preview_url || attachment.download_url;
+            link.textContent = attachment.name;
+            if (attachment.previewable) { link.target = '_blank'; link.rel = 'noopener'; }
+            const download = document.createElement('a');
+            download.href = attachment.download_url;
+            download.textContent = ' Download';
+            download.download = '';
+            row.append(link, download);
+            element.append(row);
+        });
+        messages.append(element);
+    };
+    const loadChat = () => {
+        if (!current) return;
+        fetch(urlFor('request_chat_data', current) + '?after=0')
+            .then((response) => response.json())
+            .then((data) => {
+                messages.innerHTML = '';
+                replyTo.value = '';
+                status.textContent = '';
+                recipient.innerHTML = '<option value="">Everyone in this request</option>';
+                participants.textContent = `${(data.participants || []).length} participants: ${(data.participants || []).map((person) => person.name).join(', ')}`;
+                (data.participants || []).forEach((person) => {
+                    if (Number(person.id) === Number('{{ request.user.pk|default:0 }}')) return;
+                    const option = document.createElement('option');
+                    option.value = person.id;
+                    option.textContent = person.name;
+                    recipient.append(option);
+                });
+                (data.messages || []).forEach(addMessage);
+                if (!(data.messages || []).length) messages.innerHTML = '<p class="vlx-muted">No messages yet. Start the request conversation.</p>';
+            });
+    };
+    const loadRequests = () => {
+        fetch('{% url "vendorlink:request_chat_requests" %}')
+            .then((response) => response.json())
+            .then((data) => {
+                requestSelect.innerHTML = '<option value="">Choose a request…</option>';
+                (data.requests || []).forEach((request) => {
+                    const option = document.createElement('option');
+                    option.value = request.id;
+                    option.textContent = `${request.reference ? request.reference + ' · ' : ''}${request.subject} (${request.bids} bids)`;
+                    requestSelect.append(option);
+                });
+                if (requestSelect.options.length > 1) {
+                    requestSelect.selectedIndex = 1;
+                    current = requestSelect.value;
+                    loadChat();
+                }
+            });
+    };
+    fab.onclick = () => { panel.hidden = !panel.hidden; fab.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) loadRequests(); };
+    close.onclick = () => { panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); };
+    requestSelect.onchange = () => { current = requestSelect.value; loadChat(); };
+    form.onsubmit = (event) => {
+        event.preventDefault();
+        if (!current) return;
+        status.textContent = 'Sending…';
+        fetch(urlFor('request_chat_send', current), { method: 'POST', headers: { 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' }, body: new FormData(form) })
+            .then((response) => response.json())
+            .then((data) => { if (!data.ok) throw Error(data.error || 'Could not send'); body.value = ''; replyTo.value = ''; document.getElementById('requestChatFiles').value = ''; status.textContent = ''; const empty = messages.querySelector('.vlx-muted'); if (empty) empty.remove(); addMessage(data.message); })
+            .catch((error) => { status.textContent = error.message; });
+    };
+})();
+</script>
+{% endcomment %}
+{% include "vendorlink/_request_chat_widget.html" %}
+{% endblock %}

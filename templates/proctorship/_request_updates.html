@@ -1,0 +1,13 @@
+{# What was added after the request was sent (updates.py): each note and its files, newest last. #}
+{% if updates_list %}
+<h3>Added since it was sent</h3>
+<ol class="rd-updates">
+    {% for u in updates_list %}
+    <li>
+        <p class="rd-meta">{{ u.created_at|date:"j M Y, H:i" }}{% if u.created_by %} · {{ u.created_by.get_full_name|default:u.created_by.username }}{% endif %}{% if show_emailed and u.emailed_to %} · emailed to {{ u.emailed_to }}{% elif show_emailed and u.email_error %} · <span class="rd-error">email failed: {{ u.email_error }}</span>{% endif %}</p>
+        {% if u.note %}<p class="rd-notes">{{ u.note|linebreaksbr }}</p>{% endif %}
+        {% with files=u.files.all %}{% if files %}<p class="rd-meta"><i class="fas fa-paperclip" aria-hidden="true"></i> {% for f in files %}{{ f.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}{% endwith %}
+    </li>
+    {% endfor %}
+</ol>
+{% endif %}

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+Domestic Purchase dashboard — administrators only.
+
+Everything below the page header lives in _dashboard_body.html, shared with
+the Subsidiaries dashboard: after the panel rewrite the two differ only in the
+dimensions they may group by and the panels they start with, and both of those
+arrive as data from views_pages rather than as markup.
+
+A Coll. No. User never reaches this template — views_pages.domestic_dashboard
+raises PermissionDenied before it renders, and every endpoint behind it
+refuses them as well, so the rule that they "cannot see dashboard, cards, or
+charts" holds whether they arrive by menu or by typing the URL.
+{% endcomment %}
+
+{% block title %}Domestic Purchase Dashboard — Global Service Procurement{% endblock %}
+{% block page_title %}Domestic Purchase Dashboard{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/grocery_stock/grocery.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+
+{{ filters|json_script:"gsp-filters" }}
+{{ dimensions|json_script:"gsp-dimensions" }}
+{{ chart_types|json_script:"gsp-chart-types" }}
+{{ panel_metrics|json_script:"gsp-panel-metrics" }}
+{{ panel_orders|json_script:"gsp-panel-orders" }}
+{{ panel_limits|json_script:"gsp-panel-limits" }}
+{{ default_panels|json_script:"gsp-default-panels" }}
+<script>
+  const GSP_DASH = {
+    variant:    "domestic",
+    // The ORIX / MIZZO treatment: count-up cards, gradient charts that
+    // filter on click, panels that expand and download to Excel.
+    rich:       true,
+    cardsUrl:   "{% url 'gsp:domestic_cards' %}",
+    panelUrl:   "{% url 'gsp:domestic_panel' %}",
+    filtersUrl: "{% url 'gsp:domestic_filters' %}",
+
+    filters:       JSON.parse(document.getElementById('gsp-filters').textContent),
+    dimensions:    JSON.parse(document.getElementById('gsp-dimensions').textContent),
+    chartTypes:    JSON.parse(document.getElementById('gsp-chart-types').textContent),
+    metrics:       JSON.parse(document.getElementById('gsp-panel-metrics').textContent),
+    orders:        JSON.parse(document.getElementById('gsp-panel-orders').textContent),
+    limits:        JSON.parse(document.getElementById('gsp-panel-limits').textContent),
+    defaultPanels: JSON.parse(document.getElementById('gsp-default-panels').textContent),
+  };
+</script>
+
+<div class="lm-page gs-master gs-master-wide gsp-page gsp-rich gsp-lease-blue">
+
+  <div class="lm-header gsp-hero">
+    <div class="lm-header-inner">
+      <a href="{% url 'gsp:purchase_home' 'domestic' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        Domestic Purchase
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><span class="gsp-hero-badge"><i class="fas fa-gauge-high"></i></span> Domestic Purchase</h1>
+          <p>Order value and negotiation savings — <span id="gspAsOf">…</span></p>
+        </div>
+        <div class="gs-doc-actions">
+          <a class="btn gs-on-dark" href="{% url 'gsp:domestic_records' %}">
+            <i class="fas fa-table-list"></i> Records &amp; Upload
+          </a>
+        </div>
+      </div>
+
+      {# Three live figures, redrawn with the cards on every filter change. #}
+      <div class="gsp-hero-stats">
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-list-check"></i></span>
+          <span>
+            <strong id="gspHeroRows">—</strong>
+            <small>Records in scope</small>
+          </span>
+        </div>
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-indian-rupee-sign"></i></span>
+          <span>
+            <strong id="gspHeroValue">—</strong>
+            <small>Order value</small>
+          </span>
+        </div>
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-percent"></i></span>
+          <span>
+            <strong id="gspHeroSaving">—</strong>
+            <small>Saving rate</small>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% include "global_service_procurement/_dashboard_body.html" %}
+
+</div>
+
+<div class="lm-toast" id="gsToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"
+        integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF"
+        crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
+        integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw"
+        crossorigin="anonymous"></script>
+<script src="{% static 'js/grocery_stock/grocery_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_dashboard.js' %}"></script>
+{% endblock %}

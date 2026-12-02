@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+AI vendor discovery starts from a saved VendorLink request. Its structured
+requirements and stored attachments are sent to the AI; nothing here writes
+a vendor.
+
+Uses the .vl editorial scope — never vendorlink/base.html, whose vendorlink.css
+collides with vendorlink-components.css on .vl-btn, .vl-table and nine others.
+{% endcomment %}
+
+{% block title %}Find Vendors — VendorLink{% endblock %}
+{% block extra_css %}{% include "vendorlink/_vl_head.html" %}
+<style>
+#vendorDiscovery {
+    --vd-ink: #172033;
+    --vd-muted: #667085;
+    --vd-line: #e4e8f0;
+    --vd-soft: #f6f8fc;
+    --vd-primary: #4f46e5;
+    --vd-primary-dark: #3730a3;
+    color: var(--vd-ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    padding-bottom: 32px;
+}
+#vendorDiscovery .vl-wrap { max-width: 1360px; }
+#vendorDiscovery .vl-title {
+    color: var(--vd-ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: clamp(25px, 2.4vw, 32px);
+    font-weight: 700;
+    letter-spacing: -.04em;
+    line-height: 1.2;
+}
+#vendorDiscovery .vl-subtitle { max-width: 75ch; color: var(--vd-muted); font-size: 14px; line-height: 1.65; }
+#vendorDiscovery .vl-pagehead { align-items: center; margin-bottom: 24px; }
+#vendorDiscovery .vl-card,
+#vendorDiscovery .vl-tablewrap {
+    border-color: var(--vd-line);
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(25, 35, 60, .045);
+}
+.vd-kicker { margin: 0 0 8px; color: var(--vd-primary); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+#vendorDiscovery .vl-btn { min-height: 40px; height: auto; padding: 9px 15px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+#vendorDiscovery .vl-btn--primary { background: var(--vd-primary); border-color: var(--vd-primary); box-shadow: 0 3px 8px rgba(79, 70, 229, .18); }
+#vendorDiscovery .vl-btn--primary:hover { background: var(--vd-primary-dark); border-color: var(--vd-primary-dark); }
+#vendorDiscovery .vl-btn[disabled] { box-shadow: none; }
+#vendorDiscovery { --vl-accent: var(--vd-primary); --vl-ink: var(--vd-ink); --vl-ink-2: #344054; --vl-border: var(--vd-line); --vl-100: #f6f8fc; }
+.vd-card { padding: clamp(18px, 3vw, 30px); }
+.vd-card__heading { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
+.vd-card__icon { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border-radius: 12px; background: #eef2ff; color: var(--vd-primary); font-size: 20px; }
+.vd-card__title { margin: 0; color: var(--vd-ink); font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.vd-card__subtitle { margin: 4px 0 0; color: var(--vd-muted); font-size: 13px; }
+.vd-form { display: grid; gap: 18px; }
+.vd-field { display: grid; gap: 7px; min-width: 0; }
+.vd-label { color: #344054; font-size: 13px; font-weight: 650; }
+.vd-select-wrap { position: relative; }
+#vendorDiscovery .vd-select {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    height: auto;
+    padding: 11px 42px 11px 14px;
+    border: 1px solid #cfd6e4;
+    border-radius: 10px;
+    background-color: #fff;
+    color: var(--vd-ink);
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 1.4;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+}
+#vendorDiscovery .vd-select:focus { outline: 3px solid rgba(79, 70, 229, .14); outline-offset: 0; border-color: var(--vd-primary); }
+.vd-hint { color: var(--vd-muted); font-size: 12px; line-height: 1.55; }
+.vd-preview {
+    overflow: hidden;
+    border: 1px solid #dfe4ee;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #fbfcff, #f6f8fc);
+}
+.vd-preview__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #e6eaf2; }
+.vd-preview__heading { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; }
+.vd-preview__ref { display: inline-flex; margin-bottom: 5px; color: var(--vd-primary); font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+.vd-preview__meta { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.vd-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid #e1e6ef; border-radius: 999px; background: #fff; color: #475467; font-size: 11px; font-weight: 600; }
+.vd-preview__body { padding: 16px 18px; }
+.vd-preview__label { margin: 0 0 8px; color: #475467; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.vd-preview__details { margin: 0; padding: 13px 15px; border: 1px solid #e6eaf2; border-radius: 9px; background: #fff; color: #344054; font-family: inherit; font-size: 12px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vd-preview__footer { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--vd-muted); font-size: 11px; }
+.vd-preview__link { color: var(--vd-primary); font-weight: 650; text-decoration: none; }
+.vd-preview__link:hover { text-decoration: underline; }
+.vd-submitbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-top: 4px; }
+.vd-submitbar__hint { display: flex; align-items: flex-start; gap: 8px; max-width: 620px; color: var(--vd-muted); font-size: 12px; }
+.vd-submitbar__hint b { color: #344054; }
+.vd-alert { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px; padding: 12px 15px; border: 1px solid #fedf89; border-radius: 10px; background: #fffaeb; color: #7a4b00; font-size: 13px; }
+.vd-alert a { color: #694100; font-weight: 700; }
+.vd-section-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 32px 0 12px; }
+.vd-section-title { margin: 0; color: var(--vd-ink); font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.vd-section-subtitle { margin: 3px 0 0; color: var(--vd-muted); font-size: 12px; }
+.vd-history { overflow: hidden; }
+.vd-history table { width: 100%; border-collapse: collapse; text-align: left; }
+.vd-history th { padding: 12px 16px; background: #f8f9fc; color: #667085; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.vd-history td { padding: 14px 16px; border-top: 1px solid #edf0f5; color: #344054; font-size: 12px; vertical-align: middle; }
+.vd-history__request { display: grid; gap: 3px; min-width: 190px; }
+.vd-history__request a { color: var(--vd-ink); font-size: 13px; font-weight: 650; text-decoration: none; }
+.vd-history__request a:hover { color: var(--vd-primary); }
+.vd-history__ref, .vd-history__muted { color: var(--vd-muted); font-size: 11px; }
+.vd-history__count { color: var(--vd-ink); font-variant-numeric: tabular-nums; font-weight: 700; }
+.vd-empty { padding: 38px 20px; text-align: center; }
+.vd-empty__icon { display: grid; width: 42px; height: 42px; margin: 0 auto 11px; place-items: center; border-radius: 50%; background: #f2f4f7; color: #667085; font-size: 19px; }
+.vd-empty__title { color: var(--vd-ink); font-size: 14px; font-weight: 700; }
+.vd-empty__hint { margin-top: 4px; color: var(--vd-muted); font-size: 12px; }
+@media (max-width: 760px) {
+    #vendorDiscovery .vl-wrap { padding-inline: 14px; }
+    #vendorDiscovery .vl-pagehead { align-items: flex-start; }
+    .vd-submitbar { align-items: stretch; }
+    .vd-submitbar .vl-btn { width: 100%; }
+    .vd-history { overflow-x: auto; }
+    .vd-history table { min-width: 680px; }
+}
+</style>
+<link rel="stylesheet" href="{% static 'vendorlink/css/vl-confirm.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="vl" id="vendorDiscovery">
+<div class="vl-wrap">
+
+    <div class="vl-pagehead">
+        <div>
+            <div class="vd-kicker">Vendor sourcing</div>
+            <h1 class="vl-title">Find vendors for a request</h1>
+            <p class="vl-subtitle">Select an existing request and let AI search for vendors using its operational requirements and attachments. Results are held for your review — nobody is contacted automatically.</p>
+        </div>
+        <div class="vl-pagehead__actions">
+            <a class="vl-btn" href="{% url 'vendorlink:staged_vendors' %}">
+                Staged vendors{% if staged_new %} ({{ staged_new }}){% endif %}
+            </a>
+        </div>
+    </div>
+
+    {% comment %}
+    Django emits success/warning/error/info; the sheet only defines error, warn
+    and info, and an unmatched variant renders with no background at all.
+    {% endcomment %}
+    {% for message in messages %}
+    <div class="vl-banner vl-banner--{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}warn{% else %}info{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    {% if not ai_ready %}
+    <div class="vd-alert" role="status">
+        <span aria-hidden="true">!</span>
+        AI features are not configured on this environment, so discovery cannot run.
+        Ask IT to set <code>TEST_OPENAI_API_KEY</code>.
+    </div>
+    {% endif %}
+
+    {% if not vendor_requests %}
+    <div class="vd-alert" role="status">
+        <span aria-hidden="true">!</span>
+        <div>No requests have an open bid window right now. <a href="{% url 'vendorlink:request_create' %}">Create a VendorLink request</a> or reopen an existing request to search for vendors.</div>
+    </div>
+    {% endif %}
+
+    <section class="vl-card vd-card" aria-labelledby="vdCardTitle">
+        <div class="vd-card__heading">
+            <div class="vd-card__icon" aria-hidden="true"><i class="bi bi-search"></i></div>
+            <div>
+                <h2 class="vd-card__title" id="vdCardTitle">Choose a saved request</h2>
+                <p class="vd-card__subtitle">Only requests with an open bid window are listed. We’ll use the selected request’s full sourcing brief and attachments.</p>
+            </div>
+        </div>
+        <form method="post" class="vd-form" id="vdForm">
+            {% csrf_token %}
+            <div class="vd-field">
+                <label class="vd-label" for="vdRequest">Request reference <span aria-hidden="true">*</span></label>
+                <div class="vd-select-wrap">
+                    <select class="vl-select vd-select" id="vdRequest" name="reference_id" required
+                            {% if not vendor_requests %}disabled{% endif %}>
+                        <option value="">Select an open request by reference number…</option>
+                        {% for vendor_request in vendor_requests %}
+                        <option value="{{ vendor_request.reference_id }}"
+                                data-subject="{{ vendor_request.subject }}"
+                                data-country="{{ vendor_request.country }}"
+                                data-attachments="{{ vendor_request.attachment_count }}"
+                                data-brief="{{ vendor_request.discovery_brief }}"
+                                data-url="{% url 'vendorlink:request_detail' vendor_request.pk %}">
+                            {{ vendor_request.reference_id }} — {{ vendor_request.subject }} ({{ vendor_request.country }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <span class="vd-hint">Start typing a reference, subject or country to jump to a request.</span>
+            </div>
+            <section class="vd-preview" id="vdRequestPreview" hidden aria-live="polite" aria-label="Selected request details">
+                <div class="vd-preview__head">
+                    <div>
+                        <span class="vd-preview__ref" id="vdRequestReference"></span>
+                        <h3 class="vd-preview__heading" id="vdRequestSubject"></h3>
+                        <div class="vd-preview__meta" id="vdRequestMeta"></div>
+                    </div>
+                    <a class="vd-preview__link" id="vdRequestLink" href="#" target="_blank" rel="noopener noreferrer">Open request <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+                </div>
+                <div class="vd-preview__body">
+                    <h4 class="vd-preview__label">Full request brief sent to AI</h4>
+                    <pre class="vd-preview__details" id="vdRequestDetails"></pre>
+                    <div class="vd-preview__footer"><i class="bi bi-info-circle" aria-hidden="true"></i> The attached files are also included in the search after being checked and read.</div>
+                </div>
+            </section>
+            <div class="vd-submitbar">
+                <div class="vd-submitbar__hint">
+                    <i class="bi bi-clock-history" aria-hidden="true"></i>
+                    <span>Web search may take a few minutes and uses AI credits. <b>You’ll confirm the selected request before it starts.</b></span>
+                </div>
+                <button type="submit" class="vl-btn vl-btn--primary" id="vdSubmit"
+                        {% if not ai_ready or not vendor_requests %}disabled{% endif %}>Search vendors</button>
+            </div>
+        </form>
+    </section>
+
+    <div class="vd-section-head">
+        <div>
+            <h2 class="vd-section-title">Recent searches</h2>
+            <p class="vd-section-subtitle">Track searches and reopen vendor results.</p>
+        </div>
+    </div>
+    {% if runs %}
+    <div class="vl-card vd-history">
+        <table>
+            <thead>
+                <tr>
+                    <th>Request</th>
+                    <th>Country</th>
+                    <th>Status</th>
+                    <th>Results</th>
+                    <th>Run by</th>
+                    <th>When</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for run in runs %}
+                <tr>
+                    <td><div class="vd-history__request">
+                        <a href="{% url 'vendorlink:discovery_run' run.pk %}">{{ run.request.subject|default:run.service_type|default:"Vendor search" }}</a>
+                        {% if run.request %}<span class="vd-history__ref">{{ run.request.reference_id }}</span>{% endif %}
+                    </div></td>
+                    <td>{{ run.country|default:"—" }}</td>
+                    <td>
+                        {% if run.status == 'done' %}<span class="vl-chip vl-chip--approved">Done</span>
+                        {% elif run.status == 'failed' %}<span class="vl-chip vl-chip--rejected">Failed</span>
+                        {% elif run.status == 'running' %}<span class="vl-chip vl-chip--processing">Running</span>
+                        {% else %}<span class="vl-chip vl-chip--pending">Queued</span>{% endif %}
+                    </td>
+                    <td><span class="vd-history__count">{{ run.results|length }}</span> <span class="vd-history__muted">vendors</span></td>
+                    <td>{{ run.created_by.get_full_name|default:run.created_by.username|default:"—" }}</td>
+                    <td><time class="vd-history__muted" datetime="{{ run.created_at|date:'c' }}">{{ run.created_at|date:"d M Y, H:i" }}</time></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="vl-card vd-empty">
+        <div class="vd-empty__icon" aria-hidden="true"><i class="bi bi-search"></i></div>
+        <div class="vd-empty__title">No searches yet</div>
+        <div class="vd-empty__hint">Select a saved request above to run your first vendor search.</div>
+    </div>
+    {% endif %}
+
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendorlink/js/vl-confirm.js' %}"></script>
+<script>
+(function () {
+    'use strict';
+    var form = document.getElementById('vdForm');
+    var submit = document.getElementById('vdSubmit');
+    var requestSelect = document.getElementById('vdRequest');
+    var preview = document.getElementById('vdRequestPreview');
+    var reference = document.getElementById('vdRequestReference');
+    var subject = document.getElementById('vdRequestSubject');
+    var meta = document.getElementById('vdRequestMeta');
+    var details = document.getElementById('vdRequestDetails');
+    var requestLink = document.getElementById('vdRequestLink');
+    if (!form || !submit || !requestSelect) { return; }
+    var confirmed = false;
+    function updatePreview() {
+        var option = requestSelect.options[requestSelect.selectedIndex];
+        var selected = Boolean(option && option.value);
+        preview.hidden = !selected;
+        submit.disabled = !selected || submit.dataset.aiReady !== 'true';
+        if (!selected) { return; }
+        reference.textContent = option.value;
+        subject.textContent = option.dataset.subject || option.textContent.trim();
+        var files = Number(option.dataset.attachments || 0);
+        meta.replaceChildren();
+        [
+            (option.dataset.country || 'Country not set'),
+            files + ' saved attachment' + (files === 1 ? '' : 's')
+        ].forEach(function (text) {
+            var pill = document.createElement('span');
+            pill.className = 'vd-pill';
+            pill.textContent = text;
+            meta.appendChild(pill);
+        });
+        details.textContent = option.dataset.brief || 'No request details are available.';
+        requestLink.href = option.dataset.url || '#';
+    }
+    submit.dataset.aiReady = '{% if ai_ready %}true{% else %}false{% endif %}';
+    requestSelect.addEventListener('change', updatePreview);
+    updatePreview();
+    form.addEventListener('submit', function (event) {
+        // Web search takes minutes; without this the page looks dead and gets
+        // submitted twice, which starts two paid runs.
+        if (confirmed) {
+            confirmed = false;
+            submit.disabled = true;
+            submit.textContent = 'Starting search…';
+            return;
+        }
+        var option = requestSelect.options[requestSelect.selectedIndex];
+        if (!option || !option.value) {
+            event.preventDefault();
+            return;
+        }
+        event.preventDefault();
+        var attachmentCount = Number(option.dataset.attachments || 0);
+        window.VLConfirm.open({
+            message: 'Search for vendors using request ' + option.value + ': ' +
+                (option.dataset.subject || 'Untitled request') + ' — ' +
+                (option.dataset.country || 'country not set') + '. ' +
+                attachmentCount + ' saved attachment' +
+                (attachmentCount === 1 ? '' : 's') + ' will be included.',
+            action: 'Search vendors'
+        }, function () {
+            confirmed = true;
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit(submit);
+            } else {
+                submit.disabled = true;
+                submit.textContent = 'Starting search…';
+                form.submit();
+            }
+        });
+    });
+}());
+</script>
+{% endblock %}

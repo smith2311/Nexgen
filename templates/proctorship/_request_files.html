@@ -1,0 +1,52 @@
+{# A request's files — the CT for the proctor, the 3mensio report, other documents. Patient data: stored  #}
+{# under media/private/ (never served as it is) and opened only through these links, by people allowed in. #}
+{# The CT — its link, password and the patient's birth date — is for the confirmed proctor only, on their own #}
+{# page (Vishesh's review): here it only says that it was given. No CT upload: a CT comes as a link.          #}
+<div class="rd-files">
+    {% for kind, label, items in file_groups %}
+    <div class="rd-file-group">
+        <p class="rd-file-kind">{{ label }}</p>
+        {% for f in items %}
+        <div class="rd-file">
+            <i class="fas {% if kind == 'ct' %}fa-file-medical{% elif kind == '3mensio' %}fa-file-pdf{% else %}fa-file-alt{% endif %}" aria-hidden="true"></i>
+            <a href="{% url 'proctorship:request_file' req.pk f.pk %}" title="Download">{{ f.name }}</a>
+            <span class="px-muted">{{ f.size|filesizeformat }} · {{ f.uploaded_at|date:"j M" }}</span>
+            {% if not readonly %}
+            <form method="post" action="{% url 'proctorship:request_file_delete' req.pk f.pk %}" class="px-inline">{% csrf_token %}
+                <button type="submit" class="px-icon-btn px-danger" aria-label="Remove {{ f.name }}" title="Remove"
+                        data-confirm="Remove {{ f.name }}?" data-confirm-text="The file is deleted for good." data-confirm-go="Remove"><i class="fas fa-trash-alt"></i></button>
+            </form>
+            {% endif %}
+        </div>
+        {% empty %}
+        {% if not kind == "ct" %}<p class="rd-file-none">None attached.</p>{% endif %}
+        {% endfor %}
+        {% if kind == "ct" %}
+        <div class="rd-file rd-file-access"><i class="fas fa-{% if req.ct_link %}link{% else %}unlink{% endif %}" aria-hidden="true"></i>
+            <span>{% if req.ct_link %}CT link given{% if req.ct_access_given %}, with its access details{% endif %} — only the confirmed proctor sees it, on their own page{% else %}No CT link yet{% endif %}</span>
+            {% if req.ct_link %}<span class="px-muted">deleted after the case</span>{% endif %}</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% if can_add_info %}
+    {# Information that came in later — a note, files, or both (views_requests.request_update): the proctor holding #}
+    {# the request and the approver are emailed. The visit itself — procedure, dates, proctor — goes through the approver. #}
+    <form method="post" enctype="multipart/form-data" action="{% url 'proctorship:request_update' req.pk %}" class="rd-file-add rd-update-add">
+        {% csrf_token %}
+        <p class="rd-update-title"><b>Add information</b> — a CT link, a 3mensio analysis, other documents or a note that came in after sending</p>
+        <textarea name="note" rows="2" maxlength="4000" class="px-input" placeholder="A note for the proctor — e.g. the patient's annulus perimeter is 92 mm" aria-label="Note"></textarea>
+        <select name="kind" class="px-select" aria-label="What the files are">
+            {% for kind, label, items in file_groups %}{% if kind != "ct" %}<option value="{{ kind }}">{{ label }}</option>{% endif %}{% endfor %}
+        </select>
+        <input type="file" name="files" multiple aria-label="Files to add">
+        <details class="rd-update-ct">
+            <summary>{% if req.ct_link %}Replace the CT link{% else %}Add the CT link{% endif %}</summary>
+            <input type="url" name="ct_link" maxlength="500" class="px-input" placeholder="https:// — PACS or a file transfer" aria-label="Link to the CT">
+            <input name="ct_access" maxlength="200" class="px-input" placeholder="Password or access code, if the link asks" aria-label="Password or access code" autocomplete="off">
+            <label class="rd-update-dob">Patient's date of birth, if the link asks <input type="date" name="ct_patient_dob" class="px-input"></label>
+        </details>
+        <button type="submit" class="px-btn px-btn-sm"><i class="fas fa-plus"></i> Add</button>
+    </form>
+    <p class="rd-file-note">Up to {{ upload_max_mb }} MB at a time. The proctors holding the request are emailed, and the approver too; files and the CT link reach a proctor once they confirm, on their own page. Patient data in the CT link's details is deleted after the case.</p>
+    {% endif %}
+</div>

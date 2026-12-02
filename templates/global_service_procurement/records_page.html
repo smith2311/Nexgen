@@ -1,0 +1,486 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% comment %}
+One register screen, serving both sheets and both roles.
+
+Grocery's principle applied here: a screen described by data rather than
+written twice. The 35-column Domestic register and the 21-column Subsidiaries
+register are the same page with a different column list, and the Coll. No.
+User's view is that same page with one editable column instead of all of them
+— so there is one template, driven by `spec` from views_pages.
+
+What the role changes, and where:
+
+  * which rows exist at all — decided server-side, before this renders
+  * `can_upload`  the Bulk Upload and Import Preview tabs
+  * `editable_fields`  which cells are inputs and which carry a padlock
+  * `show_dashboard_link`  whether the header offers the dashboard
+  * the scope banner, which tells a Coll. No. User what they are looking at
+{% endcomment %}
+
+{% block title %}{{ spec.title }} — Global Service Procurement{% endblock %}
+{% block page_title %}{{ spec.title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/grocery_stock/grocery.css' %}">
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp.css' %}">
+{% if attachments %}
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_attachments.css' %}">
+{% endif %}
+<link rel="stylesheet" href="{% static 'css/global_service_procurement/gsp_responsive.css' %}">
+{% endblock %}
+
+{% block content %}
+
+{{ columns|json_script:"gsp-columns" }}
+{{ filters|json_script:"gsp-filters" }}
+{{ editable_fields|json_script:"gsp-editable" }}
+{{ preview_fields|json_script:"gsp-preview-fields" }}
+{{ required_fields|json_script:"gsp-required" }}
+{{ datalists|default:None|json_script:"gsp-datalists" }}
+{{ selects|default:None|json_script:"gsp-selects" }}
+{{ combos|default:None|json_script:"gsp-combos" }}
+{% if lease %}
+{{ extra_cards|json_script:"gsp-extra-cards" }}
+{{ stages|json_script:"gsp-stages" }}
+{% endif %}
+<script>
+  const GSP_GRID = {
+    rowsUrl:    "{{ spec.rows_url }}",
+    filtersUrl: "{{ spec.filters_url }}",
+    saveUrl:    "{{ spec.save_url }}",
+    createUrl:  "{{ spec.create_url }}",
+    uploadUrl:  "{{ spec.upload_url }}",
+    confirmUrl: "{{ spec.confirm_url }}",
+    cancelUrl:  "{{ spec.cancel_url }}",
+    bulkDeleteUrl: "{{ spec.bulk_delete_url }}",
+    // Empty on Subsidiaries — that sheet has no Coll. No. column, and the
+    // script falls back to a plain text input when this is blank.
+    collOptionsUrl: "{{ spec.coll_options_url|default:'' }}",
+    // Inputs that suggest names from a master as you type: {field: url}.
+    datalists: JSON.parse(document.getElementById('gsp-datalists').textContent) || {},
+    // Inputs that must be one of a master's values — a dropdown: {field: url}.
+    selects: JSON.parse(document.getElementById('gsp-selects').textContent) || {},
+    // Searchable dropdowns that still accept a typed value: {field: url}.
+    combos: JSON.parse(document.getElementById('gsp-combos').textContent) || {},
+    // Subsidiaries: the PO Date's exchange rate for the Add/Edit card, which
+    // then works out the INR and saving columns as the user types.
+    fxUrl: "{{ spec.fx_url|default:'' }}",
+    // Subsidiaries: Documents and Edit at the end of each row rather than
+    // frozen at the start, and a Table / Card switch above the register.
+    rowTail: "{{ row_tail|yesno:'true,false' }}" === "true",
+    cardView: "{{ card_view|yesno:'true,false' }}" === "true",
+    // The running "#" beside each row. Off on the purchase registers.
+    rowNumbers: "{% if row_numbers is False %}false{% else %}true{% endif %}" === "true",
+    // Subsidiaries: supporting documents on the Add/Edit card. "/0/" in
+    // each URL is replaced with the row or attachment id.
+    attachments: "{{ attachments|yesno:'true,false' }}" === "true",
+    attachUrl:       "{{ spec.attach_url|default:'' }}",
+    attachDeleteUrl: "{{ spec.attach_delete_url|default:'' }}",
+
+    columns:        JSON.parse(document.getElementById('gsp-columns').textContent),
+    filters:        JSON.parse(document.getElementById('gsp-filters').textContent),
+    editableFields: JSON.parse(document.getElementById('gsp-editable').textContent),
+    previewFields:  JSON.parse(document.getElementById('gsp-preview-fields').textContent),
+    // What the upload refuses a row for. Marked "Required" in the column
+    // reference on the Bulk Upload tab.
+    requiredFields: JSON.parse(document.getElementById('gsp-required').textContent),
+    // The column rendered as a Coll. No. dropdown rather than a text box.
+    collField:      "{{ coll_field|escapejs }}",
+
+    canEdit:   "{{ can_edit|yesno:'true,false' }}" === "true",
+    canUpload: "{{ can_upload|yesno:'true,false' }}" === "true",
+    canCreate: "{{ can_create|yesno:'true,false' }}" === "true",
+    canDelete: "{{ can_delete|yesno:'true,false' }}" === "true",
+    // Names the Add modal after the register it belongs to, so "Add Record"
+    // on two near-identical screens is never ambiguous.
+    recordNoun: "{{ spec.noun|escapejs }} Record",
+    // One editable column is shown as an input from the start; thirty-five
+    // are click-to-edit. See gsp_records.js.
+    alwaysEdit: "{{ always_edit|yesno:'true,false' }}" === "true",
+    emptyMessage: "{{ spec.empty_message|escapejs }}",
+    // ORIX and MIZZO only: summary tiles over the filtered register, a
+    // lifecycle Stage column, and Financial Year pills. See gsp_records.js.
+    // The two JSON blocks exist only on a lease page, so a purchase register
+    // reads null for both.
+    lease: "{{ lease|yesno:'true,false' }}" === "true",
+    quickFilter: "{{ lease|yesno:'year,' }}",
+    extraCards: JSON.parse((document.getElementById('gsp-extra-cards') || {}).textContent || 'null'),
+    stages:     JSON.parse((document.getElementById('gsp-stages') || {}).textContent || 'null'),
+  };
+</script>
+
+<div class="lm-page gs-master gs-master-wide gsp-page {{ spec.page_class|default:'' }}{% if lease %} gsp-lease-{{ lease_tone }}{% endif %}">
+
+  <!-- ═══ PAGE HEADER ═══ -->
+  <div class="lm-header{% if lease %} gsp-hero{% endif %}">
+    <div class="lm-header-inner">
+      {% if is_admin %}
+      <a href="{% if spec.back_url %}{{ spec.back_url }}{% else %}{% url 'gsp:home' %}{% endif %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        {{ spec.back_label|default:"Global Service Procurement" }}
+      </a>
+      {% endif %}
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          {% if lease %}
+          <h1><span class="gsp-hero-badge"><i class="{{ spec.icon }}"></i></span> {{ spec.title }}</h1>
+          {% else %}
+          <h1><i class="{{ spec.icon }}"></i> {{ spec.title }}</h1>
+          {% endif %}
+          <p>{{ spec.subtitle }}</p>
+        </div>
+        <div class="gs-doc-actions">
+          {% if can_create %}
+          <button class="btn btn-navy" id="gspAddBtn">
+            <i class="fas fa-plus"></i> Add Record
+          </button>
+          {% endif %}
+          {% if show_dashboard_link %}
+          <a class="btn" href="{{ spec.dashboard_url }}">
+            <i class="fas fa-gauge-high"></i> Dashboard
+          </a>
+          {% endif %}
+          <a class="btn" href="{{ spec.export_url }}">
+            <i class="fas fa-file-excel"></i> Export
+          </a>
+          <button class="btn" id="gspResetBtn">
+            <i class="fas fa-rotate-left"></i> Clear Filters
+          </button>
+          <button class="btn" id="gspRefreshBtn">
+            <i class="fas fa-sync-alt"></i> Refresh
+          </button>
+        </div>
+      </div>
+
+      {% if lease %}
+      {# Live figures for whatever the grid's filter and search leave in scope. #}
+      <div class="gsp-hero-stats">
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-laptop"></i></span>
+          <span><strong id="gspHeroLeases">—</strong><small>Leases in scope</small></span>
+        </div>
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-file-contract"></i></span>
+          <span><strong id="gspHeroValue">—</strong><small>Lease value (3 years)</small></span>
+        </div>
+        <div class="gsp-hero-stat">
+          <span class="gsp-hero-stat-icon"><i class="fas fa-calendar-check"></i></span>
+          <span><strong id="gspHeroAnnual">—</strong><small>Annual rental</small></span>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if can_upload %}
+      <div class="lm-tabs">
+        <button class="lm-tab-btn active" data-tab="tab-list"
+                onclick="switchLmTab('tab-list')">
+          <i class="fas fa-list"></i> Records
+        </button>
+        <button class="lm-tab-btn" data-tab="tab-upload"
+                onclick="switchLmTab('tab-upload')">
+          <i class="fas fa-upload"></i> Bulk Upload
+        </button>
+        <button class="lm-tab-btn" data-tab="tab-preview"
+                onclick="switchLmTab('tab-preview')">
+          <i class="fas fa-eye"></i> Import Preview
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ═══ BODY ═══ -->
+  <div class="lm-inner">
+
+    <!-- ── TAB 1 — RECORDS ─────────────────────────────────────────── -->
+    <div class="lm-tab-content active" id="tab-list">
+
+      {% if scope_coll_no %}
+      {% comment %}
+ The Coll. No. User's whole context in one line: whose rows these are,
+         and which single column is theirs to change.
+      {% endcomment %}
+      <div class="gsp-scope-banner">
+        <i class="fas fa-circle-info"></i>
+        <div>
+          You are seeing the Domestic Purchase records assigned to
+          <code>{{ scope_coll_no }}</code>.
+          Use <strong>Edit</strong> on a row to correct any of its fields.
+        </div>
+      </div>
+      {% endif %}
+
+      {% if lease %}
+      {# The dashboard's lease cards, totalled over the filtered register. #}
+      <div class="gsp-rec-cards" id="gspLeaseCards">
+        <div class="gs-kpi gs-kpi-loading">
+          <div class="gsp-dots-loader">
+            <div class="gsp-dots"><span></span><span></span><span></span></div>
+            <span>Loading totals…</span>
+          </div>
+        </div>
+      </div>
+
+      {# The Year dropdown in the filter bar, as one pill per year. #}
+      <div class="gsp-fy-strip" id="gspQuickStrip" hidden>
+        <span class="gsp-fy-strip-label"><i class="fas fa-calendar-days"></i> Financial year</span>
+        <fieldset class="gsp-fy-pills gsp-fieldset" id="gspQuickPills" aria-label="Financial Year">
+          <button type="button" class="gsp-fy-pill is-on" data-value="" aria-pressed="true">All years</button>
+        </fieldset>
+      </div>
+      {% endif %}
+
+      <!-- Filter bar -->
+      <div class="gs-filter-bar">
+        <div class="gs-search-wrap">
+          <i class="fas fa-search"></i>
+          <input type="text" id="gspSearch" autocomplete="off" aria-label="Search records"
+                 placeholder="{{ spec.search_placeholder }}">
+          <button type="button" class="gs-search-clear" id="gspSearchClear"
+                  title="Clear search" hidden>&times;</button>
+        </div>
+        <div class="gsp-filters" id="gspFilters"></div>
+      </div>
+
+      <!-- Actions bar. The three totals sit here rather than in cards: a
+           Coll. No. User has no dashboard, and this is where they see what
+           their own filtered records add up to. -->
+      <div class="gs-actions-bar">
+        <div class="gs-actions-left gsp-filters" id="gspTotals"></div>
+        <div class="gs-actions-right">
+          {# Sort by any column, in either direction — the same ordering a #}
+          {# click on a table header sets, and the only one the cards have. #}
+          <div class="gsp-sort">
+            <label for="gspSortField"><i class="fas fa-arrow-down-wide-short"></i> Sort</label>
+            <select id="gspSortField" class="gs-select-sm" title="Sort records by">
+              <option value="">Default (newest PO first)</option>
+            </select>
+            <button type="button" class="gsp-sort-dir" id="gspSortDir" hidden
+                    title="Ascending — click for descending" aria-label="Sort direction">
+              <i class="fas fa-arrow-up-short-wide"></i> <span>Asc</span>
+            </button>
+          </div>
+          <select id="gspPerPage" class="gs-select-sm" title="Rows per page" aria-label="Rows per page">
+            <option value="25">25 / page</option>
+            <option value="50" selected>50 / page</option>
+            <option value="100">100 / page</option>
+            <option value="200">200 / page</option>
+          </select>
+          <div class="gs-record-count" id="gspRecordCount">Loading…</div>
+          {% if card_view %}
+          <fieldset class="gsp-view-toggle gsp-fieldset" aria-label="Show records as">
+            <button type="button" class="gsp-view-btn is-on" data-view="table"
+                    aria-pressed="true" title="Table view">
+              <i class="fas fa-table-list"></i> Table
+            </button>
+            <button type="button" class="gsp-view-btn" data-view="cards"
+                    aria-pressed="false" title="Card view">
+              <i class="fas fa-grip"></i> Cards
+            </button>
+          </fieldset>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if can_delete %}
+      {% comment %}
+ The selection bar. Hidden until something is ticked, so it never takes
+        a strip of the screen from a grid nobody is deleting from — the same
+        rule the unsaved-changes bar below follows.
+
+        Two actions, deliberately different in weight: removing the ticked
+        rows, and removing everything the current filter matches however many
+        pages that is. The second is the one that replaces a trip to the
+        database shell, and it says the number out loud before it runs.
+      {% endcomment %}
+      <div class="gsp-select-bar" id="gspSelectBar" hidden>
+        <div class="gsp-select-info" id="gspSelectInfo"></div>
+        <div class="gsp-select-actions">
+          <button class="btn btn-ghost" id="gspSelectClearBtn">
+            <i class="fas fa-times"></i> Clear selection
+          </button>
+          <button class="btn btn-ghost gsp-danger-ghost" id="gspDeleteAllBtn" hidden>
+            <i class="fas fa-filter-circle-xmark"></i>
+            <span id="gspDeleteAllLabel">Delete all matching</span>
+          </button>
+          <button class="btn gsp-danger" id="gspDeleteBtn">
+            <i class="fas fa-trash"></i>
+            Delete <span id="gspDeleteCount">0</span> selected
+          </button>
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- The register. Scrolls sideways inside its own card; the first
+           column is frozen so a row stays identifiable at column 30. -->
+      {% if card_view %}
+      {# The same page of records as cards — filled by gsp_records.js. #}
+      <div class="gsp-rec-grid" id="gspCards" hidden></div>
+      {% endif %}
+
+      <div class="gs-tbl-wrap gsp-tbl-scroll" id="gspTblWrap">
+        <table class="gs-tbl">
+          <thead id="gspTblHead"><tr><th scope="col">Loading…</th></tr></thead>
+          <tbody id="gspTblBody">
+            <tr><td class="gs-loading">
+              <div class="gsp-dots-loader">
+                <div class="gsp-dots"><span></span><span></span><span></span></div>
+                <span>Loading records…</span>
+              </div></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="gs-pagi">
+        <div class="gs-pagi-info" id="gsPagiInfo">—</div>
+        <div class="gs-pagi-btns" id="gsPagiBtns"></div>
+      </div>
+
+      {% if can_edit %}
+      <!-- Appears only while there is something unsaved. -->
+      <div class="gsp-submit-bar" id="gspSubmitBar" hidden>
+        <div class="gsp-submit-info" id="gspSubmitInfo"></div>
+        <div class="gsp-submit-actions">
+          <button class="btn btn-ghost" id="gspDiscardBtn">
+            <i class="fas fa-rotate-left"></i> Discard
+          </button>
+          <button class="btn btn-navy" id="gspSubmitBtn">
+            <i class="fas fa-check"></i> Submit
+          </button>
+        </div>
+      </div>
+      {% endif %}
+
+    </div><!-- /tab-list -->
+
+    {% if can_upload %}
+    <!-- ── TAB 2 — BULK UPLOAD ─────────────────────────────────────── -->
+    <div class="lm-tab-content" id="tab-upload">
+      {% include "global_service_procurement/_upload_tab.html" with template_url=spec.template_url noun=spec.noun sheet_name=spec.sheet_name warn_duplicate_upload=True require_coll_no=coll_field lease_upload=spec.lease_upload lease_keys=spec.key_text lease_sheets=spec.sheet_hint fx_upload=spec.fx_url %}
+    </div>
+
+    <!-- ── TAB 3 — IMPORT PREVIEW ──────────────────────────────────── -->
+    <div class="lm-tab-content" id="tab-preview">
+      {% include "global_service_procurement/_preview_tab.html" %}
+    </div>
+    {% endif %}
+
+  </div><!-- /lm-inner -->
+</div><!-- /lm-page -->
+
+{% if can_create or can_edit and not always_edit %}
+<!-- ═══ RECORD MODAL — Add and Edit ═══
+     The shared `modal` component (lmodal-), the same one the Logistics
+     Performance masters use. The fields are not written out here: the two
+     registers have 35 and 21 columns and the writable set depends on the
+     role, so gsp_records.js builds the form from the very column list the
+     grid, the export and the upload validator all read.
+
+     One card for both jobs, because they are the same form: Add opens it
+     empty and posts to create_url, Edit opens it filled from the row and
+     posts only what changed to save_url. The heading, the icon and the
+     confirm button are written by the script when it opens. -->
+<div class="lmodal-overlay" id="gspEditOverlay">
+  <form class="lmodal gsp-edit-modal" id="gspEditForm" onsubmit="event.preventDefault()">
+    {% csrf_token %}
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)">
+        <i class="fas fa-pencil-alt" id="gspEditIcon"></i>
+      </div>
+      <div>
+        <h3 style="color:var(--blue)" id="gspEditTitle">Edit Record</h3>
+        <p style="color:var(--navy)" id="gspEditSubtitle">Update this row</p>
+      </div>
+      <button type="button" id="gspEditClose"
+              style="margin-left:auto;background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-muted)">&times;</button>
+    </div>
+
+    <div class="lmodal-body gsp-edit-body">
+      <div class="gsp-edit-search">
+        <i class="fas fa-search"></i>
+        <input type="text" id="gspEditFilter" autocomplete="off" aria-label="Find a field"
+               placeholder="Find a field…">
+      </div>
+      <div class="form-grid" id="gspEditFields"></div>
+
+      {% if attachments %}
+      {# The PR Tracker Assign screen's picker: several files, a preview of #}
+      {# each before it is sent, removable; stored ones listed above it.    #}
+      <div class="gsp-attach" id="gspAttach">
+        <div class="gsp-attach-hdr"><i class="fas fa-paperclip"></i> Attachments</div>
+        <ul class="prt-doc-files" id="gspAttachSaved"></ul>
+        <div class="prt-doc-zone" id="gspDocZone">
+          <div class="upload-icon"><i class="fas fa-paperclip"></i></div>
+          <p id="gspDocLabel">Click or drag &amp; drop — you can select several files</p>
+          <span>PDF, Word, Excel, images, ZIP · up to 15 MB each · 10 files per record</span>
+          <input type="file" id="gspDocs" multiple style="display:none" aria-label="Attach files"
+                 accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip,.msg,.eml">
+        </div>
+        <ul class="prt-doc-list" id="gspDocList"></ul>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="lmodal-footer">
+      <span class="gsp-edit-dirty" id="gspEditDirty"></span>
+      <button type="button" class="btn btn-ghost" id="gspEditCancel">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="gspEditSave">
+        <i class="fas fa-save" id="gspEditSaveIcon"></i>
+        <span id="gspEditSaveLabel">Save Changes</span>
+      </button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+{% if attachments %}
+<!-- ═══ DOCUMENTS — every file on one record, from the row's Documents
+     button: preview in the page, or download. ═══ -->
+<div class="lmodal-overlay" id="gspDocsOverlay">
+  <dialog open class="lmodal gsp-docs-modal gsp-dialog" aria-modal="true" aria-labelledby="gspDocsTitle">
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)">
+        <i class="fas fa-folder-open"></i>
+      </div>
+      <div>
+        <h3 style="color:var(--blue)" id="gspDocsTitle">Documents</h3>
+        <p style="color:var(--navy)" id="gspDocsSubtitle"></p>
+      </div>
+      <button type="button" id="gspDocsClose" aria-label="Close"
+              style="margin-left:auto;background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-muted)">&times;</button>
+    </div>
+    <div class="lmodal-body">
+      <ul class="prt-doc-files gsp-docs-list" id="gspDocsList"></ul>
+    </div>
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost" id="gspDocsEdit">
+        <i class="fas fa-paperclip"></i> Add or remove files
+      </button>
+      <button type="button" class="btn btn-navy" id="gspDocsDone">
+        <i class="fas fa-check"></i> Close
+      </button>
+    </div>
+  </dialog>
+</div>
+{% endif %}
+
+<div class="lm-toast" id="gsToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/grocery_stock/grocery_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_common.js' %}"></script>
+<script src="{% static 'js/global_service_procurement/gsp_records.js' %}"></script>
+{% if attachments %}
+{# window.prtDocViewer — the same in-page preview the PR Tracker uses. #}
+{% include 'pr_tracker/_document_viewer.html' %}
+{% endif %}
+{% endblock %}

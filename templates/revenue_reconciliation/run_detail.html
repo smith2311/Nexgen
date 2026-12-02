@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% load static %}
+{% load revenue_tags %}
+
+{% block title %}{{ run.display_title }} - Sales Revenue Reconciliation{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'revenue_reconciliation/dashboard.css' %}?v=20261128">
+<link rel="stylesheet" href="{% static 'revenue_reconciliation/workspace.css' %}?v=20261128">
+{% endblock %}
+
+{% block content %}
+<div class="revenue-workspace">
+    <a class="revenue-back" href="{% url 'revenue_reconciliation:dashboard' %}">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> All reconciliations
+    </a>
+
+    <header class="module-title revenue-run-head">
+        <div class="module-icon"><i class="ti ti-receipt-tax" aria-hidden="true"></i></div>
+        <div>
+            <h1>{{ run.display_title }}</h1>
+            <p>{{ run.period_label }}{% if run.company %} &middot; {{ run.company }}{% endif %} &middot; Amounts in {{ run.currency }} &middot; Tolerance {{ run.tolerance|money }}</p>
+        </div>
+        <div class="revenue-head-actions">
+            <a class="revenue-button" href="{% url 'revenue_reconciliation:run_export' run.pk %}"><i class="fas fa-file-excel" aria-hidden="true"></i> Download Excel</a>
+            <form method="post" action="{% url 'revenue_reconciliation:run_delete' run.pk %}" onsubmit="return confirm('Delete this reconciliation? This cannot be undone.');">
+                {% csrf_token %}
+                <button type="submit" class="revenue-button revenue-button-quiet"><i class="fas fa-trash" aria-hidden="true"></i> Delete</button>
+            </form>
+        </div>
+    </header>
+
+    {% if messages %}
+    <div class="revenue-messages" role="status">
+        {% for message in messages %}<div class="revenue-alert revenue-alert-{% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if summary.verdict == 'RECONCILED' %}
+    <div class="revenue-verdict ok" role="status"><i class="fas fa-circle-check" aria-hidden="true"></i>
+        <div><strong>Reconciled.</strong> The three totals agree and every document and account matches.</div></div>
+    {% elif summary.verdict == 'TOTALS_AGREE' %}
+    <div class="revenue-verdict warn" role="status"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+        <div><strong>The totals agree, but {{ summary.unmatched }} item{{ summary.unmatched|pluralize }} differ.</strong> Differences are offsetting each other; review the items below.</div></div>
+    {% else %}
+    <div class="revenue-verdict bad" role="status"><i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <div><strong>Differences found.</strong> The totals do not agree and {{ summary.unmatched }} item{{ summary.unmatched|pluralize }} need review.</div></div>
+    {% endif %}
+
+    <section class="revenue-kpis" aria-label="Totals">
+        <article class="revenue-kpi">
+            <span class="revenue-kpi-label"><i class="fas fa-file-invoice" aria-hidden="true"></i> Sales Register</span>
+            <strong>{{ summary.register_total|money }}</strong>
+            <small>{{ summary.register_rows }} lines &middot; {{ run.register_filename }}</small>
+        </article>
+        <article class="revenue-kpi">
+            <span class="revenue-kpi-label"><i class="fas fa-book" aria-hidden="true"></i> General Ledger</span>
+            <strong>{{ summary.gl_total|money }}</strong>
+            <small>{{ summary.gl_rows }} lines &middot; {{ run.gl_filename }}</small>
+        </article>
+        <article class="revenue-kpi">
+            <span class="revenue-kpi-label"><i class="fas fa-scale-balanced" aria-hidden="true"></i> Trial Balance</span>
+            <strong>{{ summary.tb_total|money }}</strong>
+            <small>{{ summary.tb_rows }} accounts &middot; {{ run.tb_filename }}</small>
+        </article>
+        <article class="revenue-kpi diff {{ summary.differences.register_vs_gl|tone }}">
+            <span class="revenue-kpi-label">Register &minus; General Ledger</span>
+            <strong>{{ summary.differences.register_vs_gl|money }}</strong>
+            <small>{% if summary.differences.register_vs_gl|tone == 'is-zero' %}No difference{% else %}Needs explaining{% endif %}</small>
+        </article>
+        <article class="revenue-kpi diff {{ summary.differences.gl_vs_tb|tone }}">
+            <span class="revenue-kpi-label">General Ledger &minus; Trial Balance</span>
+            <strong>{{ summary.differences.gl_vs_tb|money }}</strong>
+            <small>{% if summary.differences.gl_vs_tb|tone == 'is-zero' %}No difference{% else %}Needs explaining{% endif %}</small>
+        </article>
+    </section>
+
+    {% with w=summary.warnings s=summary.skipped_totals %}
+    {% if w.register_out_of_period or w.gl_out_of_period or w.gl_outside_prefix or w.register_no_reference or w.gl_no_reference or w.register_undated or w.gl_undated or s.register or s.gl or s.tb %}
+    <section class="revenue-checks" aria-labelledby="revenue-checks-title">
+        <h2 id="revenue-checks-title"><i class="fas fa-list-check" aria-hidden="true"></i> Things to know about these files</h2>
+        <ul>
+            {% if w.register_out_of_period %}<li>{{ w.register_out_of_period }} Register row{{ w.register_out_of_period|pluralize }} dated outside the period {{ w.register_out_of_period|pluralize:"was,were" }} left out.</li>{% endif %}
+            {% if w.gl_out_of_period %}<li>{{ w.gl_out_of_period }} General Ledger row{{ w.gl_out_of_period|pluralize }} dated outside the period {{ w.gl_out_of_period|pluralize:"was,were" }} left out.</li>{% endif %}
+            {% if w.gl_outside_prefix %}<li>{{ w.gl_outside_prefix }} General Ledger row{{ w.gl_outside_prefix|pluralize }} on accounts outside the prefix &ldquo;{{ run.account_prefix }}&rdquo; {{ w.gl_outside_prefix|pluralize:"was,were" }} left out.</li>{% endif %}
+            {% if w.register_no_reference %}<li>{{ w.register_no_reference }} Register line{{ w.register_no_reference|pluralize }} {{ w.register_no_reference|pluralize:"has,have" }} no document number and {{ w.register_no_reference|pluralize:"is,are" }} grouped together.</li>{% endif %}
+            {% if w.gl_no_reference %}<li>{{ w.gl_no_reference }} General Ledger line{{ w.gl_no_reference|pluralize }} {{ w.gl_no_reference|pluralize:"has,have" }} no document number and {{ w.gl_no_reference|pluralize:"is,are" }} grouped together.</li>{% endif %}
+            {% if w.register_undated or w.gl_undated %}<li>{{ w.register_undated|add:w.gl_undated }} row{{ w.register_undated|add:w.gl_undated|pluralize }} had no readable date, so the period could not be applied to {{ w.register_undated|add:w.gl_undated|pluralize:"it,them" }}.</li>{% endif %}
+            {% if s.register or s.gl or s.tb %}<li>Total rows skipped so they are not counted twice: {{ s.register }} in the Register, {{ s.gl }} in the General Ledger, {{ s.tb }} in the Trial Balance.</li>{% endif %}
+        </ul>
+    </section>
+    {% endif %}
+    {% endwith %}
+
+    <section class="revenue-panel revenue-results" aria-labelledby="revenue-results-title">
+        <div class="revenue-tabs" role="tablist">
+            <a role="tab" aria-selected="{% if section == 'documents' %}true{% else %}false{% endif %}" class="{% if section == 'documents' %}active{% endif %}" href="?section=documents">
+                Documents <span>{{ summary.documents.difference|add:summary.documents.only_register|add:summary.documents.only_gl }} to review</span></a>
+            <a role="tab" aria-selected="{% if section == 'accounts' %}true{% else %}false{% endif %}" class="{% if section == 'accounts' %}active{% endif %}" href="?section=accounts">
+                Accounts <span>{{ summary.accounts.difference|add:summary.accounts.only_gl|add:summary.accounts.only_tb }} to review</span></a>
+        </div>
+        <div class="revenue-section-heading">
+            <h2 id="revenue-results-title">{{ labels.title }}</h2>
+            <span>{{ labels.subtitle }}</span>
+        </div>
+
+        <form method="get" class="revenue-filters">
+            <input type="hidden" name="section" value="{{ section }}">
+            <label>Show
+                <select name="show">
+                    <option value="issues"{% if show == 'issues' %} selected{% endif %}>Items to review</option>
+                    <option value="all"{% if show == 'all' %} selected{% endif %}>Everything</option>
+                    <option value="matched"{% if show == 'matched' %} selected{% endif %}>Matched only</option>
+                    <option value="difference"{% if show == 'difference' %} selected{% endif %}>Amount differs</option>
+                    <option value="left"{% if show == 'left' %} selected{% endif %}>{{ labels.only_left }}</option>
+                    <option value="right"{% if show == 'right' %} selected{% endif %}>{{ labels.only_right }}</option>
+                </select>
+            </label>
+            <label class="revenue-search">Search
+                <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="{{ labels.key }} or name">
+            </label>
+            <button type="submit" class="revenue-button revenue-button-quiet"><i class="fas fa-filter" aria-hidden="true"></i> Apply</button>
+            {% if q or show != 'issues' %}<a class="revenue-reset" href="?section={{ section }}">Reset</a>{% endif %}
+            <span class="revenue-count">{{ page.paginator.count }} item{{ page.paginator.count|pluralize }}</span>
+        </form>
+
+        <div class="revenue-table-scroll">
+            <table class="revenue-table">
+                <thead><tr>
+                    <th scope="col">{{ labels.key }}</th>
+                    <th scope="col">{{ labels.name }}</th>
+                    <th scope="col" class="num">{{ labels.left }}</th>
+                    <th scope="col" class="num">{{ labels.right }}</th>
+                    <th scope="col" class="num">Difference</th>
+                    <th scope="col">Status</th>
+                </tr></thead>
+                <tbody>
+                {% for line in page %}
+                <tr>
+                    <th scope="row">{{ line.key }}{% if line.detail %}<small>{{ line.detail }}</small>{% endif %}</th>
+                    <td>{{ line.name|default:"&mdash;" }}</td>
+                    <td class="num">{% if line.status == 'ONLY_RIGHT' %}<span class="revenue-none">&mdash;</span>{% else %}{{ line.left_amount|money }}{% endif %}</td>
+                    <td class="num">{% if line.status == 'ONLY_LEFT' %}<span class="revenue-none">&mdash;</span>{% else %}{{ line.right_amount|money }}{% endif %}</td>
+                    <td class="num diff {{ line.difference|tone }}">{{ line.difference|money }}</td>
+                    <td><span class="revenue-badge {% if line.status == 'MATCHED' %}ok{% elif line.status == 'DIFFERENCE' %}warn{% else %}bad{% endif %}">{{ line.status_label }}</span></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="revenue-empty-cell">{% if show == 'issues' and not q %}Nothing to review here. Every item matches.{% else %}No items match.{% endif %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if page.paginator.num_pages > 1 %}
+        <nav class="revenue-pager" aria-label="Pages">
+            <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+            <div>
+                {% if page.has_previous %}<a href="?{{ pager_query }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+                {% if page.has_next %}<a href="?{{ pager_query }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+            </div>
+        </nav>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

@@ -1,0 +1,352 @@
+/* ==========================================================================
+   VendorLink Admin Console — overview dashboard.
+
+   Scoped to `.vlad`, so it sits inside the console's existing `.lm-page` shell
+   (master_page.css) without touching any other screen.
+
+   COLOUR
+   The categorical slots below are a validated set, not a hand-picked one. They
+   were run through the data-viz validator against this page's white card
+   surface and clear every gate — lightness band, chroma floor, CVD separation
+   (worst adjacent ΔE 15.4 protan / 30.6 tritan), normal-vision floor (28.1)
+   and 3:1 contrast. The module's own brand teal `#0e7c86` was the first
+   candidate and FAILED the chroma floor at 0.089 (it reads grey once it is a
+   thin bar on white), so slot 1 is the nearest teal that passes. Slot 4 was a
+   neutral grey first and failed the same check at 0.015 — grey IS the failure
+   that check looks for. Magenta replaced it because it passes and, unlike the
+   yellow or red that also pass, belongs to no status-colour family, so a count
+   series can never be mistaken for a warning. Do not swap these for brand hex
+   values without re-running that validator.
+
+   Status colours are a separate, reserved set — they mean good/warning/bad and
+   are never used as "series 4". Every status mark ships with an icon and a
+   text label, so colour never carries the meaning alone.
+   ========================================================================== */
+
+/* Use the space beside the app sidebar instead of the shared 1300px cap. */
+.vd-page {
+    --vd-gutter: clamp(12px, 1.5vw, 28px);
+    min-width: 0;
+}
+.vd-page .lm-header { padding: 18px var(--vd-gutter) 0; }
+.vd-page .lm-header-inner, .vd-page .lm-inner {
+    width: 100%; max-width: none; box-sizing: border-box;
+}
+.vd-page .lm-inner {
+    padding: 18px var(--vd-gutter) 24px;
+    container: vd-content / inline-size;
+}
+.vd-page .lp-back { margin-bottom: 12px; }
+.vd-page .lm-header-top { margin-bottom: 16px; }
+
+.vlad {
+    /* ── Categorical slots (identity) ─────────────────────────────────── */
+    --vd-s1: #0a9aa8;   /* teal   — RFIs        */
+    --vd-s2: #eb6834;   /* orange — registrations */
+    --vd-s3: #6250d6;   /* violet — bids        */
+    --vd-s4: #e87ba4;   /* magenta — vendors added */
+
+    /* ── Sequential teal, slot-1 hue, light → dark ─────────────────────
+       Ordinal use starts no lighter than --vd-t3 so the lightest step still
+       clears 2:1 against the card. */
+    --vd-t1: #d7f0f3;
+    --vd-t2: #a7e0e7;
+    --vd-t3: #6cc9d4;
+    --vd-t4: #2eb2c0;
+    --vd-t5: #0a9aa8;
+    --vd-t6: #087f8a;
+    --vd-t7: #06636c;
+
+    /* ── Status (reserved — never a series colour) ─────────────────────── */
+    --vd-good: #0ca30c;
+    --vd-warn: #fab219;
+    --vd-crit: #d03b3b;
+
+    /* ── Surfaces & ink ────────────────────────────────────────────────── */
+    --vd-card: #ffffff;
+    --vd-plane: #eef6fd;
+    --vd-ink: #1f2937;
+    --vd-ink-2: #4b5563;
+    --vd-muted: #9ca3af;
+    --vd-line: #e5e7eb;
+    --vd-track: #eaf4fc;
+    --vd-radius: 16px;
+    --vd-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05);
+    --vd-shadow-2: 0 10px 30px rgba(15, 31, 58, .12);
+
+    font-family: var(--font, 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    color: var(--vd-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.vlad *, .vlad *::before, .vlad *::after { box-sizing: border-box; }
+
+/* ── Section heads ─────────────────────────────────────────────────────── */
+.vd-sec {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 6px 14px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.vd-sec h2 {
+    margin: 0; font-size: 16px; line-height: 22px; font-weight: 700;
+    letter-spacing: -.01em; color: var(--vd-ink);
+    display: flex; align-items: center; gap: 9px;
+}
+.vd-sec h2 i { color: var(--vd-s1); font-size: 15px; }
+.vd-sec p { margin: 0; font-size: 12.5px; color: var(--vd-ink-2); }
+
+/* ── Cards ─────────────────────────────────────────────────────────────── */
+.vd-card {
+    background: var(--vd-card); border: 1px solid var(--vd-line);
+    border-radius: var(--vd-radius); box-shadow: var(--vd-shadow);
+    padding: 15px 16px; min-width: 0;
+}
+.vd-card__head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 11px;
+}
+.vd-card__head h3 {
+    margin: 0 0 2px; font-size: 14.5px; font-weight: 700; color: var(--vd-ink);
+    display: flex; align-items: center; gap: 8px;
+}
+.vd-card__head h3 i { color: var(--vd-s1); font-size: 13px; }
+.vd-card__head p { margin: 0; font-size: 12px; line-height: 17px; color: var(--vd-ink-2); max-width: 54ch; }
+.vd-card__fig {
+    flex: none; text-align: right; font-variant-numeric: tabular-nums;
+}
+.vd-card__fig b { display: block; font-size: 22px; line-height: 1.1; font-weight: 700; }
+.vd-card__fig span { font-size: 11px; color: var(--vd-muted); }
+
+/* ── KPI row ───────────────────────────────────────────────────────────── */
+.vd-kpis {
+    display: grid; gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr));
+}
+.vd-kpi {
+    position: relative; overflow: hidden; min-width: 0;
+    background: var(--vd-card); border: 1px solid var(--vd-line);
+    border-radius: var(--vd-radius); box-shadow: var(--vd-shadow);
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 6px;
+    transition: box-shadow .18s ease, transform .18s ease;
+}
+.vd-kpi:hover { box-shadow: var(--vd-shadow-2); transform: translateY(-2px); }
+/* The accent is a 3px edge, not a filled block: a saturated fill that size
+   shouts, and the number is meant to be the loudest thing in the tile. */
+.vd-kpi::before {
+    content: ''; position: absolute; inset: 0 auto 0 0; width: 3px;
+    background: var(--vd-s1);
+}
+.vd-kpi--orange::before { background: var(--vd-s2); }
+.vd-kpi--violet::before { background: var(--vd-s3); }
+.vd-kpi__top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.vd-kpi__label {
+    font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--vd-ink-2);
+}
+.vd-kpi__icon {
+    flex: none; width: 30px; height: 30px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center; font-size: 13px;
+    background: #e6f6f8; color: var(--vd-t7);
+}
+.vd-kpi--orange .vd-kpi__icon { background: #fdeee7; color: #b4441a; }
+.vd-kpi--violet .vd-kpi__icon { background: #eeebfb; color: #4a3aa7; }
+.vd-kpi__value {
+    font-size: 30px; line-height: 1.05; font-weight: 700; letter-spacing: -.02em;
+    color: var(--vd-ink);
+}
+.vd-kpi__meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; }
+.vd-kpi__delta {
+    display: inline-flex; align-items: center; gap: 4px; font-weight: 700;
+    color: #0a7a0a;
+}
+.vd-kpi__delta--flat { color: var(--vd-muted); font-weight: 600; }
+.vd-kpi__foot { color: var(--vd-ink-2); }
+
+/* ── Two-column layout ───────────────────────────────────────────────── */
+.vd-grid { display: grid; gap: 12px; align-items: start; }
+/* Manage and conversion share the column beside the activity chart. */
+.vd-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.vd-grid--2, .vd-grid--2e, .vd-grid--3 { grid-template-columns: minmax(0, 1fr); }
+.vlad .vl-modgrid { grid-template-columns: minmax(0, 1fr); }
+.vlad .vl-modcard { padding: 12px; gap: 12px; }
+.vlad .vl-modcard-icon { flex-basis: 38px; height: 38px; font-size: 16px; }
+
+/* ── Chart canvas wrapper ──────────────────────────────────────────────── */
+.vd-plot { position: relative; height: 320px; }
+.vd-plot--short { height: 210px; }
+.vd-legend {
+    display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px;
+    padding-top: 12px; border-top: 1px solid var(--vd-line);
+}
+.vd-legend__item {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; color: var(--vd-ink-2);
+}
+.vd-legend__sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.vd-legend__item b { color: var(--vd-ink); font-variant-numeric: tabular-nums; }
+
+/* ── Meter list (a name, a bar, a figure — each row its own whole) ─────── */
+.vd-meters { display: flex; flex-direction: column; gap: 9px; }
+.vd-meter__top {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 10px; margin-bottom: 5px;
+}
+.vd-meter__name {
+    font-size: 13px; font-weight: 600; color: var(--vd-ink);
+    display: flex; align-items: center; gap: 7px; min-width: 0;
+}
+.vd-meter__name i { color: var(--vd-muted); font-size: 11px; flex: none; }
+.vd-meter__name span { overflow-wrap: anywhere; }
+.vd-meter__fig {
+    flex: none; font-size: 12px; font-weight: 700; color: var(--vd-ink);
+    font-variant-numeric: tabular-nums;
+}
+.vd-meter__fig em { font-style: normal; font-weight: 500; color: var(--vd-muted); }
+.vd-meter__track {
+    height: 8px; border-radius: 99px; background: var(--vd-track); overflow: hidden;
+}
+/* 4px rounded data-end, anchored to the baseline at 0 — a fully rounded pill
+   would overstate a tiny value by its own corner radius. */
+.vd-meter__fill {
+    display: block; height: 100%; border-radius: 0 4px 4px 0;
+    background: var(--vd-s1); transition: width .5s cubic-bezier(.22, 1, .36, 1);
+}
+.vd-meter__fill--full { border-radius: 99px; }
+.vd-meter--t1 .vd-meter__fill { background: var(--vd-t3); }
+.vd-meter--t2 .vd-meter__fill { background: var(--vd-t4); }
+.vd-meter--t3 .vd-meter__fill { background: var(--vd-t5); }
+.vd-meter--t4 .vd-meter__fill { background: var(--vd-t6); }
+
+/* ── Status rows (registration outcomes) ───────────────────────────────── */
+.vd-split {
+    display: flex; height: 10px; border-radius: 99px; overflow: hidden;
+    background: var(--vd-track); margin-bottom: 14px;
+}
+/* 2px surface gap between segments, so two adjacent fills never blur into one
+   long bar. */
+.vd-split__seg { height: 100%; box-shadow: 2px 0 0 0 var(--vd-card); }
+.vd-split__seg:last-child { box-shadow: none; }
+.vd-split__seg--good { background: var(--vd-good); }
+.vd-split__seg--warning { background: var(--vd-warn); }
+.vd-split__seg--critical { background: var(--vd-crit); }
+
+.vd-stats { display: flex; flex-direction: column; gap: 2px; }
+.vd-stat {
+    display: flex; align-items: center; gap: 10px; padding: 8px 0;
+    border-bottom: 1px solid var(--vd-line); font-size: 13px;
+}
+.vd-stat:last-child { border-bottom: none; }
+.vd-stat__ic { flex: none; width: 18px; text-align: center; font-size: 12px; }
+.vd-stat__ic--good { color: var(--vd-good); }
+.vd-stat__ic--warning { color: #a06a00; }   /* warning on white needs darker ink */
+.vd-stat__ic--critical { color: var(--vd-crit); }
+.vd-stat__name { flex: 1; min-width: 0; color: var(--vd-ink); }
+.vd-stat__n { font-weight: 700; font-variant-numeric: tabular-nums; }
+.vd-stat__pct { flex: none; width: 52px; text-align: right; color: var(--vd-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ── Data table (country footprint, currencies) ────────────────────────── */
+.vd-tablewrap { overflow-x: auto; margin: 0 -16px -15px; padding: 0 16px 4px; }
+.vd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.vd-table th {
+    position: sticky; top: 0; padding: 8px 10px; text-align: left;
+    background: var(--vd-card); border-bottom: 1px solid var(--vd-line);
+    font-size: 10.5px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--vd-muted); white-space: nowrap;
+}
+.vd-table td {
+    padding: 9px 10px; border-bottom: 1px solid var(--vd-line);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.vd-table tr:last-child td { border-bottom: none; }
+.vd-table tbody tr:hover { background: var(--vd-plane); }
+.vd-table .num { text-align: right; }
+.vd-table .name { font-weight: 600; white-space: normal; }
+.vd-table .zero { color: var(--vd-muted); }
+/* Thin in-row bar: the figures beside it carry the numbers, so it stays
+   text-free. */
+.vd-rowbar { width: 92px; }
+.vd-rowbar__track { height: 6px; border-radius: 99px; background: var(--vd-track); }
+.vd-rowbar__fill { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--vd-s1); }
+.vd-cur {
+    display: inline-block; min-width: 38px; padding: 1px 7px; border-radius: 5px;
+    background: var(--vd-plane); border: 1px solid var(--vd-line);
+    font-size: 11px; font-weight: 700; letter-spacing: .03em; color: var(--vd-ink);
+}
+
+/* ── Callout: why a number is missing or cannot be added up ────────────── */
+.vd-note {
+    display: flex; align-items: flex-start; gap: 9px; margin-top: 14px;
+    padding: 10px 12px; border-radius: 10px;
+    background: #fff8e8; border: 1px solid #f3dfb0;
+    font-size: 12px; line-height: 18px; color: #6b4e08;
+}
+.vd-note i { flex: none; margin-top: 2px; color: #a06a00; }
+
+/* ── Activity feed ─────────────────────────────────────────────────────── */
+.vd-feed { display: flex; flex-direction: column; }
+.vd-feed__row {
+    display: flex; gap: 11px; padding: 10px 0;
+    border-bottom: 1px solid var(--vd-line);
+}
+.vd-feed__row:last-child { border-bottom: none; }
+.vd-feed__ic {
+    flex: none; width: 28px; height: 28px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center; font-size: 11.5px;
+    background: #e6f6f8; color: var(--vd-t7);
+}
+.vd-feed__ic--orange { background: #fdeee7; color: #b4441a; }
+.vd-feed__ic--violet { background: #eeebfb; color: #4a3aa7; }
+.vd-feed__body { flex: 1; min-width: 0; }
+.vd-feed__title {
+    font-size: 13px; font-weight: 600; color: var(--vd-ink);
+    overflow-wrap: anywhere;
+}
+.vd-feed__meta { font-size: 11.5px; color: var(--vd-ink-2); margin-top: 1px; }
+.vd-feed__when { flex: none; font-size: 11px; color: var(--vd-muted); white-space: nowrap; padding-top: 1px; }
+
+/* ── Table-view disclosure (the chart's accessible twin) ───────────────── */
+.vd-tabletoggle {
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--vd-line);
+    max-width: 100%; overflow-x: auto;
+}
+.vd-tabletoggle > summary {
+    cursor: pointer; font-size: 12px; font-weight: 600; color: var(--vd-t7);
+    list-style: none; display: inline-flex; align-items: center; gap: 6px;
+}
+.vd-tabletoggle > summary::-webkit-details-marker { display: none; }
+.vd-tabletoggle > summary i { font-size: 10px; transition: transform .15s; }
+.vd-tabletoggle[open] > summary i { transform: rotate(90deg); }
+.vd-tabletoggle .vd-table { margin-top: 10px; }
+.vd-tabletoggle .vd-table th { position: static; }
+
+/* ── Footer stamp ──────────────────────────────────────────────────────── */
+.vd-stamp { margin: 0; font-size: 11.5px; color: var(--vd-muted); text-align: right; }
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+/* Measure the actual content width, including changes to the app sidebar. */
+@container vd-content (min-width: 960px) {
+    .vd-grid--2 { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+    .vd-grid--2e { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .vd-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container vd-content (min-width: 1100px) {
+    .vd-meters--capabilities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; }
+    .vd-feed { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+    .vd-feed__row { min-width: 0; }
+}
+@container vd-content (max-width: 640px) {
+    .vd-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+    .vd-card { padding: 13px 12px; }
+    .vd-tablewrap { margin: 0 -12px -13px; padding: 0 12px 4px; }
+    .vd-kpi__value { font-size: 26px; }
+    .vd-plot { height: 240px; }
+    .vd-meter__top { flex-wrap: wrap; gap: 4px 10px; }
+    .vd-meter__fig { margin-left: auto; }
+}
+
+/* Motion is decoration; the figures are already on screen. */
+@media (prefers-reduced-motion: reduce) {
+    .vd-kpi, .vd-meter__fill { transition: none; }
+    .vd-kpi:hover { transform: none; }
+}

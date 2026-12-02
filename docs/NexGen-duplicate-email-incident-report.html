@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Incident Report — Duplicate Batch-Submission Emails</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 9.6pt; line-height: 1.5; color: #1f2937; margin: 0;
+  }
+
+  h1 { font-size: 19pt; margin: 0 0 2mm; color: #0f172a; letter-spacing: -.2pt; }
+  h2 {
+    font-size: 12.5pt; margin: 8mm 0 3mm; color: #0f172a;
+    border-bottom: 1.6pt solid #0076c8; padding-bottom: 1.6mm;
+    page-break-after: avoid;
+  }
+  h3 { font-size: 10.5pt; margin: 5mm 0 2mm; color: #0076c8; page-break-after: avoid; }
+  p { margin: 0 0 2.6mm; }
+  ul, ol { margin: 0 0 2.8mm; padding-left: 5.5mm; }
+  li { margin-bottom: 1.4mm; }
+
+  .subtitle { color: #6b7280; font-size: 9.6pt; margin-bottom: 4mm; }
+  .meta {
+    background: #f8fafc; border: .5pt solid #e2e8f0; border-radius: 2mm;
+    padding: 3mm 4mm; margin-bottom: 6mm; font-size: 8.6pt; color: #475569;
+  }
+  .meta strong { color: #1f2937; }
+  .meta-row { display: flex; gap: 4mm; }
+  .meta-row > div { flex: 1; }
+
+  table { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 8.8pt; page-break-inside: avoid; }
+  th {
+    background: #eef2f7; text-align: left; padding: 2mm 2.6mm;
+    font-weight: 700; color: #334155; border-bottom: 1pt solid #cbd5e1;
+    font-size: 8.2pt; text-transform: uppercase; letter-spacing: .25pt;
+  }
+  td { padding: 1.9mm 2.6mm; border-bottom: .5pt solid #eef0f3; vertical-align: top; }
+  tr:nth-child(even) td { background: #fcfdfe; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  code {
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 8.4pt;
+    background: #f1f5f9; padding: .3mm 1.1mm; border-radius: .8mm; color: #b1004e;
+  }
+  pre {
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 7.9pt;
+    background: #f8fafc; border: .5pt solid #e2e8f0; border-left: 2.2pt solid #0076c8;
+    border-radius: 1.4mm; padding: 2.8mm 3.4mm; margin: 0 0 3.6mm;
+    white-space: pre-wrap; word-wrap: break-word; line-height: 1.42;
+    page-break-inside: avoid; color: #0f172a;
+  }
+  pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+  pre.bad { border-left-color: #dc2626; background: #fef7f7; }
+  pre.good { border-left-color: #16a34a; background: #f6fdf9; }
+
+  .callout {
+    border-radius: 1.6mm; padding: 3mm 3.6mm; margin: 0 0 4mm;
+    page-break-inside: avoid; font-size: 9.2pt;
+  }
+  .callout .lbl { font-weight: 700; display: block; margin-bottom: 1mm; font-size: 8.4pt;
+                  text-transform: uppercase; letter-spacing: .3pt; }
+  .c-key  { background: #fffbeb; border: .5pt solid #fde68a; }
+  .c-key .lbl { color: #92400e; }
+  .c-warn { background: #fef2f2; border: .5pt solid #fecaca; }
+  .c-warn .lbl { color: #991b1b; }
+  .c-ok   { background: #f0fdf4; border: .5pt solid #bbf7d0; }
+  .c-ok .lbl { color: #166534; }
+  .c-info { background: #eff6ff; border: .5pt solid #bfdbfe; }
+  .c-info .lbl { color: #1e40af; }
+
+  .pill {
+    display: inline-block; padding: .4mm 2mm; border-radius: 6mm;
+    font-size: 7.6pt; font-weight: 700; white-space: nowrap;
+  }
+  .p-fixed { background: #dcfce7; color: #166534; }
+  .p-open  { background: #fef3c7; color: #92400e; }
+  .p-info  { background: #dbeafe; color: #1e40af; }
+
+  .big-stats { display: flex; gap: 3mm; margin: 0 0 5mm; }
+  .stat {
+    flex: 1; background: #f8fafc; border: .5pt solid #e2e8f0;
+    border-top: 2pt solid #0076c8; border-radius: 1.4mm; padding: 2.6mm 3mm; text-align: center;
+  }
+  .stat .v { font-size: 16pt; font-weight: 700; color: #0076c8; line-height: 1.1;
+             font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 7.4pt; color: #64748b; text-transform: uppercase;
+             letter-spacing: .3pt; margin-top: .8mm; }
+  .stat.red { border-top-color: #dc2626; } .stat.red .v { color: #dc2626; }
+  .stat.grn { border-top-color: #16a34a; } .stat.grn .v { color: #16a34a; }
+
+  .filepath { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 8.2pt; color: #475569; }
+  .page-break { page-break-before: always; }
+  .footnote { font-size: 8.2pt; color: #6b7280; font-style: italic; }
+  hr { border: none; border-top: .5pt solid #e2e8f0; margin: 5mm 0; }
+</style>
+</head>
+<body>
+
+<h1>Duplicate Batch-Submission Emails</h1>
+<div class="subtitle">Incident analysis and resolution &middot; NexGen Automation, Meril Life Sciences</div>
+
+<div class="meta">
+  <div class="meta-row">
+    <div>
+      <strong>Incident date</strong><br>19 August 2026, 14:30 IST (09:00 UTC)<br>
+      <strong>Application</strong><br><code>product_scanning</code> (Stock Audit)
+    </div>
+    <div>
+      <strong>Affected batch</strong><br>190826-DH-11200154<br>
+      <strong>Session</strong><br>id 253 &middot; <span class="filepath">4d79cfd9-2268-444d-8a62-c6a2929e5e41</span>
+    </div>
+    <div>
+      <strong>Status</strong><br><span class="pill p-fixed">RESOLVED &amp; DEPLOYED</span><br>
+      <strong>Fix commits</strong><br><code>dbd2b169</code>, <code>c82f1579</code>
+    </div>
+  </div>
+</div>
+
+<h2>1. Executive summary</h2>
+
+<p>A single stock-audit batch generated a flood of identical
+&ldquo;A salesperson has submitted a product scanning batch&rdquo; notification emails. The
+reported symptom was roughly 90 duplicate emails; the database showed the underlying cause
+was substantially larger.</p>
+
+<div class="big-stats">
+  <div class="stat red"><div class="v">883</div><div class="l">Submissions of one session</div></div>
+  <div class="stat red"><div class="v">81s</div><div class="l">Elapsed window</div></div>
+  <div class="stat red"><div class="v">3,532</div><div class="l">Duplicate notification rows</div></div>
+  <div class="stat grn"><div class="v">1</div><div class="l">Now possible per session</div></div>
+</div>
+
+<p><strong>The defect:</strong> the <code>complete_session</code> API endpoint had no check on
+session status. It accepted an unlimited number of submissions for the same session, and each
+one re-ran the complete set of side effects &mdash; an audit record, an in-app notification for
+every warehouse manager, and a full outbound email fan-out. Submitting the same session 883
+times therefore produced 883 of each.</p>
+
+<p><strong>The resolution:</strong> submission was made <em>idempotent</em> at four
+independent layers, so no client behaviour &mdash; a stuck key, a double-click, an automated
+retry, or two simultaneous requests &mdash; can produce more than one notification per
+session. The duplicate database rows were removed, and the behaviour is now pinned by
+automated tests proven to fail against the pre-fix code.</p>
+
+<h2>2. What happened</h2>
+
+<table>
+  <tr><th style="width:34%">Measurement</th><th>Value</th></tr>
+  <tr><td>Application</td><td><code>product_scanning</code> &mdash; not <code>meritrack</code>, not the (removed) <code>nordic_scanning</code></td></tr>
+  <tr><td>Session</td><td>id 253, 9 scanned products, hospital Morningside Mediclinic (DES)</td></tr>
+  <tr><td><code>session_completed</code> audit rows</td><td class="num"><strong>883</strong> (expected: 1)</td></tr>
+  <tr><td>Time window</td><td class="num">09:00:07.43 &rarr; 09:01:28.19 UTC &mdash; <strong>81 seconds</strong></td></tr>
+  <tr><td>Sustained request rate</td><td class="num">5&ndash;24 requests per second</td></tr>
+  <tr><td>Originating account</td><td><code>debbie</code> &mdash; Debra Lee Hammond (uid 12), the salesperson herself</td></tr>
+  <tr><td>Source</td><td>One IP (172.56.1.1), one user agent: desktop Chrome 151 on Windows</td></tr>
+  <tr><td>In-app notification rows</td><td class="num"><strong>3,532</strong> = 883 &times; 4 warehouse recipients</td></tr>
+  <tr><td>Email fan-outs attempted</td><td class="num">883, each to 4 managers + 1 salesperson confirmation</td></tr>
+  <tr><td><code>completed_at</code> after the event</td><td class="num">09:01:28 &mdash; overwritten by the <em>last</em> call, not the first</td></tr>
+</table>
+
+<p>Two details are worth drawing out. First, <code>completed_at</code> was being rewritten on
+every single call, so the batch's official submission time silently drifted 81 seconds later
+than the truth. Second, the reported figure of &ldquo;at least 90&rdquo; emails is a floor
+observed in one mailbox, not a measured total: the application attempted <strong>883
+fan-outs, each to five addresses</strong>. How many were actually delivered could not be
+established, because the container holding the logs for that window has since been recreated.
+The gap between attempted and observed is most likely relay rate-limiting or per-thread send
+failures, but that remains unverified &mdash; what <em>is</em> certain from the audit table is
+that the application tried 883 times.</p>
+
+<h2>3. Root cause</h2>
+
+<p>The failure required two things: something to submit repeatedly, and nothing to stop it.
+The second is the actual defect.</p>
+
+<h3>3.1 The proven defect &mdash; no guard at three layers</h3>
+
+<p><strong>Layer 1 &mdash; the API endpoint had no status check.</strong>
+<span class="filepath">product_scanning/views.py</span>, <code>complete_session</code>:</p>
+
+<pre class="bad"><code># BEFORE — accepts a submission for a session in ANY state, every time
+session = ScanningSession.objects.get(session_key=session_key)
+
+old_status = session.status
+session.status = "completed"          # no check that it was "active"
+session.completed_at = timezone.now() # overwrites the real submission time
+session.notes = notes
+session.save()
+
+log_audit(session=session, action="session_completed", ...)   # +1 row per call
+notify_batch_submitted(session, submitted_by=request.user)    # full fan-out per call</code></pre>
+
+<p>This is a plain missing precondition. Notably, the <em>very next method in the same
+file</em> &mdash; <code>force_complete_session</code> &mdash; did guard itself with
+<code>if session.status != "active"</code>, and the equivalent endpoint in the
+<code>meritrack</code> app guarded via
+<code>.get(session_key=&hellip;, status="active")</code>. The pattern was established in the
+codebase; this one endpoint simply missed it.</p>
+
+<p><strong>Layer 2 &mdash; the notifier had no de-duplication record.</strong>
+<code>notify_batch_submitted</code> would send whenever called, with no memory of having
+already sent for that session. This was also inconsistent with the surrounding code: the
+monthly reminder used <code>MonthlyReminderLog.get_or_create</code> and the overdue reminder
+used <code>AwaitingOverdueLog</code> to avoid exactly this class of problem. Only the
+submission path lacked such a log.</p>
+
+<p><strong>Layer 3 &mdash; the browser had no re-entrancy guard.</strong>
+<span class="filepath">static/js/qr_scanning_form.js</span>, <code>submitSession()</code> fired
+the request without setting a busy flag and without disabling the button, so it could be
+invoked without limit. Again the pattern already existed nearby: <code>startSession()</code>
+in the same file <em>did</em> hold an <code>appState._startingSession</code> double-click
+guard. It had never been applied to the submit path.</p>
+
+<h3>3.2 The inferred trigger</h3>
+
+<div class="callout c-key">
+  <span class="lbl">Key finding</span>
+  A sustained 5&ndash;24 requests per second for 81 seconds, from one account, one IP and one
+  desktop browser, matches the rate at which an operating system repeats a held-down key. The
+  evidence points to the focused <strong>&ldquo;Complete &amp; Submit&rdquo;</strong> button
+  being activated by a held or stuck <kbd>Enter</kbd>/<kbd>Space</kbd> key, each repeat firing
+  a fresh submission.
+</div>
+
+<p>An important distinction for confidence: the <em>code defect</em> above is proven directly
+from the source and reproduced in tests. The <em>trigger</em> is an inference from the request
+rate and user agent &mdash; it is the explanation most consistent with the evidence, but it is
+not independently confirmed. This does not affect the remedy, because the fix removes the
+application's sensitivity to <em>any</em> repeated submission regardless of what caused it.</p>
+
+<h3>3.3 Explanations ruled out</h3>
+
+<table>
+  <tr><th style="width:30%">Hypothesis</th><th>Why it was excluded</th></tr>
+  <tr><td>Scheduled job / cron re-notifying</td><td>No scheduler touches <code>notify_batch_submitted</code>; the only callers are the two submission endpoints. The overdue cron is a separate function with its own de-duplication log.</td></tr>
+  <tr><td>A loop or retry in the code</td><td>No loop, no retry wrapper, no service worker and no offline replay queue exists on the submit path.</td></tr>
+  <tr><td>Duplicated recipient list</td><td>Recipients are assembled in a <code>set</code>, so each address appears once per call.</td></tr>
+  <tr><td>Many distinct sessions sharing a batch ID</td><td>Batch IDs are deterministic per salesperson/hospital/day, so this was plausible &mdash; but the database showed a <em>single</em> session row (id 253) carrying all 883 audit records.</td></tr>
+  <tr><td>Human clicking</td><td>Sustained 24 requests/second for over a minute is not achievable by hand.</td></tr>
+</table>
+
+<div class="page-break"></div>
+
+<h2>4. Resolution</h2>
+
+<p>Fixed in commit <code>dbd2b169</code>, with tests in <code>c82f1579</code>. Each layer is
+independently sufficient; together they make duplicate notification structurally impossible
+rather than merely unlikely.</p>
+
+<h3>Layer 1 &mdash; atomic status claim (the primary fix)</h3>
+
+<p>The read-then-write was replaced with a single conditional <code>UPDATE</code>. Only the
+first request to find the session <code>active</code> transitions it, and the database
+guarantees exactly one winner even under simultaneous requests. A naive
+<code>if status != "active"</code> check would <em>not</em> have been sufficient: at 24
+requests per second, two requests can both pass the check before either writes.</p>
+
+<pre class="good"><code># AFTER — the check and the write are one indivisible operation
+old_status = session.status
+claimed = ScanningSession.objects.filter(pk=session.pk, status="active").update(
+    status="completed", completed_at=timezone.now(), notes=notes
+)
+session.refresh_from_db()
+
+if not claimed:
+    # Duplicate submit: no audit row, no notification, no completed_at overwrite.
+    logger.info("complete_session: duplicate submit for %s (status=%s)",
+                session_key, session.status)
+    return Response({"status": session.status, "duplicate": True,
+                     "session": ScanningSessionSerializer(session).data},
+                    status=status.HTTP_200_OK)
+
+log_audit(...)              # now reached only by the winning request
+notify_batch_submitted(...) # now reached only by the winning request</code></pre>
+
+<p>A duplicate deliberately returns <strong>HTTP 200 with <code>duplicate: true</code></strong>
+rather than an error. The existing front-end treats any non-OK response as a failure, so
+returning 400 or 404 would have shown a user who double-clicked a scary error message for a
+submission that had in fact succeeded. This keeps them on the success path.</p>
+
+<p>The same change was applied to <code>force_complete_session</code> in both
+<code>product_scanning</code> and <code>meritrack</code>, closing the equivalent
+check-then-write race. <code>meritrack</code>'s <code>force_complete_session</code> had no
+status guard at all and now has one.</p>
+
+<h3>Layer 2 &mdash; one-shot notification marker (defence in depth)</h3>
+
+<p>A <code>submission_notified_at</code> timestamp was added to <code>ScanningSession</code>
+and is claimed atomically inside the notifier itself:</p>
+
+<pre class="good"><code>claimed = ScanningSession.objects.filter(
+    pk=session.pk, submission_notified_at__isnull=True
+).update(submission_notified_at=timezone.now())
+if not claimed:
+    logger.info("notify_batch_submitted: already notified for %s — skipping",
+                session.session_key)
+    return 0, []</code></pre>
+
+<p>This matters because it protects <em>every</em> caller &mdash; present and future,
+including direct shell use &mdash; even if a view forgets to guard its status transition. It
+is the layer that would have prevented this incident on its own.</p>
+
+<p>Verified safe against the hold/resume lifecycle: <code>resume_from_hold()</code> returns a
+session to <code>completed</code> but routes re-notification through
+<code>AwaitingOverdueLog</code>, never back through <code>notify_batch_submitted</code>, so
+overdue reminders are unaffected. A data migration backfills the marker from
+<code>completed_at</code> for already-submitted sessions, so historical rows cannot be
+re-notified either.</p>
+
+<h3>Layer 3 &mdash; browser re-entrancy guard</h3>
+
+<pre class="good"><code>if (appState._submitting) return;      // re-entrancy guard
+appState._submitting = true;
+
+const submitBtn = (event &amp;&amp; event.currentTarget)
+               || document.querySelector('#step3 .btn-success');
+if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.blur();   // drop focus so key auto-repeat cannot re-trigger the click
+}</code></pre>
+
+<p>The <code>blur()</code> call is the specific countermeasure for this incident: removing
+focus from the button stops keyboard auto-repeat from re-activating it, addressing the trigger
+rather than only its consequences. The guard stays latched on success (the handler navigates
+away) and re-arms only on genuine failure, so a real error can still be retried. Applied to
+all three scanner front-ends.</p>
+
+<h3>Layer 4 &mdash; repair of the existing data</h3>
+
+<p>A reviewable management command,
+<span class="filepath">product_scanning/management/commands/dedupe_session_events.py</span>,
+was written rather than ad-hoc SQL &mdash; with <code>--dry-run</code>, safe re-runs, and
+chunked deletes. All 4,415 affected rows were exported to CSV before deletion.</p>
+
+<table>
+  <tr><th style="width:40%">Session 253</th><th>Before</th><th>After</th></tr>
+  <tr><td>Audit rows</td><td class="num">883</td><td class="num"><strong>1</strong></td></tr>
+  <tr><td>Notification rows</td><td class="num">3,532</td><td class="num"><strong>4</strong> (one per recipient)</td></tr>
+  <tr><td><code>completed_at</code></td><td class="num">09:01:28.173463</td><td class="num"><strong>09:00:07.429914</strong></td></tr>
+  <tr><td><code>submission_notified_at</code></td><td class="num">&mdash;</td><td class="num">09:00:07.429914</td></tr>
+  <tr><td>Status</td><td>completed</td><td>completed (unchanged)</td></tr>
+</table>
+
+<p>The batch's submission time is now the moment it was actually submitted.</p>
+
+<h2>5. Verification</h2>
+
+<p>Seven automated tests were added. They run against an isolated test database and cannot
+reach production data.</p>
+
+<div class="callout c-ok">
+  <span class="lbl">Proven to catch the bug</span>
+  A test that passes on broken code proves nothing. These were therefore run against the
+  pre-fix tree (<code>defba5f5</code>) in a throwaway worktree, where <strong>four of six
+  fail</strong> &mdash; most clearly the one-shot test, which shows the second notification
+  call re-sending to two recipients instead of returning empty:
+  <code>Tuples differ: (2, ['wh2@…', 'wh1@…']) != (0, [])</code>.
+  The two that still pass are correct baselines: a single submit always worked, and
+  <code>force_complete</code> already had its non-atomic guard.
+</div>
+
+<table>
+  <tr><th style="width:52%">Test</th><th>Asserts</th></tr>
+  <tr><td>Burst of 50 sequential submits <span class="footnote">(the incident, replayed)</span></td><td>Exactly 1 audit row, 1 notification per recipient, 1 email fan-out; <code>completed_at</code> and <code>notes</code> keep the <em>first</em> submit's values</td></tr>
+  <tr><td>Duplicate submit response contract</td><td>HTTP 200 with <code>duplicate: true</code> &mdash; success path, not an error</td></tr>
+  <tr><td>Notifier is one-shot</td><td>Second direct call returns <code>(0, [])</code> and sends nothing</td></tr>
+  <tr><td>Force-complete on a completed session</td><td>HTTP 400, no mail</td></tr>
+  <tr><td>Marker does not suppress overdue reminders</td><td>Hold &rarr; resume still qualifies for the overdue cron</td></tr>
+  <tr><td>Twelve truly concurrent claims</td><td>Exactly one wins the transition <span class="footnote">(PostgreSQL only; skipped on SQLite, which serialises writers and would pass vacuously)</span></td></tr>
+</table>
+
+<p><strong>Full suite:</strong> 65 tests pass (58 pre-existing plus the new ones, 1
+appropriately skipped). Migrations were confirmed correct against real PostgreSQL via
+<code>makemigrations --check</code> reporting <em>no changes detected</em>. All validation ran
+in disposable containers so the live application was never disturbed.</p>
+
+<div class="callout c-info">
+  <span class="lbl">No test can send real mail</span>
+  Three independent safeguards: Django's test runner installs the in-memory
+  <code>locmem</code> email backend; the asynchronous sender is replaced with a synchronous
+  stub so assertions are deterministic without threads; and every recipient address uses the
+  reserved, unroutable <code>.invalid</code> domain. This matters because the real recipient
+  list is assembled from live user accounts and <em>cannot</em> be narrowed to a single test
+  address.
+</div>
+
+<h2>6. Deployment status</h2>
+
+<table>
+  <tr><th style="width:44%">Item</th><th>State</th></tr>
+  <tr><td>Application code fix</td><td><span class="pill p-fixed">LIVE</span> in image <code>393dc60b</code></td></tr>
+  <tr><td>Database migrations</td><td><span class="pill p-fixed">APPLIED</span> &mdash; <code>product_scanning.0033</code>, <code>meritrack.0016</code></td></tr>
+  <tr><td>Front-end guards</td><td><span class="pill p-fixed">LIVE</span></td></tr>
+  <tr><td>Duplicate rows for session 253</td><td><span class="pill p-fixed">CLEANED</span></td></tr>
+  <tr><td>Regression tests</td><td><span class="pill p-fixed">COMMITTED</span> &mdash; <code>c82f1579</code></td></tr>
+  <tr><td>Outbound email</td><td><span class="pill p-info">INTENTIONALLY DISABLED</span> &mdash; credentials commented out in <code>.env</code> by the owner</td></tr>
+</table>
+
+<div class="callout c-warn">
+  <span class="lbl">Note on outbound mail</span>
+  Notification mail currently fails with <code>SMTP 535 Authentication Failed</code>. This is
+  a deliberate kill switch, not a fault, and was confirmed as intentional. Restoring those
+  credentials will re-arm live mail to all five real recipients &mdash; four warehouse
+  managers plus the salesperson &mdash; so it should be a conscious decision. Because failed
+  sends are discarded rather than queued, restoring the credentials will not release a backlog.
+</div>
+
+<h2>7. Secondary findings</h2>
+
+<p>Observed while investigating; none caused this incident, and none has been changed.</p>
+
+<table>
+  <tr><th style="width:30%">Finding</th><th>Detail</th><th style="width:14%">Status</th></tr>
+  <tr>
+    <td>Secrets written to logs in plaintext</td>
+    <td>A full Zoho OAuth access token and an OpenAI key fragment appear in <span class="filepath">logs/daphne.log</span>, which is mounted onto the host filesystem. Highest-value item here.</td>
+    <td><span class="pill p-open">OPEN</span></td>
+  </tr>
+  <tr>
+    <td>Notification emails display UTC, not local time</td>
+    <td>Timestamps are formatted directly off timezone-aware values, so the email read &ldquo;09:00 AM&rdquo; for an event at 14:30 IST &mdash; a 5&frac12;-hour understatement. Cosmetic but misleading in an audit context.</td>
+    <td><span class="pill p-open">OPEN</span></td>
+  </tr>
+  <tr>
+    <td>Migration history not replayable on SQLite</td>
+    <td>An older migration drops a column whose index still references it. PostgreSQL tolerates this in place; SQLite rebuilds the table and fails. Production is unaffected, but a fresh local database cannot be built from migrations.</td>
+    <td><span class="pill p-open">OPEN</span></td>
+  </tr>
+  <tr>
+    <td>Pre-existing lint debt</td>
+    <td>Unused variables and spacing violations in <code>meritrack/views.py</code> and one unused variable in <code>product_scanning/notification_service.py</code>. Confirmed untouched by this fix.</td>
+    <td><span class="pill p-open">OPEN</span></td>
+  </tr>
+</table>
+
+<h2>8. Appendix &mdash; changes by file</h2>
+
+<table>
+  <tr><th style="width:46%">File</th><th>Change</th></tr>
+  <tr><td class="filepath">product_scanning/views.py</td><td>Atomic claim in <code>complete_session</code> and <code>force_complete_session</code></td></tr>
+  <tr><td class="filepath">meritrack/views.py</td><td>Added the missing guard to <code>force_complete_session</code></td></tr>
+  <tr><td class="filepath">product_scanning/models.py<br>meritrack/models.py</td><td><code>submission_notified_at</code> field</td></tr>
+  <tr><td class="filepath">product_scanning/migrations/0033_&hellip;<br>meritrack/migrations/0016_&hellip;</td><td>Add field, plus backfill for already-submitted sessions</td></tr>
+  <tr><td class="filepath">product_scanning/notification_service.py<br>meritrack/notification_service.py</td><td>One-shot claim guarding the notifiers</td></tr>
+  <tr><td class="filepath">static/js/qr_scanning_form.js<br>static/js/meritrack_scanner.js</td><td><code>_submitting</code> guard, button disable, <code>blur()</code></td></tr>
+  <tr><td class="filepath">product_scanning/management/commands/<br>dedupe_session_events.py</td><td>New reviewable cleanup command</td></tr>
+  <tr><td class="filepath">product_scanning/tests.py</td><td>Seven regression tests</td></tr>
+  <tr><td class="filepath">core/settings_test.py</td><td>Test settings &mdash; the production database role cannot create a test database</td></tr>
+</table>
+
+<hr>
+<p class="footnote">All figures in this report were taken directly from the production
+database and container logs. Investigation was read-only apart from the explicitly approved
+cleanup, which was preceded by a CSV export of every affected row.</p>
+
+</body>
+</html>

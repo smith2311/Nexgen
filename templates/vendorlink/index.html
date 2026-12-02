@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}VendorLink{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+{% endblock %}
+
+{% comment %}
+VendorLink launcher — the screen the sidebar's VendorLink link opens.
+
+Order is the order someone reads it in: what the network looks like right now
+(KPIs), what they came here to start (quick actions), what happened that needs
+them (alerts), where they are going (module cards), and the map last, folded
+open but foldable.
+
+The map used to sit third and took the whole first screen on a laptop, so the
+module cards — the reason a launcher exists — opened below the fold.
+
+Every URL, every module card and the Geo panel itself are the ones that were
+here before; this template changed their order and their chrome, not what they
+point at. views.py is untouched.
+{% endcomment %}
+
+{% block content %}
+<div class="vlx">
+<div class="vlx-wrap">
+
+    {% if messages %}
+    <div class="vlx-alerts">
+        {% for m in messages %}
+        <div class="vlx-alert vlx-alert--{{ m.tags }}"><i class="fas fa-circle-info"></i><div>{{ m }}</div></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {# ── Head ─────────────────────────────────────────────────────────── #}
+    <div class="vlx-launch-head">
+        <div class="vlx-pagehead__left">
+            <h1 class="vlx-display">VendorLink</h1>
+            <p class="vlx-subtitle">The 3PL Vendor Database &amp; Innovation Platform — one connected home for vendor identity, commercials, capabilities and performance.</p>
+        </div>
+        <div class="vlx-launch-head__actions">
+            <a href="{% url 'vendorlink:request_create' %}" class="vlx-btn vlx-btn--primary">
+                <i class="fas fa-paper-plane"></i> Raise a Request
+            </a>
+            <a href="{% url 'vendorlink:vendor_list' %}" class="vlx-btn vlx-btn--outline">
+                <i class="fas fa-magnifying-glass"></i> Search Vendors
+            </a>
+        </div>
+    </div>
+
+    {% comment %}
+    ── KPI strip ──
+    Every figure here was already being computed and passed by views.index
+    (total_vendors, total_countries, reachable_vendors, pending_registrations)
+    and then not rendered by this template. No view change was needed to put
+    them on the page; they were paid for and thrown away.
+
+    Label above, value below — the order .vlx-kpi__label / .vlx-kpi__value were
+    written for. The registration tiles that used to be the only KPIs here had
+    it inverted, so one stylesheet read two ways on one screen.
+    {% endcomment %}
+    <div class="vlx-kpis vlx-launch-kpis">
+        <a href="{% url 'vendorlink:vendor_list' %}" class="vlx-kpi vlx-launch-kpi">
+            <div class="vlx-kpi__top">
+                <span class="vlx-kpi__label">Active Vendors</span>
+                <span class="vlx-kpi__icon"><i class="fas fa-database"></i></span>
+            </div>
+            <div class="vlx-kpi__value vlx-launch-kpi__value">{{ total_vendors }}</div>
+            <div class="vlx-launch-kpi__foot"><i class="fas fa-address-book"></i> Open directory</div>
+        </a>
+
+        <a href="{% url 'vendorlink:vendor_list' %}" class="vlx-kpi vlx-launch-kpi">
+            <div class="vlx-kpi__top">
+                <span class="vlx-kpi__label">Countries</span>
+                <span class="vlx-kpi__icon"><i class="fas fa-earth-americas"></i></span>
+            </div>
+            <div class="vlx-kpi__value vlx-launch-kpi__value">{{ total_countries }}</div>
+            <div class="vlx-launch-kpi__foot"><i class="fas fa-map-location-dot"></i> Network footprint</div>
+        </a>
+
+        <a href="{% url 'vendorlink:request_create' %}" class="vlx-kpi vlx-launch-kpi vlx-launch-kpi--success">
+            <div class="vlx-kpi__top">
+                <span class="vlx-kpi__label">Reachable</span>
+                <span class="vlx-kpi__icon"><i class="fas fa-envelope"></i></span>
+            </div>
+            <div class="vlx-kpi__value vlx-launch-kpi__value">{{ reachable_vendors }}</div>
+            <div class="vlx-launch-kpi__foot"><i class="fas fa-paper-plane"></i> Can receive an RFI</div>
+        </a>
+
+        {% comment %}
+        The fourth tile is the admin's own queue. Non-admins get a three-tile
+        strip rather than a fourth tile reading 0 — vlx-kpis is auto-fit, so the
+        three spread to fill the row on their own.
+        {% endcomment %}
+        {% if is_vm_admin %}
+        <a href="{% url 'vendorlink:registration_list' %}?status=pending"
+           class="vlx-kpi vlx-launch-kpi {% if pending_registrations %}vlx-launch-kpi--warn{% endif %}">
+            <div class="vlx-kpi__top">
+                <span class="vlx-kpi__label">Pending Approval</span>
+                <span class="vlx-kpi__icon"><i class="fas fa-user-clock"></i></span>
+            </div>
+            <div class="vlx-kpi__value vlx-launch-kpi__value">{{ pending_registrations }}</div>
+            <div class="vlx-launch-kpi__foot">
+                {% if pending_registrations %}
+                <i class="fas fa-clock"></i> Waiting on you
+                {% else %}
+                <i class="fas fa-circle-check"></i> Queue is clear
+                {% endif %}
+            </div>
+        </a>
+        {% endif %}
+    </div>
+
+    {% comment %}
+    ── Quick actions ──
+    The three things people open this page to start. Each was two clicks away
+    before: module card → module screen → that screen's own header button. The
+    destinations are unchanged, so nothing here is a new route.
+    {% endcomment %}
+    <div class="vlx-quickbar">
+        <span class="vlx-quickbar__label">Quick actions</span>
+        <a href="{% url 'vendorlink:request_create' %}" class="vlx-btn vlx-btn--accent vlx-btn--sm">
+            <i class="fas fa-plus"></i> New Request
+        </a>
+        <a href="{% url 'vendorlink:vendor_create' %}" class="vlx-btn vlx-btn--outline vlx-btn--sm">
+            <i class="fas fa-user-plus"></i> Add Vendor
+        </a>
+        <a href="{% url 'vendorlink:bid_analytics' %}" class="vlx-btn vlx-btn--outline vlx-btn--sm">
+            <i class="fas fa-chart-column"></i> Bid Analytics
+        </a>
+        <a href="{% url 'vendorlink:capability_matrix' %}" class="vlx-btn vlx-btn--outline vlx-btn--sm">
+            <i class="fas fa-shield-halved"></i> Capability Matrix
+        </a>
+        <span class="vlx-quickbar__sep"></span>
+        <a href="{% url 'vendorlink:request_list' %}" class="vlx-btn vlx-btn--ghost vlx-btn--sm">
+            My Requests <i class="fas fa-arrow-right"></i>
+        </a>
+    </div>
+
+    {% comment %}
+    ── Alerts ──
+    Things that happened and want a decision. The Admin Console moved below
+    them and into a quieter strip: it is permanent navigation, not an event,
+    and as a full noticebar it carried the same visual weight as "3 vendor
+    registrations awaiting approval", which is not navigation at all.
+    {% endcomment %}
+    {% if is_vm_admin and staged_new %}
+    <a href="{% url 'vendorlink:staged_vendors' %}?status=new" class="vlx-noticebar vlx-noticebar--warning">
+        <span class="vlx-noticebar__ic"><i class="fas fa-wand-magic-sparkles"></i></span>
+        <div class="vlx-noticebar__body">
+            <div class="vlx-noticebar__title">{{ staged_new }} discovered vendor{{ staged_new|pluralize }} awaiting review</div>
+            <div class="vlx-noticebar__sub">Found by AI search. Nothing is contacted until you approve them.</div>
+        </div>
+        <span class="vlx-noticebar__cta">Review <i class="fas fa-arrow-right"></i></span>
+    </a>
+    {% endif %}
+
+    {% if pending_registrations %}
+    <a href="{% url 'vendorlink:registration_list' %}?status=pending" class="vlx-noticebar vlx-noticebar--warning">
+        <span class="vlx-noticebar__ic"><i class="fas fa-user-clock"></i></span>
+        <div class="vlx-noticebar__body">
+            <div class="vlx-noticebar__title">{{ pending_registrations }} vendor registration{{ pending_registrations|pluralize }} awaiting approval</div>
+            <div class="vlx-noticebar__sub">Click to review and approve or reject submissions.</div>
+        </div>
+        <span class="vlx-noticebar__cta">Review <i class="fas fa-arrow-right"></i></span>
+    </a>
+    {% endif %}
+
+    {% comment %}
+    AI discovery kept its noticebar only when there is nothing staged — in that
+    state it is an invitation rather than a queue, and it is the one entry point
+    to discovery on this screen.
+    {% endcomment %}
+    {% if is_vm_admin and not staged_new %}
+    <a href="{% url 'vendorlink:discover' %}" class="vlx-noticebar fva" id="vendorAiSearchLink">
+        <span class="vlx-noticebar__ic"><i class="fas fa-wand-magic-sparkles"></i></span>
+        <div class="vlx-noticebar__body">
+            <div class="vlx-noticebar__title">Find vendors with AI</div>
+            <div class="vlx-noticebar__sub fva-ds" aria-live="polite">
+                <span class="fva-d1">Describe what you are sourcing and search the web for logistics providers.</span>
+                <span class="fva-d2">Opening AI vendor search…</span>
+            </div>
+        </div>
+        <span class="fva-go" title="Search" aria-hidden="true">
+            <span class="fva-sp"></span>
+            <svg class="fva-ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14M13 6l6 6-6 6"></path>
+            </svg>
+        </span>
+    </a>
+    {% endif %}
+
+    {% if is_vm_admin %}
+    <a href="{% url 'vendorlink:admin_console' %}" class="vlx-launch-admin">
+        <span class="vlx-launch-admin__ic"><i class="fas fa-shield-halved"></i></span>
+        <div class="vlx-noticebar__body">
+            <div class="vlx-launch-admin__title">Admin Console</div>
+            <div class="vlx-launch-admin__sub">Manage all platform users and every master dataset from one command centre.</div>
+        </div>
+        <span class="vlx-launch-admin__cta">Open Console <i class="fas fa-arrow-right"></i></span>
+    </a>
+    {% comment %}
+    Historical Data replaces the old "remove completed year" action. Nothing
+    deletes a year any more -- the records stay and are read over a date range
+    there, because an award and the bids behind it are the audit trail for a
+    commercial decision.
+    {% endcomment %}
+    {% endif %}
+
+    {% comment %}
+    ── Modules ──
+    The same five cards views.index builds, in the same order, pointing at the
+    same URLs. What changed is the class set: they used .app-card from the
+    global modern-ui.css, which is built on the platform's blue --primary, so
+    they rendered as blue cards inside a teal .vlx page — and its hover moved
+    the card and rotated the icon under the pointer.
+
+    .vlx-launch-card is that card in .vlx's own tokens, hovering on colour
+    alone. mod.color still arrives as blue/purple/orange/pink/teal from the
+    view and is mapped to a .vlx tint in the stylesheet, so views.py keeps
+    emitting exactly what it emits today.
+
+    Still an <a href> rather than a div+onclick: keyboard reachable, and
+    middle-click / open-in-new-tab work.
+
+    forloop.first marks the live figure each card leads with, which is the
+    first entry of mod.stats by construction in views.index.
+    {% endcomment %}
+    <div class="vlx-stack-md">
+        <div>
+            <h2 class="vlx-section-title"><i class="fas fa-grip"></i> Modules</h2>
+            <p class="vlx-subtitle" style="margin-top:2px;">The modules that make up the VendorLink platform.</p>
+        </div>
+        <div class="vlx-launch-grid">
+            {% for mod in modules %}
+            <a href="{{ mod.url }}" class="vlx-launch-card">
+                <div class="vlx-launch-card__head">
+                    <span class="vlx-launch-card__icon vlx-launch-card__icon--{{ mod.color }}">
+                        <i class="{{ mod.icon }}"></i>
+                    </span>
+                    <div class="vlx-launch-card__body">
+                        <h3 class="vlx-launch-card__title">{{ mod.name }}</h3>
+                        <p class="vlx-launch-card__desc">{{ mod.description }}</p>
+                    </div>
+                </div>
+                <div class="vlx-launch-card__stats">
+                    {% for stat in mod.stats %}
+                    <span class="vlx-launch-card__stat{% if forloop.first %} vlx-launch-card__stat--lead{% endif %}">
+                        <i class="{{ stat.icon }}"></i>{{ stat.text }}
+                    </span>
+                    {% endfor %}
+                </div>
+                <i class="fas fa-arrow-right vlx-launch-card__go" aria-hidden="true"></i>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% comment %}
+    ── Registrations summary (admin) ──
+    Moved below the modules. It is a breakdown of one queue, and the live part
+    of it — how many are pending — is already the fourth KPI tile and a notice
+    bar above, so it reads here as the detail rather than as the headline.
+    {% endcomment %}
+    {% if reg_stats %}
+    <div class="vlx-stack-md">
+        <div class="vlx-pagehead">
+            <div>
+                <h2 class="vlx-section-title"><i class="fas fa-user-plus"></i> Vendor Registrations</h2>
+                <p class="vlx-subtitle" style="margin-top:2px;">Self-registrations submitted via the public registration form.</p>
+            </div>
+            <a href="{% url 'vendorlink:registration_list' %}" class="vlx-link" style="font-size:13px;font-weight:600;">View all <i class="fas fa-arrow-right"></i></a>
+        </div>
+        {% comment %}
+        Four tiles, one row. vlx-kpis is auto-fit and uncapped here, so it
+        collapses to 2-up and 1-up on smaller screens by itself.
+        {% endcomment %}
+        <div class="vlx-kpis vlx-kpis--wide vlx-launch-kpis">
+            <a href="{% url 'vendorlink:registration_list' %}" class="vlx-kpi vlx-launch-kpi">
+                <div class="vlx-kpi__top">
+                    <span class="vlx-kpi__label">Total Received</span>
+                    <span class="vlx-kpi__icon"><i class="fas fa-inbox"></i></span>
+                </div>
+                <div class="vlx-kpi__value vlx-launch-kpi__value">{{ reg_stats.total }}</div>
+            </a>
+            <a href="{% url 'vendorlink:registration_list' %}?status=pending" class="vlx-kpi vlx-launch-kpi vlx-launch-kpi--warn">
+                <div class="vlx-kpi__top">
+                    <span class="vlx-kpi__label">Pending Review</span>
+                    <span class="vlx-kpi__icon"><i class="fas fa-clock"></i></span>
+                </div>
+                <div class="vlx-kpi__value vlx-launch-kpi__value">{{ reg_stats.pending }}</div>
+            </a>
+            <a href="{% url 'vendorlink:registration_list' %}?status=approved" class="vlx-kpi vlx-launch-kpi vlx-launch-kpi--success">
+                <div class="vlx-kpi__top">
+                    <span class="vlx-kpi__label">Approved</span>
+                    <span class="vlx-kpi__icon"><i class="fas fa-circle-check"></i></span>
+                </div>
+                <div class="vlx-kpi__value vlx-launch-kpi__value">{{ reg_stats.approved }}</div>
+            </a>
+            <a href="{% url 'vendorlink:registration_list' %}?status=rejected" class="vlx-kpi vlx-launch-kpi vlx-launch-kpi--danger">
+                <div class="vlx-kpi__top">
+                    <span class="vlx-kpi__label">Rejected</span>
+                    <span class="vlx-kpi__icon"><i class="fas fa-ban"></i></span>
+                </div>
+                <div class="vlx-kpi__value vlx-launch-kpi__value">{{ reg_stats.rejected }}</div>
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
+    {% comment %}
+    ── Geo Command Centre ──
+    Same include, same panel, moved below the modules and folded into a
+    <details> that starts open. It is a full Leaflet map and took the entire
+    first screen on a laptop, which pushed the module cards out of view.
+
+    <details> rather than a JS toggle: no script, and the open/closed state is
+    native keyboard- and screen-reader-accessible. The map survives being
+    reopened because its controller observes its own stage with a
+    ResizeObserver and calls invalidateSize — see geo-command.js.
+
+    Everything the panel needs still lives in vendorlink/UI/; this include is
+    still the only line about it on this page.
+    {% endcomment %}
+    <details class="vlx-launch-fold" open>
+        <summary class="vlx-launch-fold__summary">
+            <i class="fas fa-chevron-right vlx-launch-fold__chev" aria-hidden="true"></i>
+            <div>
+                <h2 class="vlx-launch-fold__title">Geo Command Centre</h2>
+                <p class="vlx-launch-fold__sub">Registered warehouse footprint across the 3PL network.</p>
+            </div>
+            <span class="vlx-launch-fold__hint">Show / hide</span>
+        </summary>
+        <div class="vlx-launch-fold__body">
+            {% include "vendorlink/geo/geo_command_panel.html" %}
+        </div>
+    </details>
+
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var link = document.getElementById('vendorAiSearchLink');
+    if (!link) { return; }
+
+    function resetBusyState() {
+        link.classList.remove('is-busy');
+        link.removeAttribute('aria-busy');
+    }
+
+    link.addEventListener('click', function (event) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
+                event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+        }
+        link.classList.add('is-busy');
+        link.setAttribute('aria-busy', 'true');
+    });
+
+    window.addEventListener('pageshow', resetBusyState);
+}());
+</script>
+{% endblock %}

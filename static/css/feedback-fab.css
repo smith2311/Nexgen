@@ -1,0 +1,72 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   The floating Feedback button (base.html), on every page of every app.
+
+   It must never sit on top of something the user needs, in any app, without
+   each app having to know it exists:
+     • every page gets room at the bottom, so the last buttons on a page can
+       always be scrolled clear of it;
+     • wherever a button, link or field is underneath it (mid-scroll, a
+       pinned bar, a pop-up), feedback-fab.js docks it: it slides into a
+       small tab at the screen edge, and slides back out on hover, keyboard
+       focus or a first tap.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.fb-float-btn {
+    position: fixed;
+    bottom: 28px;
+    right: 28px;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: linear-gradient(135deg, #0076c8, #00b5e2);
+    color: #fff;
+    border: none;
+    border-radius: 50px;
+    padding: 12px 20px;
+    font-size: .9em;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 118, 200, .35);
+    text-decoration: none;
+    transition: transform .2s, translate .28s cubic-bezier(.22, 1, .36, 1), box-shadow .2s, opacity .2s;
+    letter-spacing: .01em;
+}
+.fb-float-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(0, 118, 200, .45);
+    color: #fff;
+}
+.fb-float-btn .fb-float-icon { font-size: 1.05em; }
+
+/* Docked: slid right until only an 18px sliver shows at the screen edge
+   (--fab-dock, in px, set by feedback-fab.js). The separate translate
+   property, not transform: it adds to any transform an app already gives the
+   button (VendorLink slides it clear of its drawer) instead of fighting it. */
+.fb-float-btn.is-docked {
+    translate: var(--fab-dock, calc(100% + 10px)) 0;
+    box-shadow: 0 4px 14px rgba(0, 118, 200, .35);
+}
+.fb-float-btn.is-docked:hover,
+.fb-float-btn.is-docked:focus-visible,
+.fb-float-btn.is-docked.is-peeking {
+    translate: none;
+    box-shadow: 0 10px 28px rgba(0, 118, 200, .45);
+}
+
+/* Room at the end of every page: the last controls scroll clear of it */
+body.has-fb-float > main[role="main"] { padding-bottom: 88px; }
+
+/* Not on the feedback pages themselves */
+body.page-feedback .fb-float-btn { display: none !important; }
+body.page-feedback.has-fb-float > main[role="main"] { padding-bottom: 0; }
+
+@media (max-width: 600px) {
+    .fb-float-btn .fb-float-label { display: none; }
+    .fb-float-btn { padding: 13px; border-radius: 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fb-float-btn { transition: none; }
+}

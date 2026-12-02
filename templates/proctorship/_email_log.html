@@ -1,0 +1,16 @@
+<p class="px-dialog-text"><b>{{ proctor.name }}</b>{% if contacts %} · {{ proctor.email|default:"no email yet" }}{% endif %}</p>
+<table class="px-table px-table-compact">
+    <thead><tr><th>When</th><th>Sent to</th><th>By</th><th></th></tr></thead>
+    <tbody>
+    {% for e in log %}
+    <tr>
+        <td class="px-nowrap">{{ e.sent_at|date:"j M Y, H:i" }}</td>
+        <td>{% if contacts %}{{ e.sent_to }}{% else %}Their email{% endif %}</td>
+        <td>{{ e.sent_by.get_full_name|default:e.sent_by.username|default:"—" }}</td>
+        <td>{% if not e.ok %}<span class="px-badge b-unavailable" title="{{ e.error }}">Failed</span>{% elif e.regenerated %}<span class="px-badge b-tentative">New link</span>{% else %}<span class="px-badge b-available">Sent</span>{% endif %}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="4" class="px-empty">Never emailed.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>

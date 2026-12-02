@@ -1,0 +1,181 @@
+{% extends "merilv/_base.html" %}
+{% load static merilv_ui %}
+{% comment %}Printable picking lists for one BT plan, plant-wise and location-wise. Built from the allocation rows auto-assign writes, so a line split across two shelves appears once per shelf. Each section prints on its own page so it can be handed to whoever packs that plant or works that location. Print rules live in merilv/css/print.css, loaded only here.{% endcomment %}
+
+{% block mv_title %}{{ plan }} — Picking list{% endblock %}
+{% block mv_crumb %}
+<span class="mv-breadcrumb__sep">{% icon "chevron" 12 %}</span>
+<a href="{% url 'merilv:branch_transfer' %}">Branch Transfer</a>
+<span class="mv-breadcrumb__sep">{% icon "chevron" 12 %}</span>
+<a href="{% url 'merilv:branch_transfer_plan' plan.pk %}">{{ plan }}</a>
+<span class="mv-breadcrumb__sep">{% icon "chevron" 12 %}</span>
+<span class="mv-breadcrumb__current">Picking list</span>
+{% endblock %}
+{% block mv_heading %}Picking list{% endblock %}
+{% block mv_sub %}<p class="mv-page-header__sub">Only quantity still to pick. Each plant or location prints on its own page.</p>{% endblock %}
+{% block mv_actions %}
+<a href="{% url 'merilv:branch_transfer_plan' plan.pk %}" class="mv-btn mv-btn--ghost">{% icon "chevron" %} Back to plan</a>
+<button type="button" class="mv-btn mv-btn--primary" data-mv-print>{% icon "printer" %} Print</button>
+{% endblock %}
+{% block mv_css %}<link rel="stylesheet" href="{% static 'merilv/css/print.css' %}">{% endblock %}
+
+{% block mv_body %}
+<div class="mv-print-doc mv-pick--{{ density }}">
+
+    <div class="mv-pick-toolbar">
+        <fieldset class="mv-segmented">
+            <legend class="mv-sr-only">Group by</legend>
+            <a href="?view=plant&density={{ density }}" class="mv-segmented__opt{% if view == 'plant' %} is-on{% endif %}">Plant-wise</a>
+            <a href="?view=location&density={{ density }}" class="mv-segmented__opt{% if view == 'location' %} is-on{% endif %}">Location-wise</a>
+            <a href="?view=both&density={{ density }}" class="mv-segmented__opt{% if view == 'both' %} is-on{% endif %}">Both</a>
+        </fieldset>
+        <fieldset class="mv-segmented">
+            <legend class="mv-sr-only">Density</legend>
+            <a href="?view={{ view }}&density=compact" class="mv-segmented__opt{% if density == 'compact' %} is-on{% endif %}">Compact</a>
+            <a href="?view={{ view }}&density=comfortable" class="mv-segmented__opt{% if density == 'comfortable' %} is-on{% endif %}">Comfortable</a>
+        </fieldset>
+    </div>
+
+    <div class="mv-print-head">
+        <div>
+            <div class="mv-print-title">{{ plan }}</div>
+            <div class="mv-print-meta">
+                {{ plan.entity.code }} — {{ plan.entity.name }}
+                {% if mode %}&middot; {{ mode }}{% endif %}
+                &middot; printed {% now "d M Y, H:i" %}
+            </div>
+        </div>
+        <div class="mv-pick-totals">
+            <span><b>{{ pick_total|floatformat:0 }}</b> to pick</span>
+            <span><b>{{ row_count }}</b> row{{ row_count|pluralize }}</span>
+            {% if unallocated %}<span class="is-warn"><b>{{ unallocated|length }}</b> not allocated</span>{% endif %}
+        </div>
+    </div>
+
+    {% if not plant_sections and not location_sections and not unallocated %}
+    <div class="mv-empty"><div class="mv-empty__title">Nothing left to pick on this plan</div></div>
+    {% endif %}
+
+    {% if view == 'plant' or view == 'both' %}
+    {% for sec in plant_sections %}
+    <section class="mv-pick-section">
+        <div class="mv-pick-section__head">
+            <div>
+                <div class="mv-pick-section__title">{{ sec.label }}</div>
+                {% if sec.sub %}<div class="mv-print-meta">{{ sec.sub }}</div>{% endif %}
+            </div>
+            <div class="mv-pick-section__stat"><b>{{ sec.qty|floatformat:0 }}</b> units · {{ sec.lines }} SKU{{ sec.lines|pluralize }}</div>
+        </div>
+        <table class="mv-table mv-table--dense mv-print-table">
+            <thead><tr>
+                <th class="mv-num">#</th><th>Location</th><th>Batch</th><th>SKU</th><th>Description</th>
+                <th class="mv-num">Qty</th><th>Zone</th><th class="mv-print-tick">Picked</th>
+            </tr></thead>
+            <tbody>
+                {% for row in sec.rows %}
+                <tr>
+                    <td class="mv-num mv-t-caption">{{ forloop.counter }}</td>
+                    <td class="mv-mono mv-t-strong">{{ row.location }}</td>
+                    <td class="mv-mono">{{ row.batch|default:"—" }}</td>
+                    <td class="mv-mono mv-t-strong">{{ row.sku_code }}</td>
+                    <td class="mv-pick-desc">{{ row.description }}</td>
+                    <td class="mv-num mv-t-strong">{{ row.qty|floatformat:0 }}</td>
+                    <td>{% if row.zone %}<span class="mv-badge mv-badge--neutral mv-zone{% if row.zone_class %} mv-zone--{{ row.zone_class }}{% endif %}">{{ row.zone }}</span>{% endif %}</td>
+                    <td class="mv-print-tick"></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot><tr class="mv-t-strong">
+                <td colspan="5">TOTAL — {{ sec.label }}</td>
+                <td class="mv-num">{{ sec.qty|floatformat:0 }}</td>
+                <td colspan="2"></td>
+            </tr></tfoot>
+        </table>
+        <div class="mv-print-sign">
+            <div class="mv-print-sign__box">Picked by</div>
+            <div class="mv-print-sign__box">Checked by</div>
+        </div>
+    </section>
+    {% endfor %}
+    {% endif %}
+
+    {% if view == 'location' or view == 'both' %}
+    {% for sec in location_sections %}
+    <section class="mv-pick-section">
+        <div class="mv-pick-section__head">
+            <div>
+                <div class="mv-pick-section__title">{{ sec.label }}</div>
+                <div class="mv-print-meta">{{ sec.sub }}</div>
+            </div>
+            <div class="mv-pick-section__stat"><b>{{ sec.qty|floatformat:0 }}</b> units · {{ sec.lines }} SKU{{ sec.lines|pluralize }}</div>
+        </div>
+        <table class="mv-table mv-table--dense mv-print-table">
+            <thead><tr>
+                <th class="mv-num">#</th><th>Batch</th><th>SKU</th><th>Description</th>
+                <th class="mv-num">Qty</th><th>For plant</th><th>Zone</th><th class="mv-print-tick">Picked</th>
+            </tr></thead>
+            <tbody>
+                {% for row in sec.rows %}
+                <tr>
+                    <td class="mv-num mv-t-caption">{{ forloop.counter }}</td>
+                    <td class="mv-mono mv-t-strong">{{ row.batch|default:"—" }}</td>
+                    <td class="mv-mono mv-t-strong">{{ row.sku_code }}</td>
+                    <td class="mv-pick-desc">{{ row.description }}</td>
+                    <td class="mv-num mv-t-strong">{{ row.qty|floatformat:0 }}</td>
+                    <td class="mv-mono">{{ row.plant }}</td>
+                    <td>{% if row.zone %}<span class="mv-badge mv-badge--neutral mv-zone{% if row.zone_class %} mv-zone--{{ row.zone_class }}{% endif %}">{{ row.zone }}</span>{% endif %}</td>
+                    <td class="mv-print-tick"></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot><tr class="mv-t-strong">
+                <td colspan="4">TOTAL — {{ sec.label }}</td>
+                <td class="mv-num">{{ sec.qty|floatformat:0 }}</td>
+                <td colspan="3"></td>
+            </tr></tfoot>
+        </table>
+        <div class="mv-print-sign">
+            <div class="mv-print-sign__box">Picked by</div>
+            <div class="mv-print-sign__box">Checked by</div>
+        </div>
+    </section>
+    {% endfor %}
+    {% endif %}
+
+    {% if unallocated %}
+    <section class="mv-pick-section mv-pick-section--warn">
+        <div class="mv-pick-section__head">
+            <div>
+                <div class="mv-pick-section__title">Not allocated</div>
+                <div class="mv-print-meta">On the plan, but the stock report could not cover them — not on any list above.</div>
+            </div>
+            <div class="mv-pick-section__stat"><b>{{ unallocated_total|floatformat:0 }}</b> units</div>
+        </div>
+        <table class="mv-table mv-table--dense mv-print-table">
+            <thead><tr><th>SKU</th><th>Description</th><th>For plant</th><th class="mv-num">Qty</th><th>Reason</th></tr></thead>
+            <tbody>
+                {% for row in unallocated %}
+                <tr>
+                    <td class="mv-mono mv-t-strong">{{ row.sku_code }}</td>
+                    <td class="mv-pick-desc">{{ row.description }}</td>
+                    <td class="mv-mono">{{ row.plant }}</td>
+                    <td class="mv-num mv-t-strong">{{ row.qty|floatformat:0 }}</td>
+                    <td>{{ row.reason }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block mv_js %}
+<script>
+    (function () {
+        var button = document.querySelector('[data-mv-print]');
+        if (button) { button.addEventListener('click', function () { window.print(); }); }
+        {% if auto_print %}window.addEventListener('load', function () { window.print(); });{% endif %}
+    }());
+</script>
+{% endblock %}

@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Logistics Performance Dashboard{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/logistics_performance/lp_dashboard.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lpd-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+      <a href="{% url 'logistics:home' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        Logistics Performance
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-gauge-high"></i> Performance Dashboard</h1>
+          <p>
+            Service &bull; Cost &bull; Courier performance &bull; Cost contribution
+            &mdash; <strong><span id="lpdPeriod">…</span></strong>
+          </p>
+        </div>
+        <div class="lpd-actions">
+          <a class="btn" href="{% url 'logistics:lp_report_page' %}">
+            <i class="fas fa-chart-column"></i> Full Report
+          </a>
+          <button class="btn" id="lpdRefresh"><i class="fas fa-sync-alt"></i> Refresh</button>
+          <button class="btn btn-primary" id="lpdExport">
+            <i class="fas fa-file-excel"></i> Export Excel
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lm-inner">
+
+    <div class="lpd-banner error" id="lpdError" hidden>
+      <i class="fas fa-circle-exclamation"></i><span id="lpdErrorText"></span>
+    </div>
+
+    <!-- Shown when the requested window held nothing and a wider one was used
+         instead. Without it the header would name a period the user never
+         asked for and give no hint why. -->
+    <div class="lpd-banner info" id="lpdWidened" hidden>
+      <i class="fas fa-circle-info"></i><span id="lpdWidenedText"></span>
+    </div>
+
+    <!-- ═══ FILTERS ═══ -->
+    <div class="lpd-filters">
+      <div class="lpd-field">
+        <span class="lpd-field-label">Period</span>
+        <select class="lpd-select" id="fRange"></select>
+      </div>
+      <div class="lpd-field">
+        <span class="lpd-field-label">Date basis</span>
+        <select class="lpd-select" id="fBasis"></select>
+      </div>
+      <div class="lpd-field">
+        <span class="lpd-field-label">Company</span>
+        <select class="lpd-select" id="fDivision"></select>
+      </div>
+      <div class="lpd-field">
+        <span class="lpd-field-label">Mode</span>
+        <select class="lpd-select" id="fMode"></select>
+      </div>
+      <div class="lpd-field">
+        <span class="lpd-field-label">Courier</span>
+        <select class="lpd-select" id="fCourier"></select>
+      </div>
+      <div class="lpd-field">
+        <span class="lpd-field-label">Plant</span>
+        <select class="lpd-select" id="fPlant"></select>
+      </div>
+      <div class="lpd-spacer"></div>
+      <button class="lpd-btn" id="lpdReset"><i class="fas fa-rotate-left"></i> Reset</button>
+    </div>
+
+    <!-- ═══ KPI TILES ═══ -->
+    <div class="lpd-kpi-grid" id="lpdKpis">
+      <div class="lpd-kpi lpd-kpi-loading"><span class="lpd-spinner"></span> Loading…</div>
+    </div>
+
+    <!-- ═══ THE FOUR CHARTS ═══ -->
+    <div class="lpd-chart-grid">
+
+      <!-- 1 — Company-wise service performance -->
+      <div class="lpd-panel lpd-chart-wide">
+        <div class="lpd-panel-hdr">
+          <i class="fas fa-gauge-high"></i> Company-wise Service Performance
+          <span class="lpd-panel-tools lpd-muted" id="notePerf"></span>
+        </div>
+        <div class="lpd-panel-body">
+          <div class="lpd-chart-box"><canvas id="chartCompanyPerf"></canvas></div>
+          <div class="lpd-chart-empty" id="emptyCompanyPerf" hidden>
+            <i class="fas fa-gauge-high"></i>
+            <p id="emptyCompanyPerfText">No shipment in this period carries a committed TAT to measure against.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2 — Company-wise logistics cost -->
+      <div class="lpd-panel lpd-chart-wide">
+        <div class="lpd-panel-hdr">
+          <i class="fas fa-indian-rupee-sign"></i> Company-wise Logistics Cost
+          <span class="lpd-panel-tools lpd-muted" id="noteCost"></span>
+        </div>
+        <div class="lpd-panel-body">
+          <div class="lpd-chart-box"><canvas id="chartCompanyCost"></canvas></div>
+          <div class="lpd-chart-empty" id="emptyCompanyCost" hidden>
+            <i class="fas fa-indian-rupee-sign"></i>
+            <p id="emptyCompanyCostText">No freight cost recorded in this period.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 — Courier-wise performance -->
+      <div class="lpd-panel lpd-chart-wide">
+        <div class="lpd-panel-hdr">
+          <i class="fas fa-truck-fast"></i> Courier-wise Performance
+          <span class="lpd-panel-tools">
+            <label class="lpd-toggle">
+              <input type="checkbox" id="fSplitMode"> Split by mode
+            </label>
+          </span>
+        </div>
+        <div class="lpd-panel-body">
+          <div class="lpd-chart-box"><canvas id="chartCourierPerf"></canvas></div>
+          <div class="lpd-chart-empty" id="emptyCourierPerf" hidden>
+            <i class="fas fa-truck-fast"></i>
+            <p id="emptyCourierPerfText">No courier shipment in this period can be scored.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 — Courier-wise cost contribution -->
+      <div class="lpd-panel">
+        <div class="lpd-panel-hdr">
+          <i class="fas fa-chart-pie"></i> Courier-wise Cost Contribution
+          <span class="lpd-panel-tools lpd-muted" id="noteContrib"></span>
+        </div>
+        <div class="lpd-panel-body">
+          <div class="lpd-chart-box"><canvas id="chartCourierCost"></canvas></div>
+          <div class="lpd-chart-empty" id="emptyCourierCost" hidden>
+            <i class="fas fa-chart-pie"></i>
+            <p id="emptyCourierCostText">No freight cost recorded against a courier.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="lpd-panel">
+        <div class="lpd-panel-hdr">
+          <i class="fas fa-table-list"></i> Courier Cost Detail
+          <span class="lpd-panel-tools lpd-muted" id="courierCount">—</span>
+        </div>
+        <div class="lpd-panel-body lpd-panel-body-flush">
+          <div class="lpd-tbl-scroll">
+            <table class="lpd-tbl">
+              <thead>
+                <tr>
+                  <th>Courier</th>
+                  <th class="num">Spend</th>
+                  <th class="num">Share</th>
+                  <th class="num">Wt %</th>
+                  <th class="num">Cost/kg</th>
+                </tr>
+              </thead>
+              <tbody id="courierCostBody">
+                <tr><td class="lpd-loading" colspan="5"><span class="lpd-spinner"></span> Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /chart-grid -->
+
+    <!-- ═══ COMPANY BREAKDOWN ═══ -->
+    <div class="lpd-panel" style="margin-top:18px">
+      <div class="lpd-panel-hdr">
+        <i class="fas fa-building"></i> Company-wise Breakdown
+        <span class="lpd-panel-tools lpd-muted" id="companyCount">—</span>
+      </div>
+      <div class="lpd-panel-body lpd-panel-body-flush">
+        <div class="lpd-tbl-scroll">
+          <table class="lpd-tbl">
+            <thead>
+              <tr>
+                <th class="num">#</th>
+                <th>Company</th>
+                <th class="num">Shipments</th>
+                <th class="num">On Time</th>
+                <th class="num">Delayed</th>
+                <th class="num">On Time %</th>
+                <th class="num">Avg TAT</th>
+                <th class="num">Committed TAT</th>
+                <th class="num">Logistics Spend</th>
+                <th class="num">Share</th>
+                <th class="num">LC %</th>
+              </tr>
+            </thead>
+            <tbody id="companyBody">
+              <tr><td class="lpd-loading" colspan="11"><span class="lpd-spinner"></span> Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ DATA QUALITY ═══ -->
+    <div class="lpd-panel">
+      <div class="lpd-panel-hdr">
+        <i class="fas fa-triangle-exclamation"></i> Data Quality
+      </div>
+      <div class="lpd-panel-body">
+        <div class="lpd-alert-grid" id="lpdHealth">
+          <div class="lpd-alert"><span class="lpd-spinner"></span> Loading…</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="lpd-toast" id="lpdToast">
+  <i class="fas fa-check-circle"></i><span class="toast-msg">Done</span>
+</div>
+
+<script>
+  const LPD_URLS = {
+    dashboard: "{% url 'logistics:dashboard_api' %}",
+    export:    "{% url 'logistics:dashboard_export' %}",
+    report:    "{% url 'logistics:lp_report_page' %}"
+  };
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/logistics_performance/lp_dashboard.js' %}"></script>
+{% endblock %}

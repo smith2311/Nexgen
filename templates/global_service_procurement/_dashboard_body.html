@@ -1,0 +1,300 @@
+{% comment %}
+The whole dashboard below the page header, shared by Domestic and
+Subsidiaries — because after the panel rewrite the two differ only in the
+dimensions they can group by and the panels they start with, both of which
+arrive as data from views_pages.
+
+WHAT CHANGED, AND WHY
+The row of inline filter dropdowns is gone. In its place:
+
+  * one filter card per dimension (Month, Client, Vendor …), each opening
+    the same modal on its own dimension — every
+    dimension on the left and a searchable checkbox list on the right. The
+    client's complaint was that nobody recognised the old dropdowns as
+    filters; a single labelled button that opens a list is what they asked
+    for, and it comes with an explicit Apply.
+  * the applied selection as removable chips, so what is in force is legible
+    without reopening anything.
+  * the charts do not draw until Apply. The three cards do — a page that
+    shows nothing at all on arrival reads as broken, and the headline totals
+    are exactly what someone wants before they start narrowing.
+  * "Show all data" applies an empty filter, because a dashboard that
+    *refuses* to show the whole picture is its own kind of unusable.
+
+Each panel is then independently configured — dimension, metric, chart type,
+ordering, cap — and either follows the page filter or carries its own. The
+gear on a panel opens the panel card; the layout is remembered per browser.
+{% endcomment %}
+
+<div class="lm-inner">
+
+  <div class="alert-banner error" id="gspError" hidden>
+    <i class="fas fa-circle-exclamation"></i>
+    <span id="gspErrorText"></span>
+  </div>
+
+  <!-- ═══ FILTER CARD ═══
+       One card per dimension (Month, Client, Vendor …), each opening the
+       filter modal already on that dimension. The cards are drawn by
+       gsp_dashboard.js from cfg.filters, so each dashboard gets exactly the
+       dimensions it can filter by. -->
+  <div class="gsp-filter-card">
+    <div class="gsp-filter-grid" id="gspFilterGrid"></div>
+
+    <div class="gsp-filter-card-foot">
+      <div class="gsp-filter-chips" id="gspFilterChips"></div>
+      <div class="gs-record-count">
+        <span id="gspRowCount">—</span> rows in scope
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ THE THREE CARDS — always shown, filter or no filter ═══ -->
+  <div class="gsp-kpi-grid{% if lease %} gsp-kpi-grid-lease{% endif %}" id="gspCards">
+    <div class="gs-kpi gs-kpi-loading">
+      <div class="gsp-dots-loader">
+        <div class="gsp-dots"><span></span><span></span><span></span></div>
+        <span>Loading totals…</span>
+      </div>
+    </div>
+  </div>
+
+  {% if lease %}
+  {# PO → Invoice → Delivery → Payment. Drawn with the cards, so it follows #}
+  {# the page filter and is there before any chart is. #}
+  <div class="gs-panel gsp-lifecycle" id="gspLifecycle" hidden>
+    <div class="gs-panel-hdr gsp-panel-hdr">
+      <div class="gsp-panel-heading">
+        <i class="fas fa-route"></i>
+        <span class="gsp-panel-name">Lease lifecycle &amp; payment tracking</span>
+      </div>
+      <span class="gsp-lifecycle-chip" id="gspLifecycleChip" hidden></span>
+    </div>
+    <div class="gsp-panel-sub">Leases that have reached each stage, and the
+      average days between stages, for the records in scope.</div>
+    <div class="gsp-lifecycle-track" id="gspLifecycleTrack"></div>
+  </div>
+  {% endif %}
+
+  {% comment %}
+ The gate. Stands where the charts will be until something is applied,
+    and says what to do rather than merely being empty.
+  {% endcomment %}
+  <div class="gsp-gate" id="gspGate">
+    <div class="gsp-gate-icon"><i class="fas fa-filter"></i></div>
+    <h3>Choose your filters to build the charts</h3>
+    <p>
+      The totals above cover every record in scope. Click any of the
+      <strong>filter cards</strong> above to pick {{ gate_examples|default:"a month, a vendor, a category head" }}
+      — whatever you want to look at — and the charts below
+      will be built from that selection.
+    </p>
+    <div class="gsp-gate-actions">
+      <button class="btn btn-lg" id="gspGateAllBtn">
+        <i class="fas fa-eye"></i> Show all data instead
+      </button>
+    </div>
+  </div>
+
+  <!-- ═══ PANELS ═══ -->
+  <div id="gspPanelsWrap" hidden>
+    <div class="gsp-panels-bar">
+      <div class="gsp-panels-bar-title">
+        <i class="fas fa-table-columns"></i>
+        Charts
+        <small id="gspPanelsNote">each panel can have its own filters and chart type</small>
+      </div>
+      <div class="gsp-panels-bar-acts">
+        <button class="btn" id="gspAddPanelBtn">
+          <i class="fas fa-plus"></i> Add chart
+        </button>
+        <button class="btn" id="gspResetLayoutBtn"
+                title="Put the panels back the way they started">
+          <i class="fas fa-arrows-rotate"></i> Reset layout
+        </button>
+        <button class="btn" id="gspRefreshBtn">
+          <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+      </div>
+    </div>
+
+    <div class="gs-chart-grid" id="gspPanels"></div>
+  </div>
+
+</div><!-- /lm-inner -->
+
+
+{% comment %}
+═══ FILTER MODAL ═══
+Dimensions down the left, that dimension's values as a searchable checkbox
+list on the right, and one Apply for the lot. The selection is a draft until
+Apply is pressed — Cancel genuinely cancels, which the old inline dropdowns
+could not offer because they applied on every tick.
+
+One modal serves the page filter and every panel's own filter; gsp_common.js
+opens it against whichever selection it was handed.
+{% endcomment %}
+<div class="gsp-fm-overlay" id="gspFilterModal" hidden>
+  <div class="gsp-fm" role="dialog" aria-modal="true" aria-labelledby="gspFmTitle">
+
+    <div class="gsp-fm-hdr">
+      <div class="gsp-fm-hdr-icon"><i class="fas fa-filter"></i></div>
+      <div class="gsp-fm-hdr-text">
+        <h3 id="gspFmTitle">Filters</h3>
+        <p id="gspFmSub">Tick what you want to see, then Apply.</p>
+      </div>
+      <button type="button" class="gsp-fm-x" id="gspFmClose"
+              title="Close without applying">&times;</button>
+    </div>
+
+    <div class="gsp-fm-body">
+      <nav class="gsp-fm-rail" id="gspFmRail"></nav>
+
+      <section class="gsp-fm-pane">
+        <div class="gsp-fm-search">
+          <i class="fas fa-search"></i>
+          <input type="text" id="gspFmSearch" autocomplete="off"
+                 placeholder="Search…">
+        </div>
+        <div class="gsp-fm-list" id="gspFmList"></div>
+        <div class="gsp-fm-pane-acts">
+          <button type="button" class="gsp-ms-link" id="gspFmSelectAll">
+            Select all
+          </button>
+          <button type="button" class="gsp-ms-link" id="gspFmClearOne">
+            Clear this one
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <div class="gsp-fm-ftr">
+      <span class="gsp-fm-total" id="gspFmCount">Nothing selected</span>
+      <button type="button" class="btn btn-ghost" id="gspFmClearAll">
+        <i class="fas fa-rotate-left"></i> Clear all
+      </button>
+      <button type="button" class="btn btn-ghost" id="gspFmCancel">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="gspFmApply">
+        <i class="fas fa-check"></i> Apply filters
+      </button>
+    </div>
+
+  </div>
+</div>
+
+
+{% comment %}
+═══ PANEL MODAL ═══
+What one chart is. Everything here is a choice the endpoint validates as
+well — the dimension list, the cap, the ordering — so nothing this card
+offers can be refused server-side.
+{% endcomment %}
+<div class="lmodal-overlay" id="gspPanelModal">
+  <form class="lmodal gsp-panel-modal" id="gspPanelForm"
+        onsubmit="event.preventDefault()">
+    {% csrf_token %}
+
+    <div class="lmodal-hdr" style="background:var(--blue-lt)">
+      <div class="lmodal-icon" style="background:var(--blue)">
+        <i class="fas fa-chart-simple" id="gspPanelIcon"></i>
+      </div>
+      <div>
+        <h3 style="color:var(--blue)" id="gspPanelTitle">Chart settings</h3>
+        <p style="color:var(--navy)" id="gspPanelSubtitle">
+          Choose what this panel shows.
+        </p>
+      </div>
+      <button type="button" id="gspPanelClose"
+              style="margin-left:auto;background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-muted)">&times;</button>
+    </div>
+
+    <div class="lmodal-body">
+      <div class="form-grid">
+
+        <div class="form-field span-2">
+          <label class="form-label" for="gspPanelName">Panel heading</label>
+          <input class="form-input" type="text" id="gspPanelName"
+                 autocomplete="off" placeholder="Top vendors by order value">
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="gspPanelDimension">Group by</label>
+          <select class="form-input" id="gspPanelDimension"></select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="gspPanelMetric">Show</label>
+          <select class="form-input" id="gspPanelMetric"></select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="gspPanelOrder">Order by</label>
+          <select class="form-input" id="gspPanelOrder"></select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="gspPanelLimit">How many groups</label>
+          <select class="form-input" id="gspPanelLimit"></select>
+        </div>
+
+        <div class="form-field span-2">
+          <label class="form-label">Chart type</label>
+          <div class="gsp-type-picker" id="gspPanelChart"></div>
+        </div>
+
+        <div class="form-field span-2">
+          <label class="form-label">Width</label>
+          <div class="gsp-radio-row">
+            <label class="gsp-radio">
+              <input type="radio" name="gspPanelWide" value="half" checked>
+              <span>Half width</span>
+            </label>
+            <label class="gsp-radio">
+              <input type="radio" name="gspPanelWide" value="full">
+              <span>Full width</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field span-2">
+          <label class="form-label">Filters for this panel</label>
+          <div class="gsp-radio-row">
+            <label class="gsp-radio">
+              <input type="radio" name="gspPanelScope" value="global" checked>
+              <span>Follow the page filters</span>
+            </label>
+            <label class="gsp-radio">
+              <input type="radio" name="gspPanelScope" value="own">
+              <span>Use its own filters</span>
+            </label>
+          </div>
+          <div class="gsp-panel-ownfilters" id="gspPanelOwnFilters" hidden>
+            <button type="button" class="btn" id="gspPanelFilterBtn">
+              <i class="fas fa-filter"></i> Choose this panel's filters…
+            </button>
+            <span class="gsp-panel-ownsum" id="gspPanelOwnSummary">
+              Nothing selected — this panel would show everything.
+            </span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="lmodal-footer">
+      <button type="button" class="btn btn-ghost gsp-danger-ghost"
+              id="gspPanelRemove">
+        <i class="fas fa-trash"></i> Remove chart
+      </button>
+      <button type="button" class="btn btn-ghost" id="gspPanelCancel">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+      <button type="button" class="btn btn-navy" id="gspPanelSave">
+        <i class="fas fa-check"></i>
+        <span id="gspPanelSaveLabel">Save chart</span>
+      </button>
+    </div>
+  </form>
+</div>

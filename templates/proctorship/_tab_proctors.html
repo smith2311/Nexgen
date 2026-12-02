@@ -1,0 +1,194 @@
+{# Proctors tab — the master and each proctor's personal link. One status, Copy and Send per row; the rest is in ⋯. #}
+{# Row buttons submit the one hidden form below with their own formaction, so no form nests in the table. #}
+<form id="pxRowForm" method="post" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>
+<form id="pxEmailForm" method="post" action="{% url 'proctorship:proctor_email' %}" hidden>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"></form>
+
+<div class="px-toolbar">
+    <label class="px-search"><i class="fas fa-search"></i><input type="search" id="pxSearch" placeholder="Search proctors" aria-label="Search proctors"></label>
+    <div class="px-seg" id="pxStage" role="radiogroup" aria-label="Show">
+        <button type="button" data-stage="" class="is-on">All <b>{{ progress.total }}</b></button>
+        <button type="button" data-stage="not_sent">Not sent <b>{{ progress.not_sent }}</b></button>
+        <button type="button" data-stage="waiting" title="Link sent or opened, nothing marked yet">Waiting <b>{{ progress.sent|add:progress.opened }}</b></button>
+        <button type="button" data-stage="responded">Responded <b>{{ progress.responded }}</b></button>
+        {% if inactive_count %}<button type="button" data-stage="inactive">Inactive <b>{{ inactive_count }}</b></button>{% endif %}
+    </div>
+    <span class="px-grow"></span>
+    <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgImport"><i class="fas fa-file-upload"></i> Import</button>
+    <button type="button" class="px-btn" data-dialog="dlgProctor" data-proctor-new><i class="fas fa-plus"></i> Add proctor</button>
+</div>
+
+<div class="px-selbar" id="pxSelBar" hidden>
+    <span id="pxSelText"></span>
+    <button type="button" class="px-btn px-btn-sm" id="pxEmailSelected"><i class="fas fa-paper-plane"></i> Send links</button>
+    <button type="button" class="px-link-sm" id="pxSelClear">Clear selection</button>
+</div>
+
+<section class="px-card px-table-wrap">
+    <table class="px-table px-proctors px-stack px-stack-check">
+        <thead>
+        <tr>
+            <th class="px-col-check"><input type="checkbox" id="pxSelectAll" aria-label="Select all shown"></th>
+            <th>Proctor</th>
+            <th>Status</th>
+            <th class="px-col-actions"><span class="px-sr">Actions</span></th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for p in proctors %}
+        <tr data-active="{{ p.is_active|yesno:'1,0' }}" data-stage="{{ p.stage }}"
+            data-search="{{ p.name|lower }}{% if contacts %} {{ p.email }}{% endif %} {{ p.hospital|lower }} {{ p.city|lower }} {{ p.country_name|lower }} {{ p.specialty|lower }} {{ p.mats_number|lower }}">
+            <td class="px-col-check">{% if p.is_active %}<input type="checkbox" value="{{ p.id }}" class="px-pick" aria-label="Select {{ p.name }}">{% endif %}</td>
+            <td class="px-cell-main">
+                <span class="px-name"{% if contacts %} title="{{ p.email|default:'No email yet' }}{% if p.phone %} · {{ p.phone }}{% endif %}"{% endif %}>{{ p.name }}</span>
+                {% if not p.email %}<span class="px-noemail" title="Nothing can be emailed to them until it's added — Edit details">No email yet</span>{% endif %}
+                {% if p.comment %}<button type="button" class="px-comment" data-note="{{ p.comment }}" data-note-from="{{ p.name }}" title="Read their note" aria-label="Read {{ p.name }}'s note"><i class="fas fa-comment-dots"></i></button>{% endif %}
+                <small>{{ p.country_name|default:"Country not set" }}{% if p.hospital %}, {{ p.hospital }}{% endif %}</small>
+            </td>
+            <td>
+                {% if not p.is_active %}
+                <span class="px-pill g-inactive">Inactive</span><small>Link switched off</small>
+                {% elif p.stage == "responded" %}
+                <span class="px-pill g-responded">Responded</span><small>{{ p.upcoming }} day{{ p.upcoming|pluralize }} marked, last {{ p.availability_updated_at|date:"j M" }}</small>
+                {% if p.stale_days %}<small class="px-stale" title="Last updated {{ p.availability_updated_at|date:'j M Y' }}"><i class="fas fa-history"></i> Not updated for {{ p.stale_days }} days</small>{% endif %}
+                {% elif p.stage == "opened" %}
+                <span class="px-pill g-opened">Opened</span><small>{{ p.last_opened_at|date:"j M" }}, nothing marked yet</small>
+                {% elif p.stage == "sent" %}
+                <span class="px-pill g-sent">Link sent</span><small>{{ p.last_sent|date:"j M" }}, not opened yet</small>
+                {% else %}
+                <span class="px-pill g-not_sent">Not sent yet</span>
+                {% endif %}
+            </td>
+            <td class="px-actions">
+                {% if p.is_active %}
+                <button type="button" class="px-btn px-btn-ghost px-btn-sm" data-copy="{{ p.link }}"><i class="fas fa-link"></i> <span>Copy link</span></button>
+                <button type="button" class="px-btn px-btn-ghost px-btn-sm" data-email-one="{{ p.id }}" data-name="{{ p.name }}"><i class="fas fa-paper-plane"></i> Send</button>
+                {% else %}
+                <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:proctor_toggle' p.id %}" class="px-btn px-btn-ghost px-btn-sm">Re-activate</button>
+                {% endif %}
+                <details class="px-menu">
+                    <summary class="px-icon-btn" aria-label="More for {{ p.name }}"><i class="fas fa-ellipsis-h"></i></summary>
+                    <div class="px-menu-list">
+                        {% if p.is_active %}
+                        <a href="{{ p.link }}" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt"></i> Open their calendar</a>
+                        <a href="?tab=availability&proctor={{ p.id }}&from={{ today|date:'Y-m-d' }}&to={{ today_30|date:'Y-m-d' }}"><i class="fas fa-calendar-check"></i> Next 30 days</a>
+                        {% endif %}
+                        <button type="button" data-dialog="dlgProctor" data-proctor="{{ p.dialog }}"><i class="fas fa-pen"></i> Edit details</button>
+                        {% if p.last_sent %}<button type="button" data-history="{% url 'proctorship:proctor_emails' p.id %}"><i class="fas fa-history"></i> Email history</button>{% endif %}
+                        {% if p.is_active %}
+                        <button type="button" data-regenerate="{% url 'proctorship:proctor_regenerate' p.id %}" data-name="{{ p.name }}"><i class="fas fa-sync-alt"></i> New link…</button>
+                        <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:proctor_toggle' p.id %}" class="px-menu-danger"
+                                data-confirm="Deactivate {{ p.name }}?"
+                                data-confirm-text="Their link stops working straight away and they drop out of the availability views. Their saved dates are kept, and you can re-activate them at any time."
+                                data-confirm-go="Deactivate"><i class="fas fa-user-slash"></i> Deactivate</button>
+                        {% elif request.user.is_superuser %}
+                        {# An inactive proctor, deleted for good: superusers only (18 Nov). #}
+                        <button type="submit" form="pxRowForm" formaction="{% url 'proctorship:proctor_delete' p.id %}" class="px-menu-danger"
+                                data-confirm="Delete {{ p.name }} for good?"
+                                data-confirm-text="Their calendar and link emails are deleted with them, and this can't be undone. A proctor who was ever asked on a request can't be deleted: the request keeps its history, so they stay deactivated."
+                                data-confirm-go="Delete for good"><i class="fas fa-trash-alt"></i> Delete for good</button>
+                        {% endif %}
+                    </div>
+                </details>
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="px-empty">
+            <p>No proctors yet.</p>
+            <button type="button" class="px-btn" data-dialog="dlgImport"><i class="fas fa-file-upload"></i> Import the list from Excel</button>
+            <button type="button" class="px-btn px-btn-ghost" data-dialog="dlgProctor" data-proctor-new>Add one by hand</button>
+        </td></tr>
+        {% endfor %}
+        <tr class="px-noresults" hidden><td colspan="4" class="px-empty">No proctors match.</td></tr>
+        </tbody>
+    </table>
+</section>
+
+{# ── Add / edit proctor ── #}
+<dialog id="dlgProctor" class="px-dialog">
+    <form method="post" action="{% url 'proctorship:proctor_save' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="id" value="">
+        <header><h3 data-title-new="Add proctor" data-title-edit="Edit details">Add proctor</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <div class="px-form-grid">
+            <label class="px-field px-span2"><span>Name</span><input name="name" required maxlength="200" placeholder="Dr. First Last"></label>
+            {% if contacts %}<label class="px-field"><span>Email <em>optional until you have it</em></span><input type="email" name="email" maxlength="254"></label>
+            <label class="px-field"><span>Also email <em>optional — copied on every email to them</em></span><input type="email" name="email_cc" maxlength="254"></label>
+            <label class="px-field"><span>Phone <em>optional</em></span><input name="phone" maxlength="50"></label>
+            {% else %}{# The team never sees a proctor's contacts: empty keeps them, typed replaces them. #}
+            <label class="px-field"><span>Email <em>only admins see it — type one to set or replace it</em></span><input type="email" name="email" maxlength="254" placeholder="Hidden"></label>
+            <label class="px-field"><span>Also email <em>only admins see it — copied on every email to them</em></span><input type="email" name="email_cc" maxlength="254" placeholder="Hidden"></label>
+            <label class="px-field"><span>Phone <em>only admins see it — type one to set or replace it</em></span><input name="phone" maxlength="50" placeholder="Hidden"></label>{% endif %}
+            <label class="px-field"><span>Country</span>
+                <select name="country" required><option value="">Choose…</option>{% for code, label in countries %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
+            </label>
+            <label class="px-field"><span>City <em>optional</em></span><input name="city" maxlength="100"></label>
+            <label class="px-field"><span>Hospital <em>optional</em></span><input name="hospital" maxlength="200"></label>
+            <label class="px-field"><span>Specialty <em>optional</em></span><input name="specialty" maxlength="120"></label>
+            <label class="px-field"><span>Role <em>optional</em></span><input name="role" maxlength="100" placeholder="Proctor, Proctor/Speaker"></label>
+            <label class="px-field"><span>Meril contacts <em>optional — Meril team names or emails, comma-separated; they're copied when this proctor is asked and confirmed</em></span><input name="meril_contacts" maxlength="300"></label>
+            <label class="px-field"><span>Native language <em>optional</em></span><input name="native_language" maxlength="100"></label>
+            <label class="px-field"><span>Other languages <em>optional</em></span><input name="other_languages" maxlength="200" placeholder="English, Spanish"></label>
+            <label class="px-field"><span>MATS number <em>optional — on the travel desk's email</em></span><input name="mats_number" maxlength="50"></label>
+            <fieldset class="px-span2 px-checks">
+                <legend>Myval series experience</legend>
+                {% for key, label in series_choices %}<label class="px-check"><input type="checkbox" name="series" value="{{ key }}"> {{ label }}</label>{% endfor %}
+            </fieldset>
+            <fieldset class="px-span2 px-checks">
+                <legend>Expertise <em>shown on the request form's proctor list</em></legend>
+                {% for key, label in expertise_choices %}<label class="px-check"><input type="checkbox" name="expertise" value="{{ key }}"> {{ label }}</label>{% endfor %}
+            </fieldset>
+            <fieldset class="px-span2 px-checks">
+                <legend>Programme roles</legend>
+                {% for key, label in role_choices %}<label class="px-check"><input type="checkbox" name="roles" value="{{ key }}"> {{ label }}</label>{% endfor %}
+            </fieldset>
+            <label class="px-field px-span2"><span>Internal notes <em>never shown to the proctor</em></span><textarea name="notes" rows="2"></textarea></label>
+            <input type="checkbox" name="is_active" checked hidden>
+        </div>
+        <p class="px-dialog-hint">The country decides which public holidays they see.</p>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn">Save</button></footer>
+    </form>
+</dialog>
+
+{# ── Import ── #}
+<dialog id="dlgImport" class="px-dialog px-dialog-sm">
+    <form method="post" action="{% url 'proctorship:proctor_import' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <header><h3>Import proctors</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">An Excel or CSV file with at least a Name column, and each proctor's country. Emails can come later — a proctor is matched by email, or by name until it's there. Anyone already on the list is updated, not duplicated.</p>
+        <label class="px-drop"><i class="fas fa-file-excel"></i><input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <p class="px-dialog-hint"><a href="{% url 'proctorship:proctor_template' %}">Download the template</a></p>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn">Import</button></footer>
+    </form>
+</dialog>
+
+{# ── Send links (one or the selection) ── #}
+<dialog id="dlgEmail" class="px-dialog px-dialog-sm">
+    <div class="px-dialog-body">
+        <header><h3 id="pxEmailTitle">Send link</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text" id="pxEmailText"></p>
+        {% if test_recipient %}<p class="px-dialog-test">Test mode — it goes to {{ test_recipient }}, not to the proctor.</p>{% endif %}
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="button" class="px-btn" id="pxEmailGo">Send</button></footer>
+    </div>
+</dialog>
+
+{# ── New link ── #}
+<dialog id="dlgRegenerate" class="px-dialog px-dialog-sm">
+    <form method="post" action="">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <header><h3>Give <span data-name></span> a new link?</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <p class="px-dialog-text">Use this if their link was forwarded or lost. The current link stops working straight away. Their saved dates stay as they are.</p>
+        <label class="px-check"><input type="checkbox" name="email" value="1" checked> Send them the new link</label>
+        <footer><button type="button" class="px-btn px-btn-ghost" data-close>Cancel</button><button type="submit" class="px-btn px-btn-warn">Create new link</button></footer>
+    </form>
+</dialog>
+
+{# ── Email history ── #}
+<dialog id="dlgHistory" class="px-dialog">
+    <div class="px-dialog-body">
+        <header><h3>Email history</h3><button type="button" class="px-icon-btn" data-close aria-label="Close"><i class="fas fa-times"></i></button></header>
+        <div id="pxHistoryBody" class="px-history"></div>
+    </div>
+</dialog>

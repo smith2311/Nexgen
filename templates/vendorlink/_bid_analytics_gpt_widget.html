@@ -1,0 +1,210 @@
+{% load static %}
+{% comment %}
+The Meril GPT floating drawer. Always included together with
+_bid_analytics_body.html and _bid_analytics_js.html — the JS wires
+#mgpt-composer unconditionally at include time, so omitting this partial while
+including the JS would throw on load.
+Needs: gpt_files, data, total_bids_count, vendor_count, key_findings, and the
+filter keys country / currency / year / q / request_status. Optional:
+mgpt_focus, a request pk that scopes every question to that one request.
+Screens other than Bid Analytics include this through _merilgpt.html, which
+supplies all of it from vendorlink.gpt_drawer.drawer_context.
+
+Styles live in static/vendorlink/css/vendorlink-gpt.css.
+
+The scrim and drawer stay inside .vlx on purpose: every --vlx-* colour is
+declared on .vlx itself, not :root, so outside it the drawer has no opaque
+background at all (the vendor-list modal had the same bug).
+
+Layout contract (do not change without reading the CSS header):
+  header  — flex:none, never scrolls
+  scope   — flex:none, one scrolling row
+  main    — flex:1; min-height:0
+    #mgpt-body is the ONLY scroller; the thread inside it has no height cap
+    #mgpt-hist is an overlay on top of it, not content inside it
+  footer  — flex:none
+
+The empty state (suggestions) lives INSIDE #mgpt-thread, so it is removed with
+the first message instead of squatting under the conversation for ever. JS
+snapshots it at load to restore it on "New".
+{% endcomment %}
+<div class="vlx-gpt-scrim" id="mgpt-scrim" onclick="mgptClose()" hidden></div>
+<aside class="vlx-gpt-drawer" id="mgpt-drawer" role="dialog" aria-labelledby="mgpt-title"
+       data-meril-logo="{% static 'img/Meril-logo-bluebg.jpg' %}" aria-hidden="true" inert>
+    {% comment %}
+    Drag handle for the drawer width. A button so it is focusable and operable
+    from the keyboard — arrow keys resize, Home resets.
+    {% endcomment %}
+    <button type="button" class="vlx-gpt-drawer__grip" data-mgpt="grip"
+            role="separator" aria-orientation="vertical"
+            aria-label="Resize the Meril GPT panel. Use the left and right arrow keys, or Home to reset."
+            title="Drag to resize · double-click to reset"></button>
+
+    <div class="vlx-mg-dropall" aria-hidden="true">
+        <i class="fas fa-file-arrow-up"></i>
+        <span>Drop files to attach</span>
+        <small>up to {{ gpt_files.max_files }} files · {{ gpt_files.max_mb }} MB each</small>
+    </div>
+
+    <header class="vlx-mg-head">
+        <span class="vlx-mg-mark" aria-hidden="true"><img src="{% static 'img/Meril-logo-bluebg.jpg' %}" alt=""></span>
+        <div class="vlx-mg-titles">
+            <h4 id="mgpt-title"><span class="vlx-mg-name">Meril GPT</span> <span class="vlx-mg-badge">AI</span></h4>
+            <p class="vlx-mg-status"><span class="vlx-mg-dot"></span><span id="mgpt-status-text" data-idle="Strategic advisor for Bid Analytics.">Strategic advisor for Bid Analytics.</span></p>
+        </div>
+        <div class="vlx-mg-actions">
+            {% comment %}Recent chats. The list is capped at GptConversation.KEEP_RECENT
+            and anything older is deleted server-side, so this is the whole history.
+            Labels are spans so the container query can drop them at narrow widths.{% endcomment %}
+            <button type="button" class="vlx-mg-headbtn" id="mgpt-hist-btn"
+                    aria-pressed="false" aria-controls="mgpt-hist" title="Recent chats"
+                    onclick="mgptToggleHistory()">
+                <i class="fas fa-clock-rotate-left"></i><span class="vlx-mg-btn-label">Recent</span>
+            </button>
+            <button type="button" class="vlx-mg-headbtn" id="mgpt-new-btn" title="New chat"
+                    onclick="mgptNewChat()">
+                <i class="fas fa-plus"></i><span class="vlx-mg-btn-label">New</span>
+            </button>
+            <button type="button" class="vlx-mg-headbtn" id="mgpt-wide-btn" aria-pressed="false"
+                    title="Widen the panel" onclick="mgptToggleWide()">
+                <i class="fas fa-up-right-and-down-left-from-center"></i><span class="vlx-mg-btn-label">Expand</span>
+            </button>
+            <button type="button" class="vlx-mg-headbtn vlx-mg-headbtn--close" onclick="mgptClose()"
+                    aria-label="Close Meril GPT" title="Close">
+                <i class="fas fa-xmark"></i>
+            </button>
+        </div>
+        <span class="vlx-mg-aurora" aria-hidden="true"></span>
+    </header>
+
+    {% comment %}
+    What the model is reading. These are exactly the filters mgptAsk() sends
+    (country, currency, year, search, status), so the bar is a statement of
+    scope rather than decoration. The "selected" pill appears when RFIs are
+    ticked on the page: only those are sent, and clicking it clears them.
+    {% endcomment %}
+    {# data-focus: set on one-request screens (via _merilgpt.html); mgptAsk sends it as the focus filter. #}
+    <div class="vlx-mg-scope" aria-label="What Meril GPT is reading"
+         data-requests="{{ data|length }}" data-bids="{{ total_bids_count }}"{% if mgpt_focus %} data-focus="{{ mgpt_focus }}"{% endif %}>
+        <span class="vlx-mg-scope-label">Reading</span>
+        <span class="vlx-mg-pill"><b>{{ data|length }}</b> request{{ data|length|pluralize }}</span>
+        <span class="vlx-mg-pill"><b>{{ total_bids_count }}</b> bid{{ total_bids_count|pluralize }}</span>
+        <span class="vlx-mg-pill"><b>{{ vendor_count }}</b> vendor{{ vendor_count|pluralize }}</span>
+        {% if country %}<span class="vlx-mg-pill"><i class="fas fa-location-dot"></i>{{ country }}</span>{% endif %}
+        {% if currency and currency != 'invalid' %}<span class="vlx-mg-pill"><i class="fas fa-coins"></i>{{ currency }}</span>{% endif %}
+        {% if year and year != 'invalid' %}<span class="vlx-mg-pill"><i class="fas fa-calendar"></i>{{ year }}</span>{% endif %}
+        {% if q %}<span class="vlx-mg-pill"><i class="fas fa-magnifying-glass"></i>&ldquo;{{ q }}&rdquo;</span>{% endif %}
+        {% if request_status and request_status != 'all' %}<span class="vlx-mg-pill"><i class="fas fa-filter"></i>{{ request_status|capfirst }}</span>{% endif %}
+        <button type="button" class="vlx-mg-pill vlx-mg-pill--sel" id="mgpt-scope-sel" hidden
+                title="Only the RFIs you ticked are sent to Meril GPT. Click to clear the selection.">
+            <i class="fas fa-check-double"></i><b id="mgpt-scope-sel-n">0</b> selected only <i class="fas fa-xmark"></i>
+        </button>
+    </div>
+
+    <div class="vlx-mg-main">
+        <nav class="vlx-mg-hist" id="mgpt-hist" hidden aria-label="Recent chats">
+            <div class="vlx-mg-hist-head">
+                <span>Recent chats</span>
+                <small id="mgpt-hist-note"></small>
+            </div>
+            <div class="vlx-mg-hist-search">
+                <i class="fas fa-magnifying-glass"></i>
+                <input id="mgpt-hist-q" type="search" placeholder="Search chats" autocomplete="off"
+                       aria-label="Search recent chats">
+            </div>
+            <div class="vlx-mg-hist-list" id="mgpt-hist-list"></div>
+        </nav>
+
+        <div class="vlx-mg-body" id="mgpt-body">
+            <div class="vlx-mg-thread" id="mgpt-thread" aria-live="polite">
+                <div class="vlx-mg-welcome">
+                    <span class="vlx-mg-hero" aria-hidden="true"><img src="{% static 'img/Meril-logo-bluebg.jpg' %}" alt=""></span>
+                    <h3>How can I help with these bids?</h3>
+                    <p>Ask about price, vendor performance, eligibility or risk.</p>
+                    {% if not data %}
+                    <p class="vlx-mg-empty-note">No bids match the current filters, so there is nothing to compare yet. Change the filters, or attach a quotation and ask about that.</p>
+                    {% endif %}
+
+                    <p class="vlx-mg-label">Start with</p>
+                    <div class="vlx-mg-suggs">
+                        <button type="button" class="vlx-mg-sugg" data-mgpt-prompt="Across every open request, suggest the best vendor and say why.">
+                            <span class="vlx-mg-sugg-ic vlx-mg-sugg-ic--gold"><i class="fas fa-trophy"></i></span>
+                            <span class="vlx-mg-sugg-tx"><b>Suggest best vendor</b><small>See the lowest bidder and price gap.</small></span>
+                        </button>
+                        <button type="button" class="vlx-mg-sugg" data-mgpt-prompt="Summarise bid trends across all requests — price spread, currency mix, and which vendors win most.">
+                            <span class="vlx-mg-sugg-ic vlx-mg-sugg-ic--teal"><i class="fas fa-chart-line"></i></span>
+                            <span class="vlx-mg-sugg-tx"><b>Summarise trends</b><small>Review competition and market spread.</small></span>
+                        </button>
+                        <button type="button" class="vlx-mg-sugg" data-mgpt-prompt="Which requests currently have no eligible vendor, and why?">
+                            <span class="vlx-mg-sugg-ic vlx-mg-sugg-ic--red"><i class="fas fa-triangle-exclamation"></i></span>
+                            <span class="vlx-mg-sugg-tx"><b>No eligible vendor?</b><small>Find thin bids and missing rate cards.</small></span>
+                        </button>
+                        <button type="button" class="vlx-mg-sugg" data-mgpt-action="report">
+                            <span class="vlx-mg-sugg-ic"><i class="fas fa-file-lines"></i></span>
+                            <span class="vlx-mg-sugg-tx"><b>Create report</b><small>Build a report from this view.</small></span>
+                        </button>
+                    </div>
+
+                    {% comment %}Built from the filtered bid analytics data.
+                    "info" is the no-data placeholder and is not worth a prompt.{% endcomment %}
+                    {% if key_findings and key_findings.0.kind != 'info' %}
+                    <p class="vlx-mg-label">From your data</p>
+                    <div class="vlx-mg-insights">
+                        {% for f in key_findings|slice:":3" %}{% if f.kind != 'info' %}
+                        <button type="button" class="vlx-mg-insight vlx-mg-insight--{{ f.kind }}"
+                                data-mgpt-prompt="Look into this and tell me what to do next: {{ f.text }}">
+                            <span class="vlx-mg-insight-ic"><i class="fas {{ f.icon }}"></i></span>
+                            <span>{{ f.text }}</span>
+                        </button>
+                        {% endif %}{% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <div class="vlx-mg-attachcard">
+                        <i class="fas fa-file-arrow-up"></i>
+                        <div><b>Bring your own documents.</b> Drop quotations, rate cards or compliance papers anywhere on this panel (up to {{ gpt_files.max_files }} files, {{ gpt_files.max_mb }} MB each) and Meril GPT can extract the figures, compare them with the bids above and flag what is missing.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <button type="button" class="vlx-mg-jump" id="mgpt-jump" hidden>
+            <i class="fas fa-arrow-down"></i> Jump to latest
+        </button>
+    </div>
+
+    <footer class="vlx-mg-foot">
+        {% comment %}Shown only while at least one readable file is attached. Each
+        button drops a ready-made instruction into the box; nothing is sent until
+        the user presses Ask.{% endcomment %}
+        <div class="vlx-mg-fileactions" id="mgpt-fileactions" hidden>
+            <span class="vlx-mg-fa-label">With your file</span>
+            <button type="button" class="vlx-mg-fa" data-mgpt-prompt="Extract every vendor quote from the attached file into a table: vendor, item or service, unit price, quantity, currency, lead time, validity and payment terms. Flag anything missing or unclear."><i class="fas fa-table"></i>Extract bids</button>
+            <button type="button" class="vlx-mg-fa" data-mgpt-prompt="Compare the attached quotation with the bids already received on the open requests. Who is cheaper, and by how much?"><i class="fas fa-scale-balanced"></i>Compare with bids</button>
+            <button type="button" class="vlx-mg-fa" data-mgpt-prompt="Check the attached document against the requirements of the open requests and list what is missing or non-compliant."><i class="fas fa-clipboard-check"></i>Check eligibility</button>
+            <button type="button" class="vlx-mg-fa" data-mgpt-prompt="Find gaps, inconsistencies and price outliers in the attached file, and say which need clarification."><i class="fas fa-triangle-exclamation"></i>Find gaps</button>
+            <button type="button" class="vlx-mg-fa" data-mgpt-prompt="Summarise the commercial terms in the attached file and highlight risks such as penalties, validity, payment and delivery terms."><i class="fas fa-file-contract"></i>Terms &amp; risks</button>
+            <button type="button" class="vlx-mg-fa" data-mgpt-prompt="Draft a short clarification email to the vendor covering the gaps you found in the attached file."><i class="fas fa-envelope"></i>Draft email</button>
+        </div>
+
+        <div class="vlx-mg-composer" id="mgpt-composer">
+            <div class="vlx-mg-tray" id="mgpt-filelist"></div>
+            <textarea id="mgpt-q" class="vlx-mg-input" rows="2"
+                      aria-label="Ask Meril GPT"
+                      placeholder="Ask about these quotes, vendors, risks, or reports..."></textarea>
+            <div class="vlx-mg-bar">
+                <input type="file" id="mgpt-files" multiple accept="{{ gpt_files.accept }}" hidden
+                       onchange="mgptPickFiles(this.files)">
+                <button type="button" class="vlx-mg-attach" id="mgpt-attach-btn"
+                        title="Attach up to {{ gpt_files.max_files }} files, {{ gpt_files.max_mb }} MB each"
+                        onclick="document.getElementById('mgpt-files').click()">
+                    <i class="fas fa-paperclip"></i><span class="vlx-mg-attach-label">Attach</span>
+                </button>
+                <span class="vlx-mg-hint">up to {{ gpt_files.max_files }} files · {{ gpt_files.max_mb }} MB each</span>
+                <button type="button" class="vlx-mg-ask" id="mgpt-btn" onclick="mgptAsk()">
+                    <i class="fas fa-paper-plane"></i><span>Ask</span>
+                </button>
+            </div>
+        </div>
+    </footer>
+</aside>

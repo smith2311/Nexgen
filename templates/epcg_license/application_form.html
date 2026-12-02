@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{% if application %}EPCG License Application — {{ application.indent_no|default:application.pk }}{% else %}New EPCG License Application{% endif %}{% endblock %}
+{% block page_title %}EPCG License Application{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/epcg_license/epcg.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="lm-page">
+
+  <div class="lm-header">
+    <div class="lm-header-inner">
+
+      <a href="{% url 'epcg:applications' %}" class="lp-back">
+        <span class="lp-back-icon"><i class="fas fa-arrow-left"></i></span>
+        EPCG Licenses
+      </a>
+
+      <div class="lm-header-top">
+        <div class="lm-header-title">
+          <h1><i class="fas fa-file-contract"></i>
+            {% if application %}EPCG License Application — {{ application.indent_no|default:application.pk }}{% else %}EPCG License Application{% endif %}
+          </h1>
+          <p>Import · Capital goods, duty saved and export obligation tracking</p>
+        </div>
+        <div class="lm-header-stats">
+          <div class="lm-hstat">
+            <div class="lm-hstat-val" id="statRows">1</div>
+            <div class="lm-hstat-lbl">Machines</div>
+          </div>
+          <div class="lm-hstat">
+            <div class="lm-hstat-val">{% if application %}Saved{% else %}Draft{% endif %}</div>
+            <div class="lm-hstat-lbl">Status</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /.lm-header -->
+
+  <div class="lm-inner">
+
+    {% if messages %}
+      {% for msg in messages %}
+      <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}warn{% endif %}">
+        <i class="fas fa-circle-info"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    <!-- ═══ Required Information ═══════════════════════════════════════ -->
+    <div class="form-block">
+      <div class="form-block-hdr">
+        <i class="fas fa-circle-info"></i> Required Information for Application of EPCG License
+      </div>
+      <div class="form-block-body">
+        <div class="form-grid cols-3">
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-indent_no">Indent No <span class="req">*</span></label>
+            <input class="form-input" type="text" id="hdr-indent_no" data-header="indent_no" value="{{ header.indent_no }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-indent_date">Indent Date</label>
+            <input class="form-input" type="date" id="hdr-indent_date" data-header="indent_date" value="{{ header.indent_date }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-company">Company</label>
+            <select class="form-select" id="hdr-company" data-header="company">
+              <option value="">Select Division</option>
+              {% for c in companies %}
+              <option value="{{ c.pk }}" {% if header.company == c.pk|stringformat:"s" %}selected{% endif %}>
+                {{ c.company_name }}{% if c.acronym %} - {{ c.acronym }}{% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-purchase_order_no">Purchase Order No</label>
+            <input class="form-input" type="text" id="hdr-purchase_order_no" data-header="purchase_order_no" value="{{ header.purchase_order_no }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-purchase_order_date">PO Date</label>
+            <input class="form-input" type="date" id="hdr-purchase_order_date" data-header="purchase_order_date" value="{{ header.purchase_order_date }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-country">Country</label>
+            <input class="form-input" type="text" id="hdr-country" data-header="country" value="{{ header.country }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-proforma_invoice_no">Proforma Invoice (PI) No</label>
+            <input class="form-input" type="text" id="hdr-proforma_invoice_no" data-header="proforma_invoice_no" value="{{ header.proforma_invoice_no }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-proforma_invoice_date">PI Date</label>
+            <input class="form-input" type="date" id="hdr-proforma_invoice_date" data-header="proforma_invoice_date" value="{{ header.proforma_invoice_date }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-expected_delivery_date">Expected Delivery Date</label>
+            <input class="form-input" type="date" id="hdr-expected_delivery_date" data-header="expected_delivery_date" value="{{ header.expected_delivery_date }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-port_name">Port Name</label>
+            <input class="form-input" type="text" id="hdr-port_name" data-header="port_name" value="{{ header.port_name }}">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hdr-port_code">Port Code</label>
+            <input class="form-input" type="text" id="hdr-port_code" data-header="port_code" value="{{ header.port_code }}">
+          </div>
+
+          <div class="form-field span-2">
+            <label class="form-label" for="hdr-supplier_name_address">Name of Supplier &amp; Address</label>
+            <textarea class="form-textarea" rows="3" id="hdr-supplier_name_address" data-header="supplier_name_address">{{ header.supplier_name_address }}</textarea>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ Capital Goods ══════════════════════════════════════════════ -->
+    <div class="form-block" id="grid-machinery">
+      <div class="form-block-hdr">
+        <i class="fas fa-gears"></i> Details of Capital Goods to be Imported (As per Proforma Invoice)
+        <button type="button" class="btn btn-green btn-sm epcg-hdr-btn" data-add-row>
+          <i class="fas fa-plus"></i> Add New Row
+        </button>
+      </div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-machinery"></thead>
+          <tbody id="body-machinery"></tbody>
+        </table>
+      </div>
+      <div class="epcg-note">
+        <i class="fas fa-circle-info"></i>
+        Adding a row here appends a matching row to every grid below — row <strong>n</strong> of each
+        grid describes the same machine.
+      </div>
+    </div>
+
+    <!-- ═══ Additional Information A ═══════════════════════════════════ -->
+    <div class="form-block" id="grid-infoA">
+      <div class="form-block-hdr"><i class="fas fa-list-check"></i> Additional Information A</div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-infoA"></thead>
+          <tbody id="body-infoA"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ═══ Additional Information B ═══════════════════════════════════ -->
+    <div class="form-block" id="grid-infoB">
+      <div class="form-block-hdr"><i class="fas fa-industry"></i> Additional Information B</div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-infoB"></thead>
+          <tbody id="body-infoB"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ═══ Additional Information C ═══════════════════════════════════ -->
+    <div class="form-block" id="grid-infoC">
+      <div class="form-block-hdr">
+        <i class="fas fa-calculator"></i> Additional Information C
+        <span class="epcg-hdr-hint">Freight, insurance, duty saved and export obligation — computed as you type</span>
+      </div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-infoC"></thead>
+          <tbody id="body-infoC"></tbody>
+          <tfoot id="foot-infoC"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- ═══ Part II ════════════════════════════════════════════════════ -->
+    <div class="form-block" id="grid-part2">
+      <div class="form-block-hdr">
+        <i class="fas fa-file-invoice-dollar"></i> Part II
+        <span class="epcg-hdr-hint">Licence, BoE and actual duty saved</span>
+      </div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-part2"></thead>
+          <tbody id="body-part2"></tbody>
+          <tfoot id="foot-part2"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- ═══ Part III ═══════════════════════════════════════════════════ -->
+    <div class="form-block" id="grid-part3">
+      <div class="form-block-hdr">
+        <i class="fas fa-ship"></i> Part III
+        <span class="epcg-hdr-hint">Exports, BRC realisation and EODC</span>
+      </div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-part3"></thead>
+          <tbody id="body-part3"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ═══ Part IV ════════════════════════════════════════════════════ -->
+    <div class="form-block" id="grid-part4">
+      <div class="form-block-hdr">
+        <i class="fas fa-building-columns"></i> Part IV
+        <span class="epcg-hdr-hint">Bank guarantee &amp; closure tracking</span>
+      </div>
+      <div class="epcg-scroll">
+        <table class="epcg-grid">
+          <thead id="head-part4"></thead>
+          <tbody id="body-part4"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="epcg-actions">
+      <button type="button" class="btn btn-green" data-add-row>
+        <i class="fas fa-plus"></i> Add New Row
+      </button>
+      <a href="{% url 'epcg:applications' %}" class="btn btn-ghost">Cancel</a>
+      <button type="button" class="btn btn-navy btn-lg" id="btnSave">
+        <i class="fas fa-floppy-disk"></i> Save
+      </button>
+    </div>
+
+  </div><!-- /.lm-inner -->
+
+  <div class="lm-toast" id="lmToast"><i class="fas fa-check-circle"></i><span class="toast-msg"></span></div>
+</div><!-- /.lm-page -->
+
+{{ grids|json_script:"epcg-grids" }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+window.EPCG_CONFIG = {
+  saveUrl:       "{{ save_url }}",
+  csrfToken:     "{{ csrf_token }}",
+  applicationId: {% if application %}{{ application.pk }}{% else %}null{% endif %},
+};
+</script>
+<script src="{% static 'js/epcg_license/epcg.js' %}"></script>
+{% endblock %}

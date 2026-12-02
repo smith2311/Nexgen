@@ -1,0 +1,743 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vendor Registration — Meril VendorLink</title>
+{% comment %}
+Public self-registration for external vendors: one form, four numbered
+sections. Any real mailbox is accepted (Gmail, Outlook, company mail) but must
+be confirmed with a one-time code before submit; vendor_register re-checks
+that server-side. Approval, the directory listing and the portal login are
+granted by the SCM team afterwards, so none of that is asked for here.
+{% endcomment %}
+<link rel="stylesheet" href="{% static 'css/google-fonts.css' %}">
+<link rel="stylesheet" href="{% static 'css/font-awesome.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendorlink/css/vendorlink-ds.css' %}">
+<link rel="stylesheet" href="{% static 'vendorlink/css/vl-geoselect.css' %}">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { background: #F6F8FB; }
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+
+/* top bar */
+.vr-topbar {
+    background: #000618; height: 62px; padding: 0 32px;
+    display: flex; align-items: center; gap: 14px;
+}
+.vr-topbar img { height: 38px; width: auto; border-radius: 8px; display: block; }
+.vr-topbar-divider { width: 1px; height: 32px; background: rgba(255,255,255,.25); }
+.vr-topbar-title { color: #fff; font-size: 1.05rem; font-weight: 600; line-height: 1.2; }
+.vr-topbar-sub { color: rgba(255,255,255,.65); font-size: .78rem; }
+.vr-topbar-link {
+    margin-left: auto; color: #fff; text-decoration: none; white-space: nowrap;
+    font-size: .82rem; font-weight: 500;
+    padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28);
+}
+.vr-topbar-link:hover { background: rgba(255,255,255,.1); }
+
+/* page */
+.vlx.vr-page { min-height: calc(100vh - 62px); }
+.vr-shell { max-width: 860px; margin: 0 auto; padding: 40px 20px 72px; }
+
+.vr-hero { margin-bottom: 24px; }
+.vr-eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--vlx-secondary);
+}
+.vr-title {
+    margin-top: 10px; font-size: 30px; line-height: 38px; font-weight: 700;
+    letter-spacing: -.02em; color: var(--vlx-primary);
+}
+.vr-lead { margin-top: 8px; font-size: 15px; line-height: 24px; color: var(--vlx-on-surface-variant); max-width: 640px; }
+.vr-flow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.vr-flow span {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: var(--vlx-surface); border: 1px solid var(--vlx-divider);
+    font-size: 13px; font-weight: 500; color: var(--vlx-on-surface);
+}
+.vr-flow b {
+    width: 20px; height: 20px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--vlx-brand-tint); color: var(--vlx-secondary); font-size: 11px;
+}
+.vr-flow i { color: var(--vlx-ink-300); font-size: 11px; }
+
+/* form card + sections */
+.vr-card {
+    background: var(--vlx-surface); border: 1px solid var(--vlx-divider);
+    border-radius: var(--vlx-r-lg); box-shadow: var(--vlx-sh-1); overflow: hidden;
+}
+.vr-section { padding: 28px 32px; border-bottom: 1px solid var(--vlx-divider); }
+.vr-section-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; }
+.vr-section-num {
+    width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--vlx-primary); color: #fff; font-size: 14px; font-weight: 700;
+}
+.vr-section-title { font-size: 17px; line-height: 24px; font-weight: 600; color: var(--vlx-primary); }
+.vr-section-sub { font-size: 13px; line-height: 20px; color: var(--vlx-on-surface-variant); margin-top: 2px; }
+.vr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; }
+.vr-full { grid-column: 1 / -1; }
+.vlx .errorlist { list-style: none; font-size: 12px; font-weight: 600; color: var(--vlx-danger); margin-top: 4px; }
+
+/* email + one-time code */
+.vr-email-row { display: flex; gap: 8px; align-items: stretch; }
+.vr-email-row .vm-input { flex: 1; min-width: 0; }
+.vr-email-row .vlx-btn { height: 40px; }
+.vr-verified { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--vlx-success); }
+.vr-link {
+    background: none; border: 0; padding: 0; font: inherit; font-weight: 600;
+    color: var(--vlx-secondary); cursor: pointer; text-decoration: underline;
+}
+.vr-link:disabled { color: var(--vlx-ink-300); cursor: default; text-decoration: none; }
+.vr-otp-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.vlx input.vm-input.vr-otp-input {
+    width: 150px; flex: 0 0 auto; text-align: center;
+    letter-spacing: .35em; font-family: var(--vlx-mono); font-weight: 600;
+}
+
+/* capability cards */
+.vr-caps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.vr-cap {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; border-radius: var(--vlx-r-md);
+    border: 1px solid #CBD5E1; background: var(--vlx-surface);
+    cursor: pointer; user-select: none;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.vr-cap:hover { border-color: var(--vlx-secondary); }
+.vr-cap input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.vr-cap-icon {
+    width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--vlx-surface-container-low); color: var(--vlx-secondary); font-size: 15px;
+}
+.vr-cap-label { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--vlx-on-surface); }
+.vr-cap-check {
+    width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1.5px solid #CBD5E1; color: transparent; font-size: 11px;
+    transition: background .15s, border-color .15s;
+}
+.vr-cap:has(input:checked) { border-color: var(--vlx-secondary); background: var(--vlx-surface-bright); box-shadow: 0 0 0 1px var(--vlx-secondary) inset; }
+.vr-cap input:checked ~ .vr-cap-check { background: var(--vlx-secondary); border-color: var(--vlx-secondary); color: #fff; }
+.vr-cap input:focus-visible ~ .vr-cap-check { box-shadow: 0 0 0 3px rgba(0,97,166,.25); }
+.vr-caps-count { font-size: 12px; font-weight: 600; color: var(--vlx-on-surface-variant); margin-top: 12px; }
+
+/* security check (Cloudflare Turnstile) */
+.vr-turnstile { margin-top: 10px; min-height: 65px; }
+
+/* footer */
+.vr-foot {
+    display: flex; align-items: center; gap: 12px;
+    padding: 20px 32px; background: var(--vlx-surface-bright);
+}
+.vr-foot-note {
+    margin-right: auto; display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; line-height: 18px; color: var(--vlx-on-surface-variant);
+}
+.vr-foot-note i { color: var(--vlx-secondary); }
+
+@media (max-width: 640px) {
+    .vr-topbar { padding: 0 16px; }
+    .vr-topbar-sub { display: none; }
+    .vr-shell { padding: 24px 12px 48px; }
+    .vr-title { font-size: 24px; line-height: 32px; }
+    .vr-section, .vr-foot { padding: 22px 18px; }
+    .vr-grid, .vr-caps { grid-template-columns: 1fr; }
+    .vr-foot { flex-wrap: wrap; }
+    .vr-foot-note { flex-basis: 100%; }
+    .vr-foot .vlx-btn { flex: 1; }
+}
+ .vr-poc-row{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr auto;gap:8px;align-items:center;padding:10px;border:1px solid #dce7f2;border-radius:10px;background:#fbfcfe}.vr-poc-row .vlx-btn{padding:9px 10px}.vr-poc-row input{min-width:0}@media(max-width:900px){.vr-poc-row{grid-template-columns:1fr 1fr}.vr-poc-row button{grid-column:2;justify-self:end}}
+</style>
+</head>
+<body>
+
+<header class="vr-topbar">
+    <img src="{% static 'img/Meril-logo-bluebg.jpg' %}" alt="Meril">
+    <span class="vr-topbar-divider"></span>
+    <div>
+        <div class="vr-topbar-title">VendorLink</div>
+        <div class="vr-topbar-sub">Vendor Registration</div>
+    </div>
+    <a class="vr-topbar-link" href="{% url 'login' %}?login=password">
+        <i class="fas fa-right-to-bracket"></i>&nbsp; Already registered? Sign in
+    </a>
+</header>
+
+<div class="vlx vr-page">
+<div class="vr-shell">
+
+    <div class="vr-hero">
+        <span class="vr-eyebrow"><i class="fas fa-handshake"></i> Vendor Registration</span>
+        <h1 class="vr-title">Become a Meril logistics partner</h1>
+        <p class="vr-lead">Tell us about your company and the services you provide. Our SCM team reviews every application and emails your portal login once you're approved.</p>
+        <div class="vr-flow">
+            <span><b>1</b> Fill in this form</span><i class="fas fa-chevron-right"></i>
+            <span><b>2</b> SCM team reviews</span><i class="fas fa-chevron-right"></i>
+            <span><b>3</b> Login details emailed</span>
+        </div>
+    </div>
+
+    <form method="post" action="{% url 'vendorlink:vendor_register' %}" class="vr-card" novalidate
+          id="vrForm"
+          data-busy-loader="Submitting your registration…"
+          data-busy-note="Sending your application to the Meril SCM team.">
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+        <div class="vr-section" style="padding-bottom:0;border-bottom:0;">
+            <div class="vlx-alert vlx-alert--error"><i class="fas fa-circle-exclamation"></i><div>{{ form.non_field_errors }}</div></div>
+        </div>
+        {% endif %}
+
+        <!-- 1 · Company -->
+        <section class="vr-section">
+            <div class="vr-section-head">
+                <span class="vr-section-num">1</span>
+                <div>
+                    <h2 class="vr-section-title">Company details</h2>
+                    <p class="vr-section-sub">Your registered company name and where you operate from.</p>
+                </div>
+            </div>
+            <div class="vr-grid">
+                <div class="vlx-field vr-full">
+                    <label class="vlx-label" for="id_vendor_name">Company Name <span class="vlx-req">*</span></label>
+                    {{ form.vendor_name }}
+                    {{ form.vendor_name.errors }}
+                </div>
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_continent">Continent</label>
+                    {{ form.continent }}
+                    {{ form.continent.errors }}
+                    <span class="vlx-hint">Narrows the country list.</span>
+                </div>
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_country">Country <span class="vlx-req">*</span></label>
+                    {{ form.country }}
+                    {{ form.country.errors }}
+                </div>
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_state">State / Region</label>
+                    {{ form.state }}
+                    {{ form.state.errors }}
+                </div>
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_city">City</label>
+                    {{ form.city }}
+                    {{ form.city.errors }}
+                </div>
+                <div class="vlx-field vr-full">
+                    <label class="vlx-label" for="id_warehouse_location">Warehouse Location</label>
+                    {{ form.warehouse_location }}
+                    {{ form.warehouse_location.errors }}
+                </div>
+            </div>
+        </section>
+
+        <!-- 2 · Contact -->
+        <section class="vr-section">
+            <div class="vr-section-head">
+                <span class="vr-section-num">2</span>
+                <div>
+                    <h2 class="vr-section-title">Contact details</h2>
+                    <p class="vr-section-sub">Who we should reach about this application. Your login is sent to this email.</p>
+                </div>
+            </div>
+            <div class="vr-grid">
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_contact_person">Contact Person <span class="vlx-req">*</span></label>
+                    {{ form.contact_person }}
+                    {{ form.contact_person.errors }}
+                </div>
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_email">Email <span class="vlx-req">*</span></label>
+                    <div class="vr-email-row">
+                        <input type="email" name="email" id="id_email" class="vm-input"
+                               maxlength="254" autocomplete="email"
+                               placeholder="e.g. name@gmail.com"
+                               value="{% if otp_verified_email %}{{ otp_verified_email }}{% else %}{{ form.email.value|default:'' }}{% endif %}"
+                               {% if otp_verified_email %}readonly{% endif %}>
+                        <button type="button" class="vlx-btn vlx-btn--outline" id="vrSendOtp"
+                                {% if otp_verified_email %}hidden{% endif %}>
+                            <i class="fas fa-paper-plane"></i> Verify
+                        </button>
+                    </div>
+                    <span class="vr-verified" id="vrVerified" {% if not otp_verified_email %}hidden{% endif %}>
+                        <i class="fas fa-circle-check"></i> Email verified
+                        <button type="button" class="vr-link" id="vrChangeEmail">Change</button>
+                    </span>
+                    <span class="vlx-hint" id="vrEmailHint" {% if otp_verified_email %}hidden{% endif %}>Any email you check regularly (Gmail, Outlook, company mail…) — we send a 6-digit code to confirm it.</span>
+                    {% if not otp_verified_email %}
+                    {% if turnstile_site_key %}
+                    <div class="cf-turnstile vr-turnstile" id="vrTurnstile" data-sitekey="{{ turnstile_site_key }}"
+                         data-action="vendor-register" data-theme="light"></div>
+                    {% else %}
+                    <div class="vl-err-msg" id="vrTurnstileMissing">Email verification is unavailable right now. Please try again later or contact scm.digitalsupport@merillife.com.</div>
+                    {% endif %}
+                    {% endif %}
+                    <div class="vl-err-msg" id="vrEmailErr" hidden></div>
+                    {{ form.email.errors }}
+                </div>
+
+                <div class="vlx-field vr-full" id="vrOtpPanel" hidden>
+                    <div class="vlx-alert vlx-alert--info">
+                        <i class="fas fa-envelope-open-text"></i>
+                        <div style="flex:1;min-width:0;">
+                            <div>Enter the 6-digit code we sent to <strong id="vrOtpEmail"></strong>. It is valid for 10 minutes — check your spam folder if it hasn't arrived.</div>
+                            <div class="vr-otp-row">
+                                <input type="text" id="vrOtpCode" class="vm-input vr-otp-input"
+                                       maxlength="6" inputmode="numeric" autocomplete="one-time-code"
+                                       placeholder="••••••" aria-label="Verification code">
+                                <button type="button" class="vlx-btn vlx-btn--primary vlx-btn--sm" id="vrVerifyOtp">
+                                    <i class="fas fa-check"></i> Confirm code
+                                </button>
+                                <button type="button" class="vr-link" id="vrResend" disabled>
+                                    Resend code in <span id="vrCountdown">60</span>s
+                                </button>
+                            </div>
+                            <div class="vl-err-msg" id="vrOtpErr" hidden></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_mobile">Mobile</label>
+                    {{ form.mobile }}
+                    {{ form.mobile.errors }}
+                </div>
+                <div class="vlx-field">
+                    <label class="vlx-label" for="id_website">Website</label>
+                    {{ form.website }}
+                    {{ form.website.errors }}
+                </div>
+            </div>
+        </section>
+
+        <!-- 3 · Departmental contacts -->
+        <section class="vr-section">
+            <div class="vr-section-head">
+                <span class="vr-section-num">3</span>
+                <div><h2 class="vr-section-title">Departmental Points of Contact</h2><p class="vr-section-sub">Add the people Meril should contact for each function. All contacts stay under one vendor profile.</p></div>
+            </div>
+            <div id="vrPocRows" style="display:grid;gap:10px;">
+                <div class="vr-poc-row" data-poc-row>
+                    <input class="vm-input" name="poc_name" placeholder="Name (e.g. Peter Karlen)">
+                    <input class="vm-input" name="poc_department" placeholder="Department / role (e.g. Finance Head)">
+                    <input class="vm-input" name="poc_designation" placeholder="Designation (e.g. Head / Manager)">
+                    <input class="vm-input" type="email" name="poc_email" placeholder="Email">
+                    <input class="vm-input" name="poc_phone" placeholder="Phone (optional)">
+                    <button type="button" class="vlx-btn vlx-btn--outline vlx-btn--sm" data-poc-remove disabled aria-label="Remove contact"><i class="fas fa-trash"></i></button>
+                </div>
+            </div>
+            <button type="button" class="vlx-btn vlx-btn--outline vlx-btn--sm" id="vrAddPoc" style="margin-top:10px;"><i class="fas fa-plus"></i> Add another department contact</button>
+        </section>
+
+        <!-- 4 · Capabilities -->
+        <section class="vr-section">
+            <div class="vr-section-head">
+                <span class="vr-section-num">4</span>
+                <div>
+                    <h2 class="vr-section-title">Services &amp; capabilities</h2>
+                    <p class="vr-section-sub">Select everything your company can offer.</p>
+                </div>
+            </div>
+            <div class="vr-caps" id="vrCaps">
+                {% for row in form.capability_choices %}
+                <label class="vr-cap">
+                    <input type="checkbox" name="capabilities" value="{{ row.capability.pk }}" {% if row.checked %}checked{% endif %}>
+                    <span class="vr-cap-icon"><i class="fas {{ row.capability.icon|default:'fa-circle-check' }}"></i></span>
+                    <span class="vr-cap-label">{{ row.capability.label }}</span>
+                    <span class="vr-cap-check"><i class="fas fa-check"></i></span>
+                </label>
+                {% empty %}
+                <p class="vlx-hint">No capabilities are being collected at the moment — submit and the SCM team will confirm your services during review.</p>
+                {% endfor %}
+            </div>
+            <div class="vr-caps-count" id="vrCapsCount" hidden></div>
+            {{ form.capabilities.errors }}
+        </section>
+
+        <div class="vr-foot">
+            <span class="vr-foot-note"><i class="fas fa-lock"></i> Reviewed by the Meril SCM team and kept confidential.</span>
+            <a href="{% url 'login' %}" class="vlx-btn vlx-btn--outline">Cancel</a>
+            <button type="submit" class="vlx-btn vlx-btn--primary"><i class="fas fa-paper-plane"></i> Submit Registration</button>
+        </div>
+    </form>
+
+</div>
+</div>
+
+<script>
+(function () {
+    var caps = document.querySelectorAll('#vrCaps input[name="capabilities"]');
+    var out = document.getElementById('vrCapsCount');
+    if (!caps.length || !out) return;
+    function update() {
+        var n = Array.prototype.filter.call(caps, function (c) { return c.checked; }).length;
+        out.textContent = n + ' of ' + caps.length + ' selected';
+        out.hidden = !n;
+    }
+    Array.prototype.forEach.call(caps, function (c) { c.addEventListener('change', update); });
+    update();
+}());
+/* Departmental POCs stay as rows under one company registration. */
+(function () {
+    var list = document.getElementById('vrPocRows');
+    var add = document.getElementById('vrAddPoc');
+    if (!list || !add) return;
+    function wire(row) {
+        var remove = row.querySelector('[data-poc-remove]');
+        remove.addEventListener('click', function () { row.remove(); update(); });
+    }
+    function update() {
+        var rows = list.querySelectorAll('[data-poc-row]');
+        rows.forEach(function (row, i) { row.querySelector('[data-poc-remove]').disabled = rows.length === 1; });
+    }
+    wire(list.querySelector('[data-poc-row]'));
+    add.addEventListener('click', function () {
+        var row = list.querySelector('[data-poc-row]').cloneNode(true);
+        row.querySelectorAll('input').forEach(function (input) { input.value = ''; });
+        list.appendChild(row); wire(row); update();
+    });
+}());
+</script>
+{% include "vendorlink/_continent_map.html" %}
+{% include "vendorlink/_ai_loader_assets.html" %}
+{% if turnstile_site_key and not otp_verified_email %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+<script src="{% static 'vendorlink/js/vl-busy.js' %}"></script>
+<script src="{% static 'vendorlink/js/vl-geoselect.js' %}"></script>
+<script>
+(function () {
+    var isoMap   = {{ country_iso_map|safe }};
+    var dialMap  = {{ country_dial_map|safe }};
+    var cityApi  = '{% url "vendorlink:api_cities" %}';
+    var citySelect = new VlCitySelect(
+        document.getElementById('id_city'), cityApi);
+    var phoneAutofill = new VlPhoneAutofill(document.getElementById('id_mobile'));
+    new VlCountrySelect(
+        document.getElementById('id_country'), isoMap,
+        function (name, iso) {
+            citySelect.loadCities(iso, false);
+            phoneAutofill.apply(dialMap[name]);
+        });
+    (function () {
+        var sel = document.getElementById('id_country');
+        if (sel && sel.value) {
+            var iso = isoMap[sel.value];
+            if (iso) citySelect.loadCities(iso, true);
+        }
+    }());
+}());
+</script>
+<script>
+(function () {
+    'use strict';
+
+    function $(id) { return document.getElementById(id); }
+
+    var form       = $('vrForm');
+    var csrf       = form.querySelector('input[name="csrfmiddlewaretoken"]').value;
+    var emailInput = $('id_email');
+    var sendBtn    = $('vrSendOtp');
+    var EMAIL_RE   = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    var PHONE_RE   = /^[\d\+\-\(\)\s\.]{7,25}$/;
+    var URLS = {
+        send:    "{% url 'vendorlink:send_otp' %}",
+        verify:  "{% url 'vendorlink:verify_otp' %}"
+    };
+
+    function turnstileToken() {
+        var field = form.querySelector('[name="cf-turnstile-response"]');
+        return field ? field.value : '';
+    }
+    function resetTurnstile() {
+        // A Turnstile token is single-use: every send needs a fresh one.
+        if (window.turnstile && $('vrTurnstile')) { window.turnstile.reset('#vrTurnstile'); }
+    }
+
+    var verifiedFor = {{ otp_verified_email|yesno:"true,false" }} ? emailInput.value.trim().toLowerCase() : '';
+    var pendingFor  = '';
+    var countdown   = null;
+
+    function post(url, data) {
+        return fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams(data).toString()
+        }).then(function (r) { return r.json(); });
+    }
+
+    /* ── Validation helpers (same behaviour as the admin Add Vendor form) ── */
+    function showErr(el, msg) {
+        el.classList.add('vl-error');
+        el.classList.remove('vl-ok');
+        var id = 'vlerr_' + el.id;
+        var existing = document.getElementById(id);
+        if (!existing) {
+            existing = document.createElement('div');
+            existing.className = 'vl-err-msg';
+            existing.id = id;
+            el.parentNode.insertBefore(existing, el.nextSibling);
+        }
+        existing.textContent = '⚠ ' + msg;
+        existing.style.display = 'flex';
+    }
+    function clearErr(el) {
+        el.classList.remove('vl-error');
+        el.classList.add('vl-ok');
+        var e = document.getElementById('vlerr_' + el.id);
+        if (e) e.style.display = 'none';
+    }
+    function clearAll(el) {
+        el.classList.remove('vl-error', 'vl-ok');
+        var e = document.getElementById('vlerr_' + el.id);
+        if (e) e.style.display = 'none';
+    }
+
+    /* ── Character counters ── */
+    [
+        { id: 'id_vendor_name',        max: 200 },
+        { id: 'id_state',              max: 120 },
+        { id: 'id_city',               max: 120 },
+        { id: 'id_warehouse_location', max: 300 },
+        { id: 'id_contact_person',     max: 150 },
+        { id: 'id_mobile',             max: 25  }
+    ].forEach(function (cfg) {
+        var el = document.getElementById(cfg.id);
+        if (!el) return;
+        var counter = document.createElement('div');
+        counter.className = 'vl-char-counter';
+        el.parentNode.appendChild(counter);
+        function update() {
+            var rem = cfg.max - el.value.length;
+            counter.textContent = el.value.length + ' / ' + cfg.max;
+            counter.className = 'vl-char-counter' + (rem <= 0 ? ' vl-over' : rem <= Math.ceil(cfg.max * 0.1) ? ' vl-near' : '');
+        }
+        el.addEventListener('input', update);
+        update();
+    });
+
+    /* ── Per-field rules ── */
+    var RULES = {
+        id_vendor_name: function (v) {
+            if (!v.trim()) return 'Vendor name is required.';
+            if (v.length > 200) return 'Vendor name must be 200 characters or fewer.';
+        },
+        id_country: function (v) {
+            if (!v || !v.trim()) return 'Please select your country.';
+        },
+        id_state: function (v) {
+            if (v.length > 120) return 'State must be 120 characters or fewer.';
+        },
+        id_city: function (v) {
+            if (v.length > 120) return 'City must be 120 characters or fewer.';
+        },
+        id_warehouse_location: function (v) {
+            if (v.length > 300) return 'Warehouse location must be 300 characters or fewer.';
+        },
+        id_contact_person: function (v) {
+            if (!v.trim()) return 'Contact person is required.';
+            if (v.length > 150) return 'Contact name must be 150 characters or fewer.';
+        },
+        id_mobile: function (v) {
+            if (v && !PHONE_RE.test(v)) return 'Digits, +, -, (, ), spaces only (7–25 chars).';
+        },
+        id_website: function (v) {
+            if (v) {
+                var url = v.indexOf('http') === 0 ? v : 'https://' + v;
+                try { var h = new URL(url).hostname; if (h.indexOf('.') === -1) return 'Enter a valid URL (e.g. https://yourcompany.com).'; }
+                catch (e) { return 'Enter a valid URL (e.g. https://yourcompany.com).'; }
+            }
+        }
+    };
+
+    function validateField(el) {
+        if (!RULES[el.id]) { clearAll(el); return true; }
+        var err = RULES[el.id](el.value);
+        if (err) { showErr(el, err); return false; }
+        clearErr(el);
+        return true;
+    }
+
+    Object.keys(RULES).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('blur', function () { validateField(el); });
+        el.addEventListener('input', function () {
+            if (el.classList.contains('vl-error')) validateField(el);
+        });
+    });
+
+    /* ── Email verification ── */
+    function emailError(msg, suggestion) {
+        var box = $('vrEmailErr');
+        box.textContent = '⚠ ' + msg;
+        if (suggestion) {
+            var use = document.createElement('button');
+            use.type = 'button';
+            use.className = 'vr-link';
+            use.style.marginLeft = '6px';
+            use.textContent = 'Use ' + suggestion;
+            use.addEventListener('click', function () {
+                emailInput.value = suggestion;
+                clearEmailError();
+                emailInput.focus();
+            });
+            box.appendChild(use);
+        }
+        box.hidden = false;
+        emailInput.classList.add('vl-error');
+        emailInput.classList.remove('vl-ok');
+    }
+    function clearEmailError() {
+        $('vrEmailErr').hidden = true;
+        emailInput.classList.remove('vl-error');
+    }
+    function otpError(msg) {
+        var box = $('vrOtpErr');
+        box.textContent = msg ? '⚠ ' + msg : '';
+        box.hidden = !msg;
+    }
+
+    function setVerified(email) {
+        verifiedFor = email;
+        pendingFor = '';
+        var on = !!email;
+        emailInput.readOnly = on;
+        sendBtn.hidden = on;
+        $('vrVerified').hidden = !on;
+        $('vrEmailHint').hidden = on;
+        $('vrOtpPanel').hidden = true;
+        emailInput.classList.toggle('vl-ok', on);
+        if (on) clearEmailError();
+        clearInterval(countdown);
+    }
+
+    function startCountdown() {
+        var secs = 60;
+        var resend = $('vrResend');
+        clearInterval(countdown);
+        resend.disabled = true;
+        resend.innerHTML = 'Resend code in <span id="vrCountdown">60</span>s';
+        countdown = setInterval(function () {
+            secs -= 1;
+            var c = $('vrCountdown');
+            if (c) c.textContent = secs;
+            if (secs <= 0) {
+                clearInterval(countdown);
+                resend.disabled = false;
+                resend.textContent = 'Resend code';
+            }
+        }, 1000);
+    }
+
+    function sendCode() {
+        var email = emailInput.value.trim().toLowerCase();
+        clearEmailError();
+        if (!email) { emailError('Enter your email address.'); return; }
+        if (!EMAIL_RE.test(email)) { emailError('Enter a valid email address (e.g. name@gmail.com).'); return; }
+        var token = turnstileToken();
+        if (!token) {
+            emailError('Complete the security check below the email field, then click Verify.');
+            return;
+        }
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending…';
+        post(URLS.send, { email: email, 'cf-turnstile-response': token }).then(function (d) {
+            if (d.ok) {
+                pendingFor = email;
+                $('vrOtpEmail').textContent = email;
+                $('vrOtpPanel').hidden = false;
+                $('vrOtpCode').value = '';
+                otpError('');
+                startCountdown();
+                $('vrOtpCode').focus();
+            } else {
+                emailError(d.error || 'Could not send the code. Please try again.', d.suggestion);
+            }
+        }).catch(function () {
+            emailError('Network error — please try again.');
+        }).then(function () {
+            resetTurnstile();
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Verify';
+        });
+    }
+
+    function confirmCode() {
+        var code = $('vrOtpCode').value.trim();
+        if (!/^\d{6}$/.test(code)) { otpError('Enter the 6-digit code from the email.'); return; }
+        var btn = $('vrVerifyOtp');
+        btn.disabled = true;
+        post(URLS.verify, { code: code }).then(function (d) {
+            if (d.ok) {
+                setVerified(pendingFor);
+            } else {
+                otpError(d.error || 'Incorrect code.');
+            }
+        }).catch(function () {
+            otpError('Network error — please try again.');
+        }).then(function () { btn.disabled = false; });
+    }
+
+    sendBtn.addEventListener('click', sendCode);
+    $('vrResend').addEventListener('click', sendCode);
+    $('vrVerifyOtp').addEventListener('click', confirmCode);
+    $('vrChangeEmail').addEventListener('click', function () {
+        setVerified('');
+        emailInput.classList.remove('vl-ok');
+        emailInput.focus();
+        emailInput.select();
+    });
+    $('vrOtpCode').addEventListener('input', function () {
+        this.value = this.value.replace(/\D/g, '').slice(0, 6);
+        otpError('');
+    });
+    $('vrOtpCode').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); confirmCode(); }
+    });
+    emailInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !verifiedFor) { e.preventDefault(); sendCode(); }
+    });
+    emailInput.addEventListener('input', function () {
+        clearEmailError();
+        if (pendingFor && emailInput.value.trim().toLowerCase() !== pendingFor) {
+            pendingFor = '';
+            $('vrOtpPanel').hidden = true;
+            clearInterval(countdown);
+        }
+    });
+
+    /* ── Submit guard ── */
+    form.addEventListener('submit', function (e) {
+        var ok = true;
+        Object.keys(RULES).forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el && !validateField(el)) ok = false;
+        });
+        var email = emailInput.value.trim().toLowerCase();
+        if (!verifiedFor || email !== verifiedFor) {
+            ok = false;
+            emailError(verifiedFor
+                ? 'The email changed — verify the new address before submitting.'
+                : 'Verify your email address before submitting: click Verify and enter the code we send.');
+        }
+        if (!ok) {
+            e.preventDefault();
+            e.stopPropagation();
+            var first = form.querySelector('.vl-error');
+            if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    });
+})();
+</script>
+</body>
+</html>

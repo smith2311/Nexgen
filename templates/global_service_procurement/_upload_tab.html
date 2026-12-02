@@ -1,0 +1,177 @@
+{% comment %}
+The Bulk Upload tab, shared by all three uploads in this module.
+
+Identical in structure to the Grocery masters' upload tab — the same
+.upload-layout, .upload-zone, .schema-table and .form-submit-block from the
+shared data_table component — with two differences the specification asks for:
+
+  * "Download Template" emits a real .xlsx carrying the exact headers, not a
+    sample CSV. The whole point of the template is that a file built from it
+    passes header validation, and only an Excel file can do that here.
+  * a persistent error box, because "Missing column: Coll. No." is a list the
+    user has to act on and a toast that vanishes is no use for that.
+
+Caller supplies: template_url, noun, sheet_name, and optionally
+require_coll_no — set on the Domestic register, whose Coll. No. column is
+compulsory and is checked against the User Master. The Upload Notes below say
+so on the screen rather than leaving the uploader to discover it row by row in
+the preview.
+{% endcomment %}
+
+<div class="section-hdr fi fi-1">
+  <h2>Bulk Upload — {{ noun }}</h2>
+</div>
+
+<div class="upload-layout">
+
+  <!-- Left: drop zone, errors, schema -->
+  <div>
+
+    <div class="alert-banner error" id="gspUploadError" hidden></div>
+
+    <!-- Chosen-file state -->
+    <div id="fileSelectedRow" class="file-selected" style="display:none">
+      <i class="fas fa-file-excel"></i>
+      <div>
+        <div class="file-selected-name" id="fileSelectedName">file.xlsx</div>
+        <div class="file-selected-size" id="fileSelectedSize">—</div>
+      </div>
+      <button class="file-selected-clear" onclick="clearFile()"
+              title="Remove file">×</button>
+    </div>
+    <div id="uploadFileRef" style="display:none"></div>
+
+    <!-- Drop zone -->
+    <div class="upload-zone fi fi-1" id="dropZone">
+      <div class="upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+      <div class="upload-title">Drop your file here</div>
+      <div class="upload-sub">or click to browse from your computer</div>
+      <div class="upload-formats">
+        <span class="fmt-chip">.xlsx</span>
+        <span class="fmt-chip">.xls</span>
+      </div>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" aria-label="Choose an Excel file"
+             style="display:none" onchange="onFileInput(this)">
+    </div>
+
+    <!-- Expected columns. Built by gsp_common.js from the same list the
+         server validates against, so it cannot describe a format the server
+         would reject. -->
+    <div class="schema-table fi fi-2" id="gspSchemaTable">
+      <div class="schema-hdr">Required Column Format — sheet “{{ sheet_name }}”</div>
+    </div>
+
+  </div>
+
+  <!-- Right: actions and notes -->
+  <div class="upload-side">
+
+    <div class="form-submit-block fi fi-2">
+      <button class="btn btn-navy btn-lg" onclick="submitUpload(this)">
+        <i class="fas fa-upload"></i> Check File
+      </button>
+      <a class="btn btn-green" href="{{ template_url }}">
+        <i class="fas fa-download"></i> Download Template
+      </a>
+      <button class="btn btn-ghost" onclick="switchLmTab('tab-list')">
+        <i class="fas fa-arrow-left"></i> Cancel
+      </button>
+    </div>
+
+    <div class="form-help fi fi-4">
+      <h4>📋 Upload Notes</h4>
+      <ul>
+        <li>.xlsx or .xls only, up to 10 MB</li>
+        {% if lease_upload %}
+        <li>Upload the lease workbook as it is — the header row is found
+            automatically (the row starting <code>SR.NO</code> within the first
+            5 rows), and the totals row above it is ignored</li>
+        <li>Every sheet whose name contains {{ lease_sheets }} is imported, so
+            the 2025-2026 and 2026-2027 sheets go in together; a row with a
+            blank Year takes the year from its sheet name</li>
+        <li>Headers must be spelled exactly as listed — typos, trailing spaces
+            and symbols included</li>
+        <li>Rows are matched on <strong>{{ lease_keys }}</strong>: uploading the
+            workbook again updates those rows instead of adding them twice</li>
+        <li>Formula errors such as <code>#REF!</code> or <code>#DIV/0!</code>
+            are read as blank</li>
+        {% else %}
+        <li>Row 1 must be the header, spelled exactly as listed</li>
+        {% endif %}
+        <li>Column order does not matter; extra columns are ignored</li>
+        {% if currency_upload %}
+        <li><strong>Country, Currency and Code are all compulsory</strong></li>
+        <li><strong>Code</strong> must be a recognised three-letter currency code
+            (ISO 4217, e.g. <code>USD</code>, <code>EUR</code>). A row with any
+            other code is listed in the preview and is <strong>not inserted</strong>;
+            the rest of the file still imports</li>
+        <li>Rows are matched on Code: uploading a Code that is already in the
+            master updates its Country and Currency instead of adding it twice</li>
+        {% elif require_coll_no %}
+        <li><strong>Buyer is compulsory</strong> (the column may still be
+            headed <em>Coll. No.</em>), and must be a Collective Number that
+            already exists in the User Master — it is the key that decides
+            who can see the row</li>
+        <li>A row whose Buyer is blank, or is a code nobody holds, is
+            listed in the preview and skipped; the rest of the file still
+            imports</li>
+        <li>Every <em>other</em> column may be blank</li>
+        {% else %}
+        <li><strong>No column is compulsory</strong> — a row with blanks still
+            imports</li>
+        {% endif %}
+        <li>Completely blank rows are skipped</li>
+        <li>Dates may be Excel dates or text — <code>01-04-2026</code>,
+            <code>2026-04-01</code> and similar all read correctly</li>
+        <li>A row is skipped if a cell cannot be read at all — the
+            preview names the column and why</li>
+        {% if currency_upload %}
+        {% elif not lease_upload %}
+        <li>A row identical in <em>every</em> column to one already stored, or
+            to an earlier row of the same file, is skipped as a
+            <strong>Duplicate</strong></li>
+        {% endif %}
+        {% if require_coll_no %}
+        <li><strong>Category Head</strong> (formerly <em>Amended Head</em>) is
+            checked against the Category Master — a misspelt name gets a
+            suggested correction in the preview</li>
+        {% endif %}
+        <li>Every skipped row keeps its reason, and the list can be downloaded
+            as Excel from the preview and after the import</li>
+        {% if fx_upload %}
+        <li><strong>Currency</strong> must be a Code in the Currency Master — a
+            row in any other currency is listed in the preview and skipped</li>
+        <li><strong>Exch. Rate</strong> is fetched automatically for the
+            Currency on the PO Date (INR is always 1). A rate in the sheet is
+            used only when none can be fetched</li>
+        <li>The <strong>INR</strong> and <strong>saving</strong> columns are
+            calculated on import — they can be left out of the sheet</li>
+        {% endif %}
+        <li>Nothing is written until you confirm the preview</li>
+      </ul>
+    </div>
+
+    {% comment %}
+ Said on the screen, not just in a code comment: with no natural key on
+       the registers, a second upload of the same sheet stores it a second
+       time and the dashboard totals move with it.
+    {% endcomment %}
+    {% if warn_duplicate_upload and not lease_upload %}
+    <div class="form-help fi fi-4" style="border-color:var(--amber);background:var(--amber-lt)">
+      <h4>⚠️ Uploading the same sheet twice</h4>
+      <ul>
+        <li>Rows are not matched on PR or PO number — a call-off that repeats
+            them is a new record.</li>
+        <li>A row that is identical in every column to a stored record is
+            skipped as a Duplicate, so re-uploading the same sheet does not
+            double the totals.</li>
+        <li>A corrected sheet (an amount or date changed) is <em>not</em> a
+            duplicate: remove the old rows first rather than uploading over
+            them.</li>
+      </ul>
+    </div>
+    {% endif %}
+
+  </div>
+
+</div>

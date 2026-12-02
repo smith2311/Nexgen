@@ -1,0 +1,71 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="same-origin">
+    <title>Proctor feedback | Meril</title>
+    <link rel="icon" type="image/jpeg" href="{% static 'img/Meril-logo-bluebg.jpg' %}">
+    <link rel="stylesheet" href="{% static 'proctorship/css/follow_up.css' %}">
+</head>
+<body>
+{% comment %}
+The proctor's feedback after a visit — the programme's own questions (followups.FEEDBACK), once for the visit.
+The same link shows what was sent, as a PDF too, and lets it be changed. The clinical specialist's form is
+public/case_feedback.html.
+{% endcomment %}
+<div class="wrap">
+<header class="masthead">
+    <h1>Proctor Feedback</h1>
+    <p>Myval Proctorship Programme &middot; {{ req.hospital }}, {{ req.city }} &middot; {{ req.dates_label }}</p>
+</header>
+<div class="sheet">
+{% if not editing %}
+{% include "proctorship/public/_follow_up_sent.html" %}
+{% else %}
+<section>
+    <p style="margin:0 0 12px">Dear {{ fu.name|default:"Doctor" }},</p>
+    <p style="margin:0 0 12px">Thank you for your support on the recent case at {{ req.hospital }} on {{ req.dates_label }}.</p>
+    <p style="margin:0">As part of our proctorship programme, we are capturing structured feedback to support continuous improvement and ensure consistent case support across centres. I would appreciate it if you could take a few minutes to share your feedback below.</p>
+</section>
+<section>
+    <h2>Case details</h2>
+    <dl class="facts">{% for label, value in details %}<dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>{% endfor %}</dl>
+</section>
+<form method="post" id="pfForm" novalidate>
+    {% csrf_token %}
+    {% if error_count %}<div class="note warn problems" role="alert">{% if error_count == 1 %}One answer is{% else %}{{ error_count }} answers are{% endif %} missing or need a look — they're marked below.</div>{% endif %}
+    {% for section in sections %}
+    <section>
+        <h2><span class="num">{{ forloop.counter }}</span>{{ section.title }}</h2>
+        <div class="grid {% if section.fields|length > 1 %}g2{% endif %}">
+        {% for f in section.fields %}
+        <div class="f"{% if f.name == "complications" %} style="grid-column:1 / -1"{% endif %}>
+            {% if f.q.kind == "choice" %}
+            <span class="lbl" id="l-{{ f.name }}">{{ f.q.label }}{% if f.q.required %}<span class="req">*</span>{% endif %}</span>
+            <div class="seg{% if f.error %} missing{% endif %}" role="radiogroup" aria-labelledby="l-{{ f.name }}">
+                {% for choice in f.q.choices %}<label><input type="radio" name="{{ f.name }}" value="{{ choice }}"{% if f.value == choice %} checked{% endif %}>{{ choice }}</label>{% endfor %}
+            </div>
+            {% else %}
+            <label for="i-{{ f.name }}">{{ f.q.label }}{% if f.q.required %}<span class="req">*</span>{% endif %}{% if f.q.hint %}<span class="hint">{{ f.q.hint }}</span>{% endif %}</label>
+            <textarea id="i-{{ f.name }}" name="{{ f.name }}" maxlength="4000"{% if f.error %} class="missing"{% endif %}>{{ f.value }}</textarea>
+            {% endif %}
+            {% if f.error %}<p class="error">{{ f.error }}</p>{% endif %}
+        </div>
+        {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</form>
+<p class="foot">This page is for you alone, so please don't forward it. Questions? Ask {{ contact.name }}{% if contact.email %} — <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% endif %}.</p>
+{% endif %}
+</div></div>
+{% if editing %}
+<div class="bar">
+    <button type="submit" form="pfForm" class="act">{% if fu.answered_at %}Save my changes{% else %}Send my feedback{% endif %}</button>
+    <span class="spacer"></span><span class="status">The fields marked <span style="color:var(--warn)">*</span> are needed.</span>
+</div>
+{% endif %}
+</body>
+</html>
